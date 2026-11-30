@@ -244,8 +244,11 @@ export class CotacaoService {
   /** Caixas de embalagem cadastradas (para sugerir a caixa na cotação). */
   /**
    * Print do orçamento: o Gemini (gratuito) lê os itens; o peso e as medidas vêm do cadastro da Magazord pelo SKU e, só
-   * para o que não estiver lá completo, da pesquisa do Google pela referência. Volta a lista para a tela montar os volumes (editáveis); nada é salvo.
+   * para o que não estiver lá completo, do próprio Gemini (sem a pesquisa do Google). Volta a lista para a tela montar os volumes (editáveis); nada é salvo.
    */
+  /** Leituras de print em andamento (em memória, 15 min): a tela consulta o andamento, sem esperar o pedido inteiro. */
+  private readonly partsJobs = new Map<string, { tenantId: string; userId: string; at: number; step: string; result?: unknown; error?: string }>()
+
   async partsFromImage(user: AuthUser, file: { buffer: Buffer; size: number } | undefined) {
     assertCan(user, 'fretes_cotacao', 'create')
     if (!file?.buffer?.length) throw new BadRequestException('Envie o print do orçamento (imagem).')
@@ -261,23 +264,53 @@ export class CotacaoService {
       apiKey = null
     }
     if (!apiKey) throw new BadRequestException('Cadastre a chave do Gemini (gratuita) em Marketplaces › Assistente ML › Configurações para ler o orçamento.')
+    const now = Date.now()
+    for (const [k, j] of this.partsJobs) if (now - j.at > 15 * 60_000) this.partsJobs.delete(k)
+    const id = randomUUID()
+    const job: { tenantId: string; userId: string; at: number; step: string; result?: unknown; error?: string } = { tenantId: user.tenantId, userId: user.id, at: now, step: 'Lendo o print com a IA…' }
+    this.partsJobs.set(id, job)
+    const key = apiKey
+    void this.runPartsJob(user.tenantId, key, mime, file.buffer, job).then(
+      (r) => {
+        job.result = r
+      },
+      (e: unknown) => {
+        job.error = (e as Error).message || 'Erro ao ler o orçamento.'
+        this.logger.warn(`Leitura do orçamento: ${job.error}`)
+      },
+    )
+    return { id, step: job.step }
+  }
+
+  /** Andamento da leitura do print (a tela consulta a cada 2 segundos). */
+  partsJob(user: AuthUser, id: string) {
+    assertCan(user, 'fretes_cotacao', 'create')
+    const job = this.partsJobs.get(id)
+    if (!job || job.tenantId !== user.tenantId || job.userId !== user.id) throw new NotFoundException('Leitura não encontrada (expirou). Envie o print de novo.')
+    if (job.error) return { done: true, error: job.error }
+    if (job.result) return { done: true, result: job.result }
+    return { done: false, step: job.step, seconds: Math.round((Date.now() - job.at) / 1000) }
+  }
+
+  private async runPartsJob(tenantId: string, apiKey: string, mime: string, buffer: Buffer, job: { step: string }) {
+    // Tudo em até 3 minutos: leitura em até 60 s por modelo, medidas com o que sobrar.
+    const deadline = Date.now() + 3 * 60_000
     // 1) A IA só lê o print (sem pesquisa): itens e cabeçalho.
-    const r = await geminiGrounded(apiKey, [...GEMINI_MODELS], PARTS_READ_PROMPT, [{ mime, data: file.buffer.toString('base64') }], false).catch((e: unknown) => {
-      throw new BadRequestException((e as Error).message)
-    })
+    const r = await geminiGrounded(apiKey, [...GEMINI_MODELS], PARTS_READ_PROMPT, [{ mime, data: buffer.toString('base64') }], { search: false, timeoutMs: 60_000, maxTries: 3, deadline })
     let read: PartFromImage[]
     try {
       read = parsePartsAi(r.text)
     } catch (e) {
-      throw new BadRequestException((e as Error).message)
+      throw new Error((e as Error).message)
     }
+    job.step = `Buscando ${read.length} peça(s) na Magazord pelo SKU…`
     // 2) Cada código no cadastro da Magazord pelo SKU (ou pelo código do produto), sem diferenciar traço, ponto e espaço.
     const keys = [...new Set(read.map((i) => skuKey(i.referencia)).filter((k) => k.length >= 2))]
     const catalog = keys.length
       ? (
           await this.prisma.$queryRaw<{ externalId: string; code: string; weightKg: Prisma.Decimal | null; lengthCm: Prisma.Decimal | null; widthCm: Prisma.Decimal | null; heightCm: Prisma.Decimal | null }[]>`
             SELECT "externalId", "code", "weightKg", "lengthCm", "widthCm", "heightCm" FROM "store_products"
-            WHERE "tenantId" = ${user.tenantId}::uuid AND "active"
+            WHERE "tenantId" = ${tenantId}::uuid AND "active"
               AND (regexp_replace(lower("externalId"), '[^a-z0-9]', '', 'g') = ANY(${keys}) OR regexp_replace(lower("code"), '[^a-z0-9]', '', 'g') = ANY(${keys}))
             ORDER BY "updatedAt" DESC LIMIT 200`
         ).map((p) => {
@@ -287,17 +320,18 @@ export class CotacaoService {
       : []
     const complete = new Set(catalog.filter(completeMeasures).flatMap((c) => [skuKey(c.sku), skuKey(c.code)]))
     const missing = read.filter((i) => !complete.has(skuKey(i.referencia)))
-    // 3) Só o que não está completo na Magazord vai para a pesquisa do Google.
+    // 3) Só o que não está completo na Magazord: o Gemini informa pelo próprio conhecimento (sem a pesquisa do Google, lenta).
     let web: PartFromImage[] = []
     let sources: string[] = []
     let warning: string | null = null
     if (missing.length) {
+      job.step = `Buscando no Gemini as medidas de ${missing.length} peça(s) que não estão completas na Magazord…`
       try {
-        const w = await geminiGrounded(apiKey, [...GEMINI_MODELS], partsSearchPrompt(missing))
+        const w = await geminiGrounded(apiKey, [...GEMINI_MODELS], partsSearchPrompt(missing), [], { search: false, timeoutMs: 60_000, maxTries: 3, deadline })
         web = parsePartsAi(w.text)
         sources = w.sources
       } catch (e) {
-        warning = `Não deu para pesquisar na internet as peças fora da Magazord (${(e as Error).message}). Preencha as medidas delas na mão.`
+        warning = `O Gemini não informou as medidas das peças fora da Magazord (${(e as Error).message}). Preencha as medidas delas na mão.`
       }
     }
     const items = mergePartSources(read, catalog, web)
