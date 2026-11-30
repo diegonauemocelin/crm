@@ -623,7 +623,8 @@ function VersionsTab({ table, onOpen }: { table: TableDetail; onOpen: (id: strin
           <p className="text-sm text-muted-foreground">Versão publicada não muda. Para alterar valores, componentes ou parâmetros, crie um rascunho, confira com o simulador e publique.</p>
           {!draft && can('fretes_tabelas', 'edit') && (
             <Button variant="outline" onClick={() => act.mutate({ kind: 'nova' })} disabled={act.isPending}>
-              <FilePlus2Icon aria-hidden /> Nova versão (rascunho)
+              {act.isPending && act.variables?.kind === 'nova' ? <Loader2Icon className="animate-spin" aria-hidden /> : <FilePlus2Icon aria-hidden />}
+              {act.isPending && act.variables?.kind === 'nova' ? 'Copiando as regras… (tabela grande leva até alguns minutos)' : 'Nova versão (rascunho)'}
             </Button>
           )}
         </div>
