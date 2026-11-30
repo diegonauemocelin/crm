@@ -1,15 +1,19 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import type { AuthUser } from '../common/types'
+import type { Prisma } from '../generated/prisma/client'
 import { MlError } from '../marketplaces/mercadolivre'
 import { MercadoLivreService } from '../marketplaces/mercadolivre.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { AssistMlService, mapLimit } from './assist-ml.service'
 import { compareByCode, competitorCodes, erpCrossCodes, itemIdOf, ownCodes } from './concorrentes'
+import { codeKey } from './texto'
 
 /** Uma loja por vez; cada loja é relida uma vez por dia (o Mercado Livre limita as chamadas). */
 const TICK_MS = 30 * 60_000
 const DAY_MS = 86_400_000
 const MAX_COMPETITORS = 20
+/** Links colados de uma vez na aba de anúncios do concorrente. */
+const MAX_PASTE = 200
 
 interface MlItem {
   id: string
@@ -183,6 +187,88 @@ export class ConcorrentesService implements OnApplicationBootstrap, OnModuleDest
     return { ok: true, competitor: comp.nickname ?? comp.sellerId, title: it.title ?? null }
   }
 
+  /**
+   * Anúncios do concorrente colados pelo link (vários de uma vez, um por linha): lê cada um no Mercado Livre, inclui a
+   * loja se ainda não estiver e marca como acompanhado (relido todo dia, com histórico de preço).
+   */
+  async addItems(user: AuthUser, text: string) {
+    const ids = [...new Set(text.split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean).map(itemIdOf).filter((x): x is string => !!x))].slice(0, MAX_PASTE)
+    if (!ids.length) throw new BadRequestException('Nenhum link de anúncio com o número MLB. Cole os links dos anúncios do concorrente, um por linha.')
+    const own = new Set((await this.prisma.assistItem.findMany({ where: { tenantId: user.tenantId, id: { in: ids } }, select: { id: true } })).map((x) => x.id))
+    const failed: { id: string; reason: string }[] = ids.filter((id) => own.has(id)).map((id) => ({ id, reason: 'é um anúncio da sua loja' }))
+    const now = new Date()
+    let added = 0
+    const stores = new Set<string>()
+    const todo = ids.filter((id) => !own.has(id))
+    for (let i = 0; i < todo.length; i += 20) {
+      const batch = todo.slice(i, i + 20)
+      const res = await this.ml.get<{ code: number; body?: MlItem & { seller_id?: number } }[]>(user.tenantId, '/items', { ids: batch.join(','), attributes: 'id,title,permalink,price,status,shipping,attributes,seller_id' }).catch(() => null)
+      if (!res) {
+        failed.push(...batch.map((id) => ({ id, reason: 'o Mercado Livre não respondeu' })))
+        continue
+      }
+      for (const id of batch) {
+        const r = res.find((x) => x.body?.id === id) ?? res[batch.indexOf(id)]
+        const it = r?.code === 200 ? r.body : undefined
+        if (!it?.seller_id) {
+          failed.push({ id, reason: r?.code === 403 ? 'o Mercado Livre não libera a leitura' : 'não encontrado' })
+          continue
+        }
+        let comp = await this.prisma.mlCompetitor.findUnique({ where: { tenantId_sellerId: { tenantId: user.tenantId, sellerId: String(it.seller_id) } } })
+        if (!comp) {
+          try {
+            comp = (await this.add(user, it.id)).competitor
+          } catch (e) {
+            failed.push({ id, reason: (e as Error).message })
+            continue
+          }
+        }
+        stores.add(comp.nickname ?? comp.sellerId)
+        const data = { title: it.title ?? null, permalink: it.permalink ?? null, price: it.price ?? null, status: it.status ?? 'active', freeShipping: !!it.shipping?.free_shipping, codes: competitorCodes(it.attributes, it.title), syncedAt: now, followed: true }
+        await this.prisma.mlCompetitorItem.upsert({ where: { competitorId_itemId: { competitorId: comp.id, itemId: it.id } }, create: { tenantId: user.tenantId, competitorId: comp.id, itemId: it.id, ...data }, update: data })
+        added++
+      }
+    }
+    return { added, failed, stores: [...stores] }
+  }
+
+  /** Anúncios dos concorrentes já lidos, com busca por código de referência, nome ou MLB e filtro por loja. */
+  async listItems(tenantId: string, q: { busca?: string; loja?: string; acompanhados?: boolean; pagina?: number }) {
+    const busca = (q.busca ?? '').trim().slice(0, 80)
+    const key = codeKey(busca)
+    const where: Prisma.MlCompetitorItemWhereInput = {
+      tenantId,
+      ...(q.loja ? { competitorId: q.loja } : {}),
+      ...(q.acompanhados ? { followed: true } : {}),
+      ...(busca
+        ? { OR: [{ title: { contains: busca, mode: 'insensitive' } }, { itemId: { contains: busca.toUpperCase().replace(/[^A-Z0-9]/g, '') } }, ...(key.length >= 3 ? [{ codes: { has: key } }] : [])] }
+        : {}),
+    }
+    const page = Math.max(1, Math.min(500, q.pagina ?? 1))
+    const [total, rows] = await Promise.all([
+      this.prisma.mlCompetitorItem.count({ where }),
+      this.prisma.mlCompetitorItem.findMany({
+        where,
+        orderBy: [{ followed: 'desc' }, { title: 'asc' }],
+        skip: (page - 1) * 100,
+        take: 100,
+        select: { id: true, itemId: true, title: true, permalink: true, price: true, previousPrice: true, priceChangedAt: true, freeShipping: true, status: true, codes: true, followed: true, linkedOwnId: true, syncedAt: true, competitor: { select: { id: true, nickname: true, sellerId: true } } },
+      }),
+    ])
+    return {
+      total,
+      page,
+      items: rows.map((r) => ({ ...r, price: r.price === null ? null : Number(r.price), previousPrice: r.previousPrice === null ? null : Number(r.previousPrice), store: r.competitor.nickname ?? r.competitor.sellerId, competitorId: r.competitor.id, competitor: undefined })),
+    }
+  }
+
+  /** Liga ou desliga o acompanhamento de um anúncio do concorrente. */
+  async follow(tenantId: string, id: string, on: boolean) {
+    const r = await this.prisma.mlCompetitorItem.updateMany({ where: { id, tenantId }, data: { followed: on } })
+    if (!r.count) throw new NotFoundException()
+    return { ok: true, followed: on }
+  }
+
   /** Desfaz a ligação feita à mão. */
   async unlink(tenantId: string, itemId: string) {
     await this.prisma.mlCompetitorItem.updateMany({ where: { tenantId, itemId }, data: { linkedOwnId: null } })
@@ -329,13 +415,13 @@ export class ConcorrentesService implements OnApplicationBootstrap, OnModuleDest
       }
       // Anúncio que saiu da busca (pausado ou encerrado): deixa de entrar na comparação.
       // Anúncios ligados à mão que a leitura não trouxe: relê um a um (preço e situação).
-      const linked = await this.prisma.mlCompetitorItem.findMany({ where: { competitorId: c.id, linkedOwnId: { not: null }, itemId: { notIn: [...seen] } }, select: { itemId: true } })
+      const linked = await this.prisma.mlCompetitorItem.findMany({ where: { competitorId: c.id, OR: [{ linkedOwnId: { not: null } }, { followed: true }], itemId: { notIn: [...seen] } }, select: { itemId: true } })
       for (let i = 0; i < linked.length; i += 20) {
         const res = await this.ml.get<{ code: number; body?: MlItem }[]>(c.tenantId, '/items', { ids: linked.slice(i, i + 20).map((x) => x.itemId).join(','), attributes: 'id,title,permalink,price,status,shipping,attributes' }).catch(() => [])
         for (const r of res ?? []) if (r.code === 200 && r.body) await store({ id: r.body.id, title: r.body.title ?? null, permalink: r.body.permalink ?? null, price: r.body.price ?? null, status: r.body.status ?? null, freeShipping: !!r.body.shipping?.free_shipping, codes: competitorCodes(r.body.attributes, r.body.title) })
       }
       await this.prisma.mlCompetitorItem.updateMany({
-        where: { competitorId: c.id, itemId: { notIn: [...seen] }, linkedOwnId: null },
+        where: { competitorId: c.id, itemId: { notIn: [...seen] }, linkedOwnId: null, followed: false },
         data: { status: 'inactive' },
       })
       await this.prisma.mlCompetitor.update({

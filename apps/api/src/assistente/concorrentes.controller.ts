@@ -1,7 +1,8 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common'
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { IsString, MaxLength, MinLength } from 'class-validator'
+import { Transform } from 'class-transformer'
+import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator'
 import { CurrentUser, RequirePermission } from '../common/decorators'
 import type { AuthUser } from '../common/types'
 import { ConcorrentesService } from './concorrentes.service'
@@ -13,6 +14,21 @@ class AddCompetitorDto {
 class LinkDto {
   @IsString() @MinLength(3) @MaxLength(1000) concorrente!: string
   @IsString() @MinLength(3) @MaxLength(1000) meu!: string
+}
+
+class PasteItemsDto {
+  @IsString() @MinLength(3) @MaxLength(60_000) links!: string
+}
+
+class ItemsQueryDto {
+  @IsOptional() @IsString() @MaxLength(80) busca?: string
+  @IsOptional() @IsUUID() loja?: string
+  @IsOptional() @Transform(({ value }) => value === true || value === 'true' || value === '1') @IsBoolean() acompanhados?: boolean
+  @IsOptional() @Transform(({ value }) => Number(value)) @IsInt() @Min(1) @Max(500) pagina?: number
+}
+
+class FollowDto {
+  @IsBoolean() ativo!: boolean
 }
 
 /** Marketplaces › Concorrentes: lojas do Mercado Livre e a comparação de preço pelo código de referência. */
@@ -33,6 +49,28 @@ export class ConcorrentesController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   add(@CurrentUser() user: AuthUser, @Body() dto: AddCompetitorDto) {
     return this.svc.add(user, dto.link)
+  }
+
+  /** Anúncios dos concorrentes (lidos ou colados), com busca por código de referência, nome ou MLB. */
+  @Get('anuncios')
+  @RequirePermission('marketplaces', 'view')
+  items(@CurrentUser() user: AuthUser, @Query() q: ItemsQueryDto) {
+    return this.svc.listItems(user.tenantId, q)
+  }
+
+  /** Cola vários links de anúncios do concorrente (um por linha): ficam acompanhados. */
+  @Post('anuncios')
+  @HttpCode(200)
+  @RequirePermission('marketplaces', 'edit')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  addItems(@CurrentUser() user: AuthUser, @Body() dto: PasteItemsDto) {
+    return this.svc.addItems(user, dto.links)
+  }
+
+  @Put('anuncios/:id/acompanhar')
+  @RequirePermission('marketplaces', 'edit')
+  follow(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: FollowDto) {
+    return this.svc.follow(user.tenantId, id, dto.ativo)
   }
 
   /** Liga à mão um anúncio do concorrente a um anúncio da loja (mesma peça, outro código). */
