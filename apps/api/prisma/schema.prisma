@@ -4450,3 +4450,55 @@ model MarketAnalysis {
   @@index([tenantId, createdAt])
   @@map("market_analyses")
 }
+
+/// Concorrente do e-commerce: site de outra loja. O preço vem do que o site publica (vitrine aberta do WooCommerce ou
+/// mapa do site + preço marcado nas páginas de produto), respeitando o robots.txt; site com bloqueio fica BLOQUEADO.
+model EcomCompetitor {
+  id           String               @id @default(uuid()) @db.Uuid
+  tenantId     String               @db.Uuid
+  name         String
+  /// Origem do site (https://dominio).
+  site         String
+  /// WOOCOMMERCE (vitrine aberta), SITEMAP (mapa + páginas) ou BLOQUEADO (não deixa ler).
+  platform     String               @default("SITEMAP")
+  /// Plataforma da loja, só para mostrar (Magazord, Tray, Nuvemshop...).
+  platformName String?
+  productUrls  Int                  @default(0)
+  itemsRead    Int                  @default(0)
+  lastSyncAt   DateTime?
+  /// Última leitura do catálogo inteiro (as outras releem só os acompanhados e os que batem com os seus).
+  lastFullAt   DateTime?
+  lastError    String?
+  createdAt    DateTime             @default(now())
+  items        EcomCompetitorItem[]
+
+  @@unique([tenantId, site])
+  @@map("ecom_competitors")
+}
+
+/// Produto do concorrente do e-commerce: preço, estoque e os códigos de referência (do SKU e do nome).
+model EcomCompetitorItem {
+  id             String         @id @default(uuid()) @db.Uuid
+  tenantId       String         @db.Uuid
+  competitorId   String         @db.Uuid
+  competitor     EcomCompetitor @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+  url            String
+  name           String?
+  sku            String?
+  codes          String[]       @default([])
+  price          Decimal?       @db.Decimal(14, 2)
+  /// Preço da leitura anterior, quando mudou (aviso de baixa de preço).
+  previousPrice  Decimal?       @db.Decimal(14, 2)
+  priceChangedAt DateTime?
+  inStock        Boolean?
+  /// Acompanhado: relido todo dia.
+  followed       Boolean        @default(false)
+  /// Ligado à mão a um produto da loja (SKU da Magazord), quando o código não bate.
+  linkedSku      String?
+  syncedAt       DateTime
+
+  @@unique([competitorId, url])
+  @@index([tenantId])
+  @@index([codes], type: Gin)
+  @@map("ecom_competitor_items")
+}
