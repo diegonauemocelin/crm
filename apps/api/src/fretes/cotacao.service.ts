@@ -1,6 +1,6 @@
 import { mapLimit } from './limite'
-import { completeMeasures, imageMime, mergePartSources, type PartFromImage, PARTS_READ_PROMPT, parsePartsAi, parseQuoteHeader, partsSearchPrompt, skuKey } from './pecas-ia'
-import { geminiGrounded } from '../mercado/ia'
+import { catalogFor, completeMeasures, imageMime, mergePartSources, type PartFromImage, partKeys, PARTS_READ_PROMPT, parsePartsAi, parseQuoteHeader, partsSearchPrompt } from './pecas-ia'
+import { claudeVision, geminiGrounded } from '../mercado/ia'
 import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
 import { decrypt } from '../common/crypto'
 import { pickVersionsAt } from './versoes'
@@ -10,7 +10,7 @@ import { AuditService } from '../audit/audit.service'
 import type { RequestCtx } from '../common/decorators'
 import { can } from '../common/permissions'
 import type { AuthUser } from '../common/types'
-import type { Prisma } from '../generated/prisma/client'
+import { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { SettingsService } from '../settings/settings.service'
 import { cleanText } from '../sugestoes/sugestoes'
@@ -181,6 +181,9 @@ const iso = (d: Date) => d.toISOString().slice(0, 10)
 const STATUS_ORDER: Record<ResultStatus, number> = { OK: 0, FORA_FAIXA: 1, RESTRITO: 2, SEM_COBERTURA: 3, VENCIDA: 4, NAO_APLICAVEL: 5, SEM_VERSAO: 6, ERRO: 7, SEM_TABELA: 8 }
 
 /** Cotação: calcula todas as tabelas que podem atender e guarda tudo o que foi usado para reproduzir depois. */
+/** Claude para ler o print do orçamento (o padrão da casa para tarefas de IA). */
+const PARTS_CLAUDE_MODEL = 'claude-opus-5-5'
+
 @Injectable()
 export class CotacaoService {
   private readonly logger = new Logger(CotacaoService.name)
@@ -249,28 +252,37 @@ export class CotacaoService {
   /** Leituras de print em andamento (em memória, 15 min): a tela consulta o andamento, sem esperar o pedido inteiro. */
   private readonly partsJobs = new Map<string, { tenantId: string; userId: string; at: number; step: string; result?: unknown; error?: string }>()
 
-  async partsFromImage(user: AuthUser, file: { buffer: Buffer; size: number } | undefined) {
+  async partsFromImage(user: AuthUser, file: { buffer: Buffer; size: number } | undefined, provider: 'claude' | 'gemini' = 'claude') {
     assertCan(user, 'fretes_cotacao', 'create')
     if (!file?.buffer?.length) throw new BadRequestException('Envie o print do orçamento (imagem).')
     if (file.size > 8 * 1024 * 1024) throw new BadRequestException('Imagem maior que 8 MB.')
     const mime = imageMime(file.buffer)
     if (!mime) throw new BadRequestException('Envie uma imagem PNG, JPG ou WEBP (o print do orçamento).')
-    let enc = (await this.settings.get<{ enc?: string }>(user.tenantId, SECRET_KEY('gemini'), {})).enc
-    if (!enc) enc = (await this.settings.get<{ apiKeyEnc?: string | null }>(user.tenantId, 'email_ia', {})).apiKeyEnc ?? undefined
-    let apiKey: string | null = null
-    try {
-      apiKey = enc ? decrypt(enc) : null
-    } catch {
-      apiKey = null
+    const read = async (enc: string | null | undefined) => {
+      try {
+        return enc ? decrypt(enc) : null
+      } catch {
+        return null
+      }
     }
-    if (!apiKey) throw new BadRequestException('Cadastre a chave do Gemini (gratuita) em Marketplaces › Assistente ML › Configurações para ler o orçamento.')
+    // Claude (pago, chave da Anthropic) ou Gemini (gratuito), conforme a escolha na tela.
+    const apiKey =
+      provider === 'claude'
+        ? await read((await this.settings.get<{ enc?: string }>(user.tenantId, SECRET_KEY('claude'), {})).enc)
+        : ((await read((await this.settings.get<{ enc?: string }>(user.tenantId, SECRET_KEY('gemini'), {})).enc)) ?? (await read((await this.settings.get<{ apiKeyEnc?: string | null }>(user.tenantId, 'email_ia', {})).apiKeyEnc)))
+    if (!apiKey)
+      throw new BadRequestException(
+        provider === 'claude'
+          ? 'Cadastre a chave da Anthropic (Claude) em Marketplaces › Assistente ML › Configurações, ou escolha o Gemini (gratuito).'
+          : 'Cadastre a chave do Gemini (gratuita) em Marketplaces › Assistente ML › Configurações, ou escolha o Claude.',
+      )
     const now = Date.now()
     for (const [k, j] of this.partsJobs) if (now - j.at > 15 * 60_000) this.partsJobs.delete(k)
     const id = randomUUID()
-    const job: { tenantId: string; userId: string; at: number; step: string; result?: unknown; error?: string } = { tenantId: user.tenantId, userId: user.id, at: now, step: 'Lendo o print com a IA…' }
+    const job: { tenantId: string; userId: string; at: number; step: string; result?: unknown; error?: string } = { tenantId: user.tenantId, userId: user.id, at: now, step: `Lendo o print com o ${provider === 'claude' ? 'Claude' : 'Gemini'}…` }
     this.partsJobs.set(id, job)
     const key = apiKey
-    void this.runPartsJob(user.tenantId, key, mime, file.buffer, job).then(
+    void this.runPartsJob(user.tenantId, provider, key, mime, file.buffer, job).then(
       (r) => {
         job.result = r
       },
@@ -292,11 +304,14 @@ export class CotacaoService {
     return { done: false, step: job.step, seconds: Math.round((Date.now() - job.at) / 1000) }
   }
 
-  private async runPartsJob(tenantId: string, apiKey: string, mime: string, buffer: Buffer, job: { step: string }) {
+  private async runPartsJob(tenantId: string, provider: 'claude' | 'gemini', apiKey: string, mime: string, buffer: Buffer, job: { step: string }) {
     // Tudo em até 3 minutos: leitura em até 60 s por modelo, medidas com o que sobrar.
     const deadline = Date.now() + 3 * 60_000
+    const name = provider === 'claude' ? 'Claude' : 'Gemini'
+    const ask = (prompt: string, images: { mime: string; data: string }[] = []) =>
+      provider === 'claude' ? claudeVision(apiKey, PARTS_CLAUDE_MODEL, prompt, images) : geminiGrounded(apiKey, [...GEMINI_MODELS], prompt, images, { search: false, timeoutMs: 60_000, maxTries: 3, deadline })
     // 1) A IA só lê o print (sem pesquisa): itens e cabeçalho.
-    const r = await geminiGrounded(apiKey, [...GEMINI_MODELS], PARTS_READ_PROMPT, [{ mime, data: buffer.toString('base64') }], { search: false, timeoutMs: 60_000, maxTries: 3, deadline })
+    const r = await ask(PARTS_READ_PROMPT, [{ mime, data: buffer.toString('base64') }])
     let read: PartFromImage[]
     try {
       read = parsePartsAi(r.text)
@@ -305,37 +320,40 @@ export class CotacaoService {
     }
     job.step = `Buscando ${read.length} peça(s) na Magazord pelo SKU…`
     // 2) Cada código no cadastro da Magazord pelo SKU (ou pelo código do produto), sem diferenciar traço, ponto e espaço.
-    const keys = [...new Set(read.map((i) => skuKey(i.referencia)).filter((k) => k.length >= 2))]
+    const keys = [...new Set(read.flatMap(partKeys))]
+    const likes = keys.filter((k) => k.length >= 5).map((k) => `%${k}%`)
+    const norm = (col: string) => Prisma.raw(`regexp_replace(regexp_replace(lower("${col}"), '[^a-z0-9]', '', 'g'), '^0+', '')`)
     const catalog = keys.length
       ? (
-          await this.prisma.$queryRaw<{ externalId: string; code: string; weightKg: Prisma.Decimal | null; lengthCm: Prisma.Decimal | null; widthCm: Prisma.Decimal | null; heightCm: Prisma.Decimal | null }[]>`
-            SELECT "externalId", "code", "weightKg", "lengthCm", "widthCm", "heightCm" FROM "store_products"
+          await this.prisma.$queryRaw<{ externalId: string; code: string; name: string; weightKg: Prisma.Decimal | null; lengthCm: Prisma.Decimal | null; widthCm: Prisma.Decimal | null; heightCm: Prisma.Decimal | null }[]>`
+            SELECT "externalId", "code", "name", "weightKg", "lengthCm", "widthCm", "heightCm" FROM "store_products"
             WHERE "tenantId" = ${tenantId}::uuid AND "active"
-              AND (regexp_replace(lower("externalId"), '[^a-z0-9]', '', 'g') = ANY(${keys}) OR regexp_replace(lower("code"), '[^a-z0-9]', '', 'g') = ANY(${keys}))
-            ORDER BY "updatedAt" DESC LIMIT 200`
+              AND (${norm('externalId')} = ANY(${keys}) OR ${norm('code')} = ANY(${keys})${likes.length ? Prisma.sql` OR ${norm('name')} LIKE ANY(${likes})` : Prisma.empty})
+            ORDER BY "updatedAt" DESC LIMIT 300`
         ).map((p) => {
           const n = (d: Prisma.Decimal | null) => (d === null ? null : Number(d))
-          return { sku: p.externalId, code: p.code, weight: n(p.weightKg), length: n(p.lengthCm), width: n(p.widthCm), height: n(p.heightCm) }
+          return { sku: p.externalId, code: p.code, name: p.name, weight: n(p.weightKg), length: n(p.lengthCm), width: n(p.widthCm), height: n(p.heightCm) }
         })
       : []
-    const complete = new Set(catalog.filter(completeMeasures).flatMap((c) => [skuKey(c.sku), skuKey(c.code)]))
-    const missing = read.filter((i) => !complete.has(skuKey(i.referencia)))
+    const missing = read.filter((i) => {
+      const c = catalogFor(i, catalog)
+      return !c || !completeMeasures(c)
+    })
     // 3) Só o que não está completo na Magazord: o Gemini informa pelo próprio conhecimento (sem a pesquisa do Google, lenta).
     let web: PartFromImage[] = []
-    let sources: string[] = []
+    const sources: string[] = []
     let warning: string | null = null
     if (missing.length) {
-      job.step = `Buscando no Gemini as medidas de ${missing.length} peça(s) que não estão completas na Magazord…`
+      job.step = `Buscando no ${name} as medidas de ${missing.length} peça(s) que não estão completas na Magazord…`
       try {
-        const w = await geminiGrounded(apiKey, [...GEMINI_MODELS], partsSearchPrompt(missing), [], { search: false, timeoutMs: 60_000, maxTries: 3, deadline })
+        const w = await ask(partsSearchPrompt(missing))
         web = parsePartsAi(w.text)
-        sources = w.sources
       } catch (e) {
-        warning = `O Gemini não informou as medidas das peças fora da Magazord (${(e as Error).message}). Preencha as medidas delas na mão.`
+        warning = `O ${name} não informou as medidas das peças fora da Magazord (${(e as Error).message}). Preencha as medidas delas na mão.`
       }
     }
     const items = mergePartSources(read, catalog, web)
-    return { header: parseQuoteHeader(r.text), items, sources, model: r.model, warning, fromCatalog: items.filter((i) => i.origem === 'MAGAZORD').length }
+    return { header: parseQuoteHeader(r.text), items, sources, model: r.model, provider, warning, fromCatalog: items.filter((i) => i.origem === 'MAGAZORD').length }
   }
 
   async boxes(tenantId: string): Promise<FreightBox[]> {

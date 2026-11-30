@@ -505,8 +505,8 @@ export class FretesController {
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('imagem', { limits: { fileSize: 8 * 1024 * 1024 } }))
-  partsFromImage(@CurrentUser() user: AuthUser, @UploadedFile() file: Express.Multer.File | undefined) {
-    return this.quotes.partsFromImage(user, file)
+  partsFromImage(@CurrentUser() user: AuthUser, @UploadedFile() file: Express.Multer.File | undefined, @Body('ia') ia?: string) {
+    return this.quotes.partsFromImage(user, file, ia === 'gemini' ? 'gemini' : 'claude')
   }
 
   /** Andamento da leitura do print (a leitura roda em segundo plano para não estourar o tempo do proxy). */
