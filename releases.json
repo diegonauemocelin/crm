@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.92",
+      "date": "2026-11-30",
+      "title": "Cotar só as cidades atendidas e leitura do orçamento mais barata",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Fretes › Transportadoras › Regiões: nova opção \"Só cotar as cidades da lista de cidades atendidas\". Ligada, a cidade fora da lista (importada ou lida do site da transportadora, relida todo dia) não entra na cotação, mesmo que a tabela tenha preço para o estado."
+        },
+        {
+          "type": "melhoria",
+          "text": "Ler orçamento (print) com o Claude: usa sempre o modelo mais barato (Haiku), bem mais em conta por leitura."
+        }
+      ]
+    },
+    {
       "version": "3.0.91",
       "date": "2026-11-30",
       "title": "Cotação mostra o que foi cotado",

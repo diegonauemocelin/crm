@@ -2807,6 +2807,8 @@ model FreightCarrier {
   citiesUrl       String?
   citiesSyncedAt  DateTime?
   citiesSyncError String?
+  /// Só cota as cidades que estão na lista de cidades atendidas (regiões): fora dela, a tabela não entra.
+  onlyListedCities Boolean @default(false)
   /// TRANSPORTADORA | PRESTADOR (quem só leva a carga da empresa até a transportadora; não entra na cotação).
   kind        String   @default("TRANSPORTADORA")
   /// Como a carga chega à transportadora: COLETA (ela busca na empresa) ou DESPACHO (a empresa leva até ela).
