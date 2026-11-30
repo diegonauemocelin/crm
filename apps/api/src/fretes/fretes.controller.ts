@@ -500,13 +500,19 @@ export class FretesController {
     return this.quotes.suggestBox(user, dto.items)
   }
 
-  /** Print do orçamento: a IA lê os itens e busca medida e peso de cada peça pela referência (nada é salvo). */
+  /** Print do orçamento: começa a leitura (IA + Magazord + internet) e devolve o id para acompanhar (nada é salvo). */
   @Post('cotacao/pecas-ia')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(FileInterceptor('imagem', { limits: { fileSize: 8 * 1024 * 1024 } }))
   partsFromImage(@CurrentUser() user: AuthUser, @UploadedFile() file: Express.Multer.File | undefined) {
     return this.quotes.partsFromImage(user, file)
+  }
+
+  /** Andamento da leitura do print (a leitura roda em segundo plano para não estourar o tempo do proxy). */
+  @Get('cotacao/pecas-ia/:id')
+  partsJob(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.quotes.partsJob(user, id)
   }
 
   @Get('campanhas')
