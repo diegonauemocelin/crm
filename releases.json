@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.90",
+      "date": "2026-11-30",
+      "title": "Ler orçamento com Claude ou Gemini e busca pelo código na Magazord",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Cotação de frete › Ler orçamento (print): escolha a IA da leitura, Claude (pago, chave da Anthropic) ou Gemini (gratuito, com limite por dia). A escolha fica lembrada no navegador."
+        },
+        {
+          "type": "correcao",
+          "text": "Ler orçamento: a busca na Magazord usa o Código do orçamento (que é o SKU da Magazord, mesmo com zero à esquerda) e a referência da peça (o número antes do nome), também no nome do produto. A tabela mostra o código e a referência, e avisa quando o produto está na Magazord sem peso ou medida."
+        }
+      ]
+    },
+    {
       "version": "3.0.89",
       "date": "2026-11-30",
       "title": "Texto para transportadora com a medida total",
