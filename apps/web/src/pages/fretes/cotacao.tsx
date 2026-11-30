@@ -216,11 +216,15 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
 
 /** Texto para pedir cotação às transportadoras sem tabela (copiar e mandar no WhatsApp), com os dados da cotação na tela. */
 function CarrierTextPanel({ build }: { build: () => string }) {
-  const [text, setText] = useState<string | null>(null)
-  if (text === null)
+  // O texto acompanha os volumes da tela (ex.: depois de usar a caixa sugerida vale a medida total da caixa). Só fica
+  // fixo quando a pessoa edita o texto; "Atualizar" volta a seguir a tela.
+  const [open, setOpen] = useState(false)
+  const [edited, setEdited] = useState<string | null>(null)
+  const text = edited ?? build()
+  if (!open)
     return (
       <div className="flex justify-end">
-        <Button type="button" size="sm" variant="ghost" onClick={() => setText(build())} title="Monta o texto com remetente, destinatário, valor da NF, volumes, medidas, peso e CEP para mandar às transportadoras sem tabela">
+        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(true)} title="Monta o texto com remetente, destinatário, valor da NF, volumes, medidas, peso e CEP para mandar às transportadoras sem tabela">
           <MessageSquareTextIcon aria-hidden /> Texto para transportadora (WhatsApp)
         </Button>
       </div>
@@ -230,7 +234,7 @@ function CarrierTextPanel({ build }: { build: () => string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-medium">Texto para pedir cotação (confira e copie)</p>
         <div className="flex gap-2">
-          <Button type="button" size="sm" variant="ghost" onClick={() => setText(build())} title="Refaz com os dados atuais (ex.: depois de usar a caixa sugerida)">
+          <Button type="button" size="sm" variant="ghost" onClick={() => setEdited(null)} title="Desfaz a edição e volta a seguir os dados da tela">
             <RefreshCwIcon aria-hidden /> Atualizar
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(text).then(() => toast.success('Texto copiado.'))}>
@@ -241,12 +245,15 @@ function CarrierTextPanel({ build }: { build: () => string }) {
               WhatsApp
             </a>
           </Button>
-          <Button type="button" size="icon" variant="ghost" aria-label="Fechar o texto" onClick={() => setText(null)}>
+          <Button type="button" size="icon" variant="ghost" aria-label="Fechar o texto" onClick={() => {
+              setOpen(false)
+              setEdited(null)
+            }}>
             <XIcon aria-hidden />
           </Button>
         </div>
       </div>
-      <Textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} className="font-mono text-xs" />
+      <Textarea rows={8} value={text} onChange={(e) => setEdited(e.target.value)} className="font-mono text-xs" />
     </div>
   )
 }
