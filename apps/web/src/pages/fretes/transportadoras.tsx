@@ -604,7 +604,7 @@ function CarrierSheet({ carrier, onClose }: { carrier: Carrier | null; onClose: 
 }
 
 interface RegionsInfo {
-  site: { citiesUrl: string | null; citiesSyncedAt: string | null; citiesSyncError: string | null } | null
+  site: { citiesUrl: string | null; citiesSyncedAt: string | null; citiesSyncError: string | null; onlyListedCities?: boolean } | null
   total: number
   importedAt: string | null
   regions: { code: string; cities: number; ufs: string[]; deadlines: number[]; sample: string[] }[]
@@ -643,6 +643,14 @@ export function CarrierRegions({ carrierId, editable }: { carrierId: string; edi
       toast.error(errorMessage(e))
     },
   })
+  const onlyListed = useMutation({
+    mutationFn: (ativo: boolean) => api.put<{ onlyListedCities: boolean }>(`/fretes/transportadoras/${carrierId}/regioes/so-atendidas`, { ativo }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['fretes', 'regioes', carrierId] })
+      toast.success(r.onlyListedCities ? 'A cotação agora só usa esta transportadora nas cidades da lista.' : 'A cotação volta a usar as regras da tabela para qualquer cidade.')
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
   const d = info.data
   const prazo = (list: number[]) => (!list.length ? 'sem prazo' : list.length === 1 ? `${list[0]} dia(s)` : `${list[0]} a ${list[list.length - 1]} dias`)
   return (
@@ -672,6 +680,15 @@ export function CarrierRegions({ carrierId, editable }: { carrierId: string; edi
           ))}
         </ul>
       )}
+      <label className="flex items-start gap-2 border-t pt-2">
+        <Switch className="mt-0.5" checked={!!d?.site?.onlyListedCities} disabled={!editable || onlyListed.isPending} onCheckedChange={(v) => onlyListed.mutate(v)} />
+        <span>
+          Só cotar as cidades da lista de cidades atendidas
+          <span className="block text-xs text-muted-foreground">
+            Ligado: cidade fora da lista (das regiões importadas ou do site) não entra na cotação, mesmo que a tabela tenha preço para o estado. Sem lista importada, não bloqueia.
+          </span>
+        </span>
+      </label>
       <div className="space-y-1.5 border-t pt-2">
         <p className="text-xs text-muted-foreground">
           Lista do site da transportadora (relida todo dia): o endereço do arquivo de cidades atendidas, como o “Baixar cidades atendidas” do site. O código do IBGE de cada cidade é completado pelo nome e pela UF.

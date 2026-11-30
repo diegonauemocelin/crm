@@ -418,6 +418,10 @@ class CitiesSiteDto {
   @IsOptional() @ValidateIf((_, v) => v !== null && v !== '') @IsString() @MaxLength(500) url?: string | null
 }
 
+class OnlyListedDto {
+  @IsBoolean() ativo!: boolean
+}
+
 class ScheduleDto {
   @IsUUID() transportadora!: string
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() filial?: string | null
@@ -650,6 +654,12 @@ export class FretesController {
   @Put('transportadoras/:id/regioes/site')
   setCitiesSite(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CitiesSiteDto, @ReqContext() ctx: RequestCtx) {
     return this.carriers.setSite(user, id, dto.url ?? null, ctx)
+  }
+
+  /** Só cotar as cidades da lista de cidades atendidas (fora dela a tabela não entra na cotação). */
+  @Put('transportadoras/:id/regioes/so-atendidas')
+  setOnlyListed(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: OnlyListedDto, @ReqContext() ctx: RequestCtx) {
+    return this.carriers.setOnlyListed(user, id, dto.ativo, ctx)
   }
 
   @Post('transportadoras/:id/regioes/site/atualizar')
