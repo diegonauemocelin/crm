@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.89",
+      "date": "2026-11-30",
+      "title": "Texto para transportadora com a medida total",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Cotação de frete › Texto para transportadora (WhatsApp): o texto acompanha os volumes da tela. Depois de usar a caixa sugerida, vai a medida total da caixa e o peso dela, e não mais as peças separadas. Se você editar o texto, ele fica como editou; \"Atualizar\" volta a seguir a tela."
+        }
+      ]
+    },
+    {
       "version": "3.0.88",
       "date": "2026-11-30",
       "title": "Leitura do orçamento mais rápida e sem erro de tempo",
