@@ -469,7 +469,10 @@ export class TabelasService {
           SELECT gen_random_uuid(), ${v.id}::uuid, line, "cepStart", "cepEnd", uf, city, "cityKey", "weightMin", "weightMax", "deadlineDays", restricted, "values", note FROM freight_rules WHERE "versionId" = ${from!.id}::uuid`
       }
       return v
-    })
+    },
+      // Copiar milhares de regras (ex.: 20 mil) passa dos 5 s padrão da transação: dá até 2 minutos.
+      { timeout: 120_000, maxWait: 10_000 },
+    )
     await this.audit.byUser(user, ctx, 'frete.versao.criada', 'freight_table', tableId, { versao: v.number, origem: from?.number ?? null, copiouRegras: withRules })
     return this.version(user, tableId, v.id)
   }
