@@ -24,6 +24,7 @@ export interface RoleInput {
   loginHours?: unknown
   monitorNumberIds?: string[]
   hiddenScreens?: string[]
+  freightQuoteMode?: 'VENDA' | 'COMPRA' | 'AMBOS'
   active: boolean
   permissions: PermissionInput[]
 }
@@ -94,6 +95,7 @@ export class RolesService {
         loginHours: hoursData(input.loginHours),
         monitorNumberIds: await this.cleanNumbers(actor.tenantId, input.monitorNumberIds),
         hiddenScreens: [...new Set(input.hiddenScreens ?? [])],
+        freightQuoteMode: input.freightQuoteMode ?? 'AMBOS',
         active: input.active,
         permissions: { create: toRows(input.permissions) },
       },
@@ -121,6 +123,7 @@ export class RolesService {
           ...(input.loginHours !== undefined ? { loginHours: hoursData(input.loginHours) } : {}),
           ...(input.monitorNumberIds !== undefined ? { monitorNumberIds: await this.cleanNumbers(actor.tenantId, input.monitorNumberIds) } : {}),
           ...(input.hiddenScreens !== undefined ? { hiddenScreens: [...new Set(input.hiddenScreens)] } : {}),
+          ...(input.freightQuoteMode ? { freightQuoteMode: input.freightQuoteMode } : {}),
           active: input.active,
           permissions: { create: toRows(input.permissions) },
         },
@@ -177,6 +180,7 @@ function view(role: {
   loginHours: unknown
   monitorNumberIds: string[]
   hiddenScreens: string[]
+  freightQuoteMode: string
   active: boolean
   permissions: { module: string; canView: boolean; canCreate: boolean; canEdit: boolean; canDelete: boolean; canExport: boolean; scope: Scope }[]
   _count: { users: number }
@@ -190,6 +194,7 @@ function view(role: {
     loginHours: cleanLoginHours(role.loginHours),
     monitorNumberIds: role.monitorNumberIds,
     hiddenScreens: role.hiddenScreens,
+    freightQuoteMode: role.freightQuoteMode,
     active: role.active,
     userCount: role._count.users,
     permissions: role.permissions.map((p) => ({

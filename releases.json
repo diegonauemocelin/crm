@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.94",
+      "date": "2026-11-30",
+      "title": "Cotação de frete de compra ou de venda",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Cotação de frete: escolha \"Cotação de: Venda ou Compra\". Na venda entram só as tabelas de venda (e as de compra e venda); na compra, só as de compra (e as de compra e venda). A cotação guarda o tipo e mostra a etiqueta Compra."
+        },
+        {
+          "type": "novo",
+          "text": "Configurações › Perfis: em Cotação de frete, escolha se o perfil faz cotação de venda, de compra ou das duas. Com uma só, a cotação já vem fixa nela."
+        }
+      ]
+    },
+    {
       "version": "3.0.93",
       "date": "2026-11-30",
       "title": "Nova versão de tabela grande e lista de cidades da Alfa",
