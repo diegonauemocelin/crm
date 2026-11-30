@@ -260,6 +260,17 @@ export class ConcorrentesService implements OnApplicationBootstrap, OnModuleDest
       const st = e instanceof MlError && e.status ? `código ${e.status}` : (e as Error).message.slice(0, 120)
       why = why ? `${why}; sozinho: ${st}` : st
     }
+    // Última tentativa: a leitura pública do anúncio (sem a conta), que o Mercado Livre às vezes libera.
+    try {
+      const res = await fetch(`https://api.mercadolibre.com/items/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10_000) })
+      if (res.ok) {
+        const it = (await res.json()) as MlItem & { seller_id?: number }
+        if (it?.seller_id) return { item: it, why: null }
+      }
+      why = `${why ? `${why}; ` : ''}pública: código ${res.status}`
+    } catch (e) {
+      why = `${why ? `${why}; ` : ''}pública: ${(e as Error).message.slice(0, 80)}`
+    }
     this.logger.warn(`Concorrente: leitura do anúncio ${id} recusada (${why ?? 'sem resposta'})`)
     return { why }
   }
