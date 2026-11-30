@@ -31,3 +31,27 @@ describe('cabeçalho do orçamento (IA)', () => {
     expect(parseQuoteHeader('{"itens":[]}')).toBeNull()
   })
 })
+
+describe('medidas das peças: Magazord primeiro, internet depois', () => {
+  const item = (referencia: string) => ({ referencia, descricao: 'PEÇA', quantidade: 2, comprimento: null, largura: null, altura: null, peso: null, fonte: null, estimado: true })
+  const web = (referencia: string, estimado = false) => ({ ...item(referencia), comprimento: 10, largura: 5, altura: 4, peso: 1.5, fonte: estimado ? null : 'loja.com', estimado })
+
+  it('código igual ao SKU sem traço usa o cadastro; o resto vem da internet, casado pela referência', async () => {
+    const { mergePartSources, skuKey } = await import('../src/fretes/pecas-ia')
+    expect(skuKey(' 172448-82950 ')).toBe('17244882950')
+    const out = mergePartSources(
+      [item('172448-82950'), item('ABC.123'), item('X9')],
+      [{ sku: '17244882950', code: 'P1', weight: 1.2, length: 17, width: 8, height: 7 }, { sku: 'ABC123', code: 'P2', weight: 3, length: null, width: null, height: null }],
+      [web('ABC.123'), web('X9', true)],
+    )
+    expect(out[0]).toMatchObject({ origem: 'MAGAZORD', sku: '17244882950', comprimento: 17, peso: 1.2, estimado: false })
+    // Cadastro incompleto: o peso da Magazord fica, as medidas vêm da internet.
+    expect(out[1]).toMatchObject({ origem: 'INTERNET', sku: 'ABC123', peso: 3, comprimento: 10, fonte: 'loja.com' })
+    expect(out[2]).toMatchObject({ origem: 'ESTIMADO', estimado: true, comprimento: 10 })
+  })
+
+  it('sem pesquisa (cota acabou): fica sem medida para preencher na mão', async () => {
+    const { mergePartSources } = await import('../src/fretes/pecas-ia')
+    expect(mergePartSources([item('Z1')], [], [])[0]).toMatchObject({ origem: 'ESTIMADO', comprimento: null, estimado: true })
+  })
+})
