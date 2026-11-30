@@ -15,6 +15,7 @@ import { type ExpectedRef, reconcile, type Tolerance } from './conciliacao'
 import { type DiagCte, diagnose } from './diagnostico'
 import { CTE_AI_PROMPT, cteAiInput, cteXmlExtras, parseCteAi } from './cte-ia'
 import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
+import { geminiErrors, geminiKeyError, geminiModelsFor } from '../mercado/gemini-modelos'
 import { decrypt } from '../common/crypto'
 import { CotacaoService, DROP_OFF_CODE, dropOffOf, type QuoteResult } from './cotacao.service'
 import { IntegracoesService } from './integracoes.service'
@@ -818,29 +819,30 @@ export class CteService implements OnApplicationBootstrap {
 
   /** Uma chamada ao Gemini (plano gratuito), tentando os modelos em ordem; resposta em JSON. */
   private async gemini(apiKey: string, prompt: string) {
-    let last = ''
-    for (const model of GEMINI_MODELS) {
+    const errors: { model: string; message: string }[] = []
+    for (const model of await geminiModelsFor(apiKey, GEMINI_MODELS)) {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json' } }),
         signal: AbortSignal.timeout(2 * 60_000),
       }).catch((e: unknown) => {
-        last = (e as Error).message
+        errors.push({ model, message: (e as Error).message })
         return null
       })
       if (!res) continue
       const data = (await res.json().catch(() => ({}))) as { error?: { message?: string }; candidates?: { content?: { parts?: { text?: string }[] } }[] }
       if (!res.ok) {
-        last = data.error?.message ?? `HTTP ${res.status}`
-        if (res.status === 400 || res.status === 401 || res.status === 403) break
+        const message = data.error?.message ?? `HTTP ${res.status}`
+        if (geminiKeyError(res.status, message)) throw new BadRequestException(`O Gemini recusou a chave: ${message}`)
+        errors.push({ model, message })
         continue
       }
       const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('')
       if (text) return { text, model }
-      last = 'resposta vazia'
+      errors.push({ model, message: 'resposta vazia' })
     }
-    throw new BadRequestException(`O Gemini não respondeu: ${last || 'tente de novo em instantes'}.`)
+    throw new BadRequestException(`O Gemini não respondeu: ${geminiErrors(errors) || 'tente de novo em instantes'}.`)
   }
 
   async xml(user: AuthUser, id: string) {

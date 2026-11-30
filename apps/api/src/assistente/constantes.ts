@@ -64,7 +64,8 @@ export const PROVIDERS: Record<string, string> = {
 }
 export const CLAUDE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-haiku-4-5']
 export const EFFORTS = ['low', 'medium', 'high']
-export const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash']
+// gemini-2.5-flash saiu da lista: o Google não aceita mais para chaves novas (11/2026).
+export const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest']
 
 export interface AiSettings {
   assistant_name: string

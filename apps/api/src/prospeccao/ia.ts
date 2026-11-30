@@ -3,6 +3,7 @@
  * duas devolvem a lista de empresas no mesmo formato (ferramenta registrar_empresas ou JSON), validado depois.
  */
 import Anthropic from '@anthropic-ai/sdk'
+import { geminiKeyError, geminiModelsFor } from '../mercado/gemini-modelos'
 import { REGISTRAR_TOOL, SYSTEM_PROMPT } from './prospeccao'
 
 export type AiProvider = 'claude' | 'gemini'
@@ -67,7 +68,7 @@ Formato de cada empresa no JSON: {"nome","cnpj","segmento","cidade","uf","endere
 
 ${userContent}`
   let last = ''
-  for (const model of models) {
+  for (const model of await geminiModelsFor(apiKey, models)) {
     let res: Response
     try {
       res = await fetch(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`, {
@@ -89,7 +90,7 @@ ${userContent}`
     if (!res.ok) {
       last = `${model}: ${data.error?.message ?? `HTTP ${res.status}`}`
       // Chave inválida ou sem permissão: não adianta tentar outro modelo.
-      if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(`O Gemini recusou: ${data.error?.message ?? res.status}`)
+      if (geminiKeyError(res.status, data.error?.message ?? '')) throw new Error(`O Gemini recusou: ${data.error?.message ?? res.status}`)
       continue
     }
     const cand = data.candidates?.[0]
