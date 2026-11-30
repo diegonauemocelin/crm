@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
@@ -213,6 +214,8 @@ function Concorrentes() {
               </Card>
             </div>
 
+            <AnunciosConcorrentes competitors={d.competitors} edit={edit} />
+
             {edit && <LigarAnuncio />}
 
             <Card>
@@ -339,6 +342,155 @@ function LigarAnuncio() {
             {link.isPending ? <Loader2Icon className="animate-spin" /> : <PlusIcon />} Ligar
           </Button>
         </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+interface RivalItem {
+  id: string
+  itemId: string
+  title: string | null
+  permalink: string | null
+  price: number | null
+  previousPrice: number | null
+  priceChangedAt: string | null
+  freeShipping: boolean
+  status: string | null
+  codes: string[]
+  followed: boolean
+  linkedOwnId: string | null
+  syncedAt: string
+  store: string
+  competitorId: string
+}
+
+/**
+ * Anúncios dos concorrentes: cola os links (vários de uma vez) para acompanhar, busca por código de referência, nome ou
+ * MLB e liga/desliga o acompanhamento. O Mercado Livre não libera a lista de anúncios de outra loja; por isso os links.
+ */
+function AnunciosConcorrentes({ competitors, edit }: { competitors: Competitor[]; edit: boolean }) {
+  const qc = useQueryClient()
+  const [links, setLinks] = useState('')
+  const [busca, setBusca] = useState('')
+  const [loja, setLoja] = useState('')
+  const [onlyFollowed, setOnlyFollowed] = useState(false)
+  const [page, setPage] = useState(1)
+  const qs = new URLSearchParams({ pagina: String(page) })
+  if (busca.trim()) qs.set('busca', busca.trim())
+  if (loja) qs.set('loja', loja)
+  if (onlyFollowed) qs.set('acompanhados', 'true')
+  const list = useQuery({ queryKey: ['concorrentes', 'anuncios', qs.toString()], queryFn: () => api.get<{ total: number; page: number; items: RivalItem[] }>(`/marketplaces/concorrentes/anuncios?${qs}`) })
+  const paste = useMutation({
+    mutationFn: () => api.post<{ added: number; failed: { id: string; reason: string }[]; stores: string[] }>('/marketplaces/concorrentes/anuncios', { links }),
+    onSuccess: (r) => {
+      setLinks('')
+      void qc.invalidateQueries({ queryKey: ['concorrentes'] })
+      if (r.added) toast.success(`${r.added} anúncio(s) acompanhado(s)${r.stores.length ? ` (${r.stores.join(', ')})` : ''}.`)
+      if (r.failed.length) toast.error(`${r.failed.length} link(s) não entraram: ${r.failed.slice(0, 5).map((f) => `${f.id} (${f.reason})`).join('; ')}${r.failed.length > 5 ? '…' : ''}`)
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const follow = useMutation({
+    mutationFn: (v: { id: string; on: boolean }) => api.put(`/marketplaces/concorrentes/anuncios/${v.id}/acompanhar`, { ativo: v.on }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['concorrentes'] }),
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const items = list.data?.items ?? []
+  const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / 100))
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Anúncios dos concorrentes</CardTitle>
+        <CardDescription>
+          O Mercado Livre não libera a lista de anúncios de outra loja. Abra a loja do concorrente no navegador, copie os links dos anúncios que interessam e cole aqui (um por linha): o CRM lê cada um, guarda os códigos de referência e relê o preço todo dia. Os acompanhados entram na comparação por código.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {edit && (
+          <div className="space-y-2">
+            <Label htmlFor="cc-links">Links dos anúncios (um por linha)</Label>
+            <Textarea id="cc-links" rows={3} value={links} onChange={(e) => setLinks(e.target.value)} placeholder="https://www.mercadolivre.com.br/…/up/MLBU…?pdp_filters=item_id:MLB…" />
+            <Button type="button" size="sm" disabled={paste.isPending || links.trim().length < 3} onClick={() => paste.mutate()}>
+              {paste.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <PlusIcon aria-hidden />} Acompanhar
+            </Button>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          <Input className="max-w-xs" placeholder="Código de referência, nome ou MLB" value={busca} onChange={(e) => (setBusca(e.target.value), setPage(1))} aria-label="Buscar anúncio do concorrente" />
+          <select className="h-9 rounded-md border bg-background px-2 text-sm" value={loja} onChange={(e) => (setLoja(e.target.value), setPage(1))} aria-label="Loja do concorrente">
+            <option value="">Todas as lojas</option>
+            {competitors.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nickname ?? c.input}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={onlyFollowed} onCheckedChange={(v) => (setOnlyFollowed(v), setPage(1))} /> Só os acompanhados
+          </label>
+          <span className="ml-auto text-sm text-muted-foreground">{(list.data?.total ?? 0).toLocaleString('pt-BR')} anúncio(s)</span>
+        </div>
+        {list.isLoading ? (
+          <TableSkeleton rows={4} />
+        ) : list.error ? (
+          <ErrorState error={list.error} onRetry={() => list.refetch()} />
+        ) : !items.length ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">Nenhum anúncio ainda. Cole os links acima para começar a acompanhar.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Anúncio</TableHead>
+                  <TableHead>Loja</TableHead>
+                  <TableHead>Códigos</TableHead>
+                  <TableHead className="text-right">Preço</TableHead>
+                  <TableHead className="text-center">Acompanhar</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((it) => (
+                  <TableRow key={it.id} className={cn(it.status && it.status !== 'active' && 'opacity-60')}>
+                    <TableCell className="max-w-96">
+                      <a href={it.permalink ?? '#'} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
+                        {it.title ?? it.itemId}
+                      </a>
+                      <p className="text-xs text-muted-foreground">
+                        {it.itemId}
+                        {it.status && it.status !== 'active' ? ' · pausado/encerrado' : ''}
+                        {it.linkedOwnId ? ' · ligado a um anúncio seu' : ''}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-sm">{it.store}</TableCell>
+                    <TableCell className="max-w-56 text-xs text-muted-foreground">{it.codes.slice(0, 6).join(', ') || '—'}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {brl(it.price)}
+                      {it.previousPrice != null && it.price != null && it.previousPrice !== it.price && (
+                        <span className={cn('block text-xs', it.price < it.previousPrice ? 'text-destructive' : 'text-muted-foreground')}>antes {brl(it.previousPrice)}</span>
+                      )}
+                      {it.freeShipping && <span className="block text-xs text-muted-foreground">frete grátis</span>}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Switch checked={it.followed} disabled={!edit || follow.isPending} onCheckedChange={(on) => follow.mutate({ id: it.id, on })} aria-label={`Acompanhar ${it.itemId}`} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+        {pages > 1 && (
+          <div className="flex items-center justify-end gap-2 text-sm">
+            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              Anterior
+            </Button>
+            {page} / {pages}
+            <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>
+              Próxima
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
   )

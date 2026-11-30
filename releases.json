@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.96",
+      "date": "2026-11-30",
+      "title": "Anúncios dos concorrentes para acompanhar",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Marketplaces › Mercado Livre › Concorrentes: nova seção \"Anúncios dos concorrentes\". Cole os links dos anúncios (vários de uma vez, um por linha): o CRM lê cada um, inclui a loja se ainda não estiver e relê o preço todo dia. A lista tem busca por código de referência, nome ou MLB, filtro por loja e a chave Acompanhar em cada anúncio. O Mercado Livre não libera a lista de anúncios de outra loja; por isso os links."
+        }
+      ]
+    },
+    {
       "version": "3.0.95",
       "date": "2026-11-30",
       "title": "Ligar concorrente pelo link da página do produto",
