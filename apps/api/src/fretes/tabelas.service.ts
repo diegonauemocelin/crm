@@ -449,6 +449,11 @@ export class TabelasService {
     const from = fromId ? await this.findVersion(user, tableId, fromId) : null
     const withRules = opts.withRules !== false && !!from
     const v = await this.prisma.$transaction(async (tx) => {
+      // Trava a tabela: dois cliques em "Nova versão" não copiam as regras ao mesmo tempo (um esperava o outro e os dois
+      // estouravam o tempo); o segundo encontra o rascunho do primeiro.
+      await tx.$executeRaw`SELECT id FROM freight_tables WHERE id = ${tableId}::uuid FOR UPDATE`
+      const again = await tx.freightTableVersion.findFirst({ where: { tableId, status: 'RASCUNHO' } })
+      if (again) throw new ConflictException(`Já existe o rascunho da versão ${again.number}. Publique ou descarte antes de abrir outro.`)
       const last = await tx.freightTableVersion.aggregate({ where: { tableId }, _max: { number: true } })
       const v = await tx.freightTableVersion.create({
         data: {
@@ -469,7 +474,11 @@ export class TabelasService {
           SELECT gen_random_uuid(), ${v.id}::uuid, line, "cepStart", "cepEnd", uf, city, "cityKey", "weightMin", "weightMax", "deadlineDays", restricted, "values", note FROM freight_rules WHERE "versionId" = ${from!.id}::uuid`
       }
       return v
-    })
+    },
+      // Copiar milhares de regras (20 mil levaram 28 s na VPS) passa dos 5 s padrão da transação: até 4 minutos
+      // (abaixo dos 5 minutos do proxy).
+      { timeout: 240_000, maxWait: 30_000 },
+    )
     await this.audit.byUser(user, ctx, 'frete.versao.criada', 'freight_table', tableId, { versao: v.number, origem: from?.number ?? null, copiouRegras: withRules })
     return this.version(user, tableId, v.id)
   }

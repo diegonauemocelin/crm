@@ -113,7 +113,7 @@ export function regionHeaderIndex(rows: unknown[][]) {
 export function baseListHeaderIndex(rows: unknown[][]) {
   return rows.slice(0, 15).findIndex((r) => {
     const h = (r ?? []).map(normalizeHeader)
-    return h.some((x) => /^(cidade|municipio)$/.test(x)) && h.some((x) => /^(estado|uf)$/.test(x)) && h.some((x) => /^base|unidade (responsavel|de entrega)|filial responsavel|^praca$/.test(x))
+    return h.some((x) => /^(cidade|municipio)$/.test(x)) && h.some((x) => /^(estado|uf)$/.test(x)) && h.some((x) => /^base|unidade (responsavel|de entrega)|^unidade$|filial responsavel|^praca$/.test(x))
   })
 }
 
@@ -131,7 +131,8 @@ export function parseBaseList(rows: unknown[][]) {
   const cCity = col(/^(cidade|municipio)$/)
   const cUf = col(/^(estado|uf)$/)
   // "PRAÇA" (Azurelog: Capital, Interior I...) vira a região com a UF na frente ("AC - INTERIOR I"), porque o nome se repete em cada estado.
-  const cBase = col(/^base|unidade (responsavel|de entrega)|filial responsavel/)
+  // "UNIDADE" (Alfa: "64 - CIANORTE") também é a base que entrega.
+  const cBase = col(/^base|unidade (responsavel|de entrega)|^unidade$|filial responsavel/)
   const cPraca = cBase < 0 ? col(/^praca$/) : -1
   const cIbge = col(/ibge/)
   const cAddr = col(/^endereco/)
@@ -139,7 +140,8 @@ export function parseBaseList(rows: unknown[][]) {
   const cPhone = col(/^telefone|^fone/)
   const cPick = col(/^coleta/)
   const cNote = col(/^obs/)
-  const cDays = col(/prazo/)
+  // "Nº dias" (Alfa) também é o prazo.
+  const cDays = col(/prazo|^(n|no|numero de|qtd)? ?dias$/)
   const str = (r: unknown[], i: number) => (i >= 0 ? String(r[i] ?? '').trim() : '')
   const out: ParsedRegion[] = []
   let invalid = 0

@@ -82,3 +82,14 @@ describe('lista de cidades com PRAÇA (Azurelog)', () => {
     ])
   })
 })
+
+describe('lista de cidades com a coluna UNIDADE e Nº dias (Alfa)', () => {
+  it('lê a unidade como base e o prazo de Nº dias', async () => {
+    const { parseBaseList } = await import('../src/fretes/regioes')
+    const r = parseBaseList([
+      ['', 'IBGE', 'CIDADE', 'UF', 'UNIDADE', 'T.D.A (R$)', 'Nº dias', 'CEP'],
+      ['', '4110409', 'INDIANOPOLIS', 'PR', '64 - CIANORTE', '-', '3', '87235000 a 87239999'],
+    ])!
+    expect(r.regions[0]).toMatchObject({ code: '64 - CIANORTE', ibge: '4110409', uf: 'PR', deadlineDays: 3 })
+  })
+})
