@@ -3492,6 +3492,8 @@ model MlCompetitorItem {
   syncedAt       DateTime
   /// Ligado à mão a um anúncio da loja (mesma peça com outro código): entra na comparação desse anúncio.
   linkedOwnId    String?
+  /// Acompanhado (colado pelo link na aba de anúncios do concorrente): relido todo dia, com histórico de preço.
+  followed       Boolean      @default(false)
 
   @@unique([competitorId, itemId])
   @@index([tenantId])
