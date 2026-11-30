@@ -63,6 +63,7 @@ Coisas só da Usaparts (dados, scripts da VPS dela, importação do painel antig
 - Excluir usuário é exclusão lógica (`users.deletedAt`): some das listas e de números, setores e conversas, mas o nome fica no histórico.
 - App no celular (PWA, /app, apps/web/src/pages/app): chat com layout do WhatsApp, painéis por permissão e conta; notificações Web Push (apps/api/src/app-movel). Horário de acesso por perfil (roles.loginHours), Administrador sem limite.
 - Integrações de anúncios (Google, Meta, TikTok) são só leitura: o CRM não altera as contas de anúncio.
+- IA paga (Claude) na leitura do orçamento da cotação: sempre o modelo mais barato (Haiku), decisão de 30/11/2026.
 - O BI antigo foi descartado (só o painel de Mercado Livre Ads ficou, em Marketplaces). O painel.usaparts virou o
   Assistente ML (`apps/api/src/assistente`); a VPS só deve ter o CRM (`deploy/enxugar-servidor.sh`).
 

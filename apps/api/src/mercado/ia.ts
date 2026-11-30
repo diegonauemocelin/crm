@@ -99,7 +99,7 @@ export async function claudeGrounded(apiKey: string, model: string, prompt: stri
 
 /**
  * Claude (pago, chave da Anthropic) lendo imagem e texto, sem pesquisa na web: o texto da resposta. Esforço baixo (ler
- * um print e informar medidas conhecidas não pede raciocínio longo) e fallback do servidor em caso de recusa.
+ * um print e informar medidas conhecidas não pede raciocínio longo); fallback do servidor em caso de recusa (menos no Haiku).
  */
 export async function claudeVision(apiKey: string, model: string, prompt: string, images: { mime: string; data: string }[] = []): Promise<{ text: string; model: string }> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk')
@@ -111,8 +111,8 @@ export async function claudeVision(apiKey: string, model: string, prompt: string
         model,
         max_tokens: 16000,
         output_config: { effort: 'low' },
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
+        // O Haiku não tem fallback do servidor; os outros modelos usam.
+        ...(model.startsWith('claude-haiku') ? {} : { betas: ['server-side-fallback-2026-07-01' as const], fallbacks: 'default' as const }),
         messages: [{ role: 'user', content: [...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mime as Mime, data: i.data } })), { type: 'text' as const, text: prompt }] }],
       })
       .finalMessage()

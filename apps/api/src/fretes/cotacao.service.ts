@@ -181,8 +181,8 @@ const iso = (d: Date) => d.toISOString().slice(0, 10)
 const STATUS_ORDER: Record<ResultStatus, number> = { OK: 0, FORA_FAIXA: 1, RESTRITO: 2, SEM_COBERTURA: 3, VENCIDA: 4, NAO_APLICAVEL: 5, SEM_VERSAO: 6, ERRO: 7, SEM_TABELA: 8 }
 
 /** Cotação: calcula todas as tabelas que podem atender e guarda tudo o que foi usado para reproduzir depois. */
-/** Claude para ler o print do orçamento (o padrão da casa para tarefas de IA). */
-const PARTS_CLAUDE_MODEL = 'claude-opus-5-5'
+/** Claude para ler o print do orçamento: sempre o mais barato (Haiku), pedido do usuário em 30/11/2026. */
+const PARTS_CLAUDE_MODEL = 'claude-haiku-5-5'
 
 @Injectable()
 export class CotacaoService {
