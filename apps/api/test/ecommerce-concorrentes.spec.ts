@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+import { isBlockPage, ownCodes, parseProductPage, parseWooProducts, rivalCodes, robotsAllows, robotsRules, robotsSitemaps, siteOrigin, sitemapLocs, urlKey } from '../src/ecommerce-concorrentes/leitura'
+
+describe('preço dos concorrentes do e-commerce: leitura', () => {
+  it('endereço do site vira a origem https', () => {
+    expect(siteOrigin('escavapecas.com.br/')).toBe('https://escavapecas.com.br')
+    expect(siteOrigin('https://www.GAMAPE.com.br/x?y=1')).toBe('https://www.gamape.com.br')
+    expect(() => siteOrigin('xx')).toThrow()
+  })
+
+  it('robots.txt: só o grupo "*", a regra mais longa vence', () => {
+    const txt = 'User-agent: Googlebot\nDisallow: /\n\nUser-agent: *\nDisallow: /busca\nDisallow: /*?*q=*\nAllow: /\nSitemap: https://x.com.br/sitemap.xml'
+    const r = robotsRules(txt)
+    expect(robotsAllows(r, '/produto/filtro-123')).toBe(true)
+    expect(robotsAllows(r, '/busca?x=1')).toBe(false)
+    expect(robotsAllows(r, '/lista?q=filtro')).toBe(false)
+    expect(robotsSitemaps(txt)).toEqual(['https://x.com.br/sitemap.xml'])
+    expect(robotsAllows(robotsRules('User-agent: *\nDisallow: /'), '/p')).toBe(false)
+  })
+
+  it('sitemap: índice e lista de páginas', () => {
+    expect(sitemapLocs('<sitemapindex><sitemap><loc>https://a/s1.xml</loc></sitemap></sitemapindex>')).toEqual({ sitemaps: ['https://a/s1.xml'], urls: [] })
+    expect(sitemapLocs('<urlset><url><loc>https://a/p?x=1&amp;y=2</loc></url></urlset>').urls).toEqual(['https://a/p?x=1&y=2'])
+  })
+
+  it('preço da página: JSON-LD e microdados', () => {
+    const ld = '<script type="application/ld+json">{"@type":"Product","name":"Dente Traseiro 862740","sku":"89209209","offers":{"@type":"Offer","price":"446.20","availability":"https://schema.org/InStock"}}</script>'
+    expect(parseProductPage(ld)).toEqual({ name: 'Dente Traseiro 862740', sku: '89209209', price: 446.2, inStock: true })
+    const micro = '<meta itemprop="sku" content="615160-dellarosa"><meta itemprop="price" content="379.99"/><title>Biela</title>'
+    expect(parseProductPage(micro)).toMatchObject({ sku: '615160-dellarosa', price: 379.99, name: 'Biela' })
+    expect(parseProductPage('<html>sem preço</html>')).toBeNull()
+  })
+
+  it('vitrine do WooCommerce: preço em centavos', () => {
+    const r = parseWooProducts([{ permalink: 'https://e.com.br/produto/x/', name: '66N4-30350 &#8211; PINO', sku: '66N4-30350', prices: { price: '3116', currency_minor_unit: 2 }, is_in_stock: true }])
+    expect(r[0]).toEqual({ url: 'https://e.com.br/produto/x/', name: '66N4-30350 – PINO', sku: '66N4-30350', price: 31.16, inStock: true })
+  })
+
+  it('códigos: do concorrente, da loja e do endereço', () => {
+    expect(rivalCodes('Dente Traseiro Retro 580H 862740', '89209209')).toEqual(expect.arrayContaining(['862740', '89209209', '580H']))
+    expect(ownCodes({ externalId: '021839', code: 'X', name: '2277448 - FILTRO AR PRIMARIO' })).toEqual(expect.arrayContaining(['021839', '2277448']))
+    expect(urlKey('https://www.gamape.com.br/dente-traseiro-retro-580h-862740-azul')).toContain('862740')
+  })
+
+  it('página de bloqueio do Cloudflare', () => {
+    expect(isBlockPage(403, '')).toBe(true)
+    expect(isBlockPage(200, '<title>Attention Required! | Cloudflare</title>')).toBe(true)
+    expect(isBlockPage(200, '<html>loja</html>')).toBe(false)
+  })
+})

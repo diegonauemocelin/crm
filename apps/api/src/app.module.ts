@@ -11,6 +11,7 @@ import { CapturaModule } from './captura/captura.module'
 import { LandingModule } from './landing/landing.module'
 import { SeoModule } from './seo/seo.module'
 import { SeoMarketplaceModule } from './seo-marketplace/seo-marketplace.module'
+import { EcommerceConcorrentesModule } from './ecommerce-concorrentes/ecommerce-concorrentes.module'
 import { MarketplacePrecosModule } from './marketplaces/precos/precos.module'
 import { MarketplacePlanejamentoModule } from './marketplaces/planejamento/planejamento.module'
 import { PostagensModule } from './postagens/postagens.module'
@@ -85,6 +86,7 @@ import { UsersService } from './users/users.service'
     LandingModule,
     SeoModule,
     SeoMarketplaceModule,
+    EcommerceConcorrentesModule,
     MarketplacePrecosModule,
     MarketplacePlanejamentoModule,
     PostagensModule,
