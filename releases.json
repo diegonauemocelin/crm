@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.93",
+      "date": "2026-11-30",
+      "title": "Nova versão de tabela grande e lista de cidades da Alfa",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Fretes › Tabelas › Nova versão (rascunho): tabelas grandes (ex.: Alfa acima de 150 kg, com quase 20 mil regras) davam \"Erro inesperado\" porque a cópia das regras passava do tempo. Agora tem até 4 minutos, o botão mostra que está copiando e dois cliques seguidos não criam conflito."
+        },
+        {
+          "type": "melhoria",
+          "text": "Fretes › Transportadoras › Regiões: a lista de cidades atendidas da Alfa (colunas UNIDADE e Nº dias) passa a ser lida, com a unidade que entrega e o prazo de cada cidade."
+        }
+      ]
+    },
+    {
       "version": "3.0.92",
       "date": "2026-11-30",
       "title": "Cotar só as cidades atendidas e leitura do orçamento mais barata",
