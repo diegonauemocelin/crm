@@ -253,6 +253,43 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
   )
 }
 
+/** O que foi cotado, resumido: volumes (produto ou caixa, medidas e peso) e os itens do orçamento importado da Tcar. */
+function QuotedItems({ quote }: { quote: Quote }) {
+  const vols = quote.volumes.filter((v) => v.quantity > 0)
+  const erp = quote.erpData?.items ?? []
+  if (!vols.length && !erp.length && !quote.customerName) return null
+  const dims = (v: Quote['volumes'][number]) => (v.length || v.width || v.height ? `${fmtNum(v.length)}×${fmtNum(v.width)}×${fmtNum(v.height)} cm` : null)
+  return (
+    <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+      {(quote.customerName || quote.erpDocNumber) && (
+        <p>
+          {[quote.customerName, quote.customerDoc, quote.erpDocNumber && `${quote.erpDocType === 'PRE_NOTA' ? 'Pré-nota' : 'Orçamento'} ${quote.erpDocNumber}`].filter(Boolean).join(' · ')}
+        </p>
+      )}
+      {vols.length > 0 && (
+        <p>
+          <span className="font-medium text-foreground">Volumes:</span>{' '}
+          {vols
+            .slice(0, 12)
+            .map((v) => [`${v.quantity}×`, v.label, dims(v), v.weight ? `${fmtNum(v.weight)} kg` : null].filter(Boolean).join(' '))
+            .join(' · ')}
+          {vols.length > 12 && ` · +${vols.length - 12}`}
+        </p>
+      )}
+      {erp.length > 0 && (
+        <p>
+          <span className="font-medium text-foreground">Itens:</span>{' '}
+          {erp
+            .slice(0, 12)
+            .map((i) => `${fmtNum(i.quantity)}× ${i.code}${i.description ? ` ${i.description}` : ''}`)
+            .join(' · ')}
+          {erp.length > 12 && ` · +${erp.length - 12}`}
+        </p>
+      )}
+    </div>
+  )
+}
+
 /** Texto para pedir cotação às transportadoras sem tabela (copiar e mandar no WhatsApp), com os dados da cotação na tela. */
 function CarrierTextPanel({ build }: { build: () => string }) {
   // O texto acompanha os volumes da tela (ex.: depois de usar a caixa sugerida vale a medida total da caixa). Só fica
@@ -729,8 +766,10 @@ function NewQuote() {
   })
 
   const body = () => {
+    // O nome do produto ou da caixa vai junto, para o histórico mostrar o que foi cotado.
+    const label = (v: VolumeRow) => (v.product ? `${v.product.sku} ${v.product.name}`.trim() : v.box ? `Caixa ${v.box}` : '').slice(0, 120) || undefined
     const vols = volumes
-      .map((v) => ({ quantity: Number(v.quantity) || 0, weight: parseBr(v.weight) ?? 0, length: parseBr(v.length) ?? 0, width: parseBr(v.width) ?? 0, height: parseBr(v.height) ?? 0 }))
+      .map((v) => ({ quantity: Number(v.quantity) || 0, weight: parseBr(v.weight) ?? 0, length: parseBr(v.length) ?? 0, width: parseBr(v.width) ?? 0, height: parseBr(v.height) ?? 0, label: label(v) }))
       .filter((v) => v.quantity > 0 && (v.weight || v.length || v.width || v.height))
     for (const v of vols) if ([v.weight, v.length, v.width, v.height].some((x) => Number.isNaN(x))) throw new Error('Confira os números dos volumes.')
     const w = parseBr(weight)
@@ -1441,6 +1480,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
           <CardDescription>
             {money(quote.cargoValue)} · peso real {fmtNum(quote.realWeight)} kg · {fmtNum(quote.cubicMeters, 4)} m³ · {quote.personType === 'PF' ? 'pessoa física' : 'pessoa jurídica'} · {dateTime(quote.createdAt)} por {quote.createdByName}
           </CardDescription>
+          <QuotedItems quote={quote} />
           {quote.expiredAllowedReason && <p className="mt-1 text-xs text-destructive">Tabela vencida liberada: {quote.expiredAllowedReason}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">

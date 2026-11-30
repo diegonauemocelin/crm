@@ -309,7 +309,7 @@ export class CotacaoService {
     const deadline = Date.now() + 3 * 60_000
     const name = provider === 'claude' ? 'Claude' : 'Gemini'
     const ask = (prompt: string, images: { mime: string; data: string }[] = []) =>
-      provider === 'claude' ? claudeVision(apiKey, PARTS_CLAUDE_MODEL, prompt, images) : geminiGrounded(apiKey, [...GEMINI_MODELS], prompt, images, { search: false, timeoutMs: 60_000, maxTries: 3, deadline })
+      provider === 'claude' ? claudeVision(apiKey, PARTS_CLAUDE_MODEL, prompt, images) : geminiGrounded(apiKey, [...GEMINI_MODELS], prompt, images, { search: false, timeoutMs: 60_000, maxTries: 6, deadline })
     // 1) A IA só lê o print (sem pesquisa): itens e cabeçalho.
     const r = await ask(PARTS_READ_PROMPT, [{ mime, data: buffer.toString('base64') }])
     let read: PartFromImage[]
