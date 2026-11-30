@@ -1,5 +1,5 @@
 import { mapLimit } from './limite'
-import { imageMime, PARTS_AI_PROMPT, parsePartsAi, parseQuoteHeader } from './pecas-ia'
+import { completeMeasures, imageMime, mergePartSources, type PartFromImage, PARTS_READ_PROMPT, parsePartsAi, parseQuoteHeader, partsSearchPrompt, skuKey } from './pecas-ia'
 import { geminiGrounded } from '../mercado/ia'
 import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
 import { decrypt } from '../common/crypto'
@@ -243,8 +243,8 @@ export class CotacaoService {
 
   /** Caixas de embalagem cadastradas (para sugerir a caixa na cotação). */
   /**
-   * Print do orçamento: o Gemini (gratuito, com a pesquisa do Google) lê os itens e busca a medida e o peso de cada peça
-   * pela referência. Volta a lista para a tela montar os volumes (editáveis); nada é salvo.
+   * Print do orçamento: o Gemini (gratuito) lê os itens; o peso e as medidas vêm do cadastro da Magazord pelo SKU e, só
+   * para o que não estiver lá completo, da pesquisa do Google pela referência. Volta a lista para a tela montar os volumes (editáveis); nada é salvo.
    */
   async partsFromImage(user: AuthUser, file: { buffer: Buffer; size: number } | undefined) {
     assertCan(user, 'fretes_cotacao', 'create')
@@ -261,16 +261,47 @@ export class CotacaoService {
       apiKey = null
     }
     if (!apiKey) throw new BadRequestException('Cadastre a chave do Gemini (gratuita) em Marketplaces › Assistente ML › Configurações para ler o orçamento.')
-    const r = await geminiGrounded(apiKey, [...GEMINI_MODELS], PARTS_AI_PROMPT, [{ mime, data: file.buffer.toString('base64') }]).catch((e: unknown) => {
+    // 1) A IA só lê o print (sem pesquisa): itens e cabeçalho.
+    const r = await geminiGrounded(apiKey, [...GEMINI_MODELS], PARTS_READ_PROMPT, [{ mime, data: file.buffer.toString('base64') }], false).catch((e: unknown) => {
       throw new BadRequestException((e as Error).message)
     })
-    let items: ReturnType<typeof parsePartsAi>
+    let read: PartFromImage[]
     try {
-      items = parsePartsAi(r.text)
+      read = parsePartsAi(r.text)
     } catch (e) {
       throw new BadRequestException((e as Error).message)
     }
-    return { header: parseQuoteHeader(r.text), items, sources: r.sources, model: r.model }
+    // 2) Cada código no cadastro da Magazord pelo SKU (ou pelo código do produto), sem diferenciar traço, ponto e espaço.
+    const keys = [...new Set(read.map((i) => skuKey(i.referencia)).filter((k) => k.length >= 2))]
+    const catalog = keys.length
+      ? (
+          await this.prisma.$queryRaw<{ externalId: string; code: string; weightKg: Prisma.Decimal | null; lengthCm: Prisma.Decimal | null; widthCm: Prisma.Decimal | null; heightCm: Prisma.Decimal | null }[]>`
+            SELECT "externalId", "code", "weightKg", "lengthCm", "widthCm", "heightCm" FROM "store_products"
+            WHERE "tenantId" = ${user.tenantId}::uuid AND "active"
+              AND (regexp_replace(lower("externalId"), '[^a-z0-9]', '', 'g') = ANY(${keys}) OR regexp_replace(lower("code"), '[^a-z0-9]', '', 'g') = ANY(${keys}))
+            ORDER BY "updatedAt" DESC LIMIT 200`
+        ).map((p) => {
+          const n = (d: Prisma.Decimal | null) => (d === null ? null : Number(d))
+          return { sku: p.externalId, code: p.code, weight: n(p.weightKg), length: n(p.lengthCm), width: n(p.widthCm), height: n(p.heightCm) }
+        })
+      : []
+    const complete = new Set(catalog.filter(completeMeasures).flatMap((c) => [skuKey(c.sku), skuKey(c.code)]))
+    const missing = read.filter((i) => !complete.has(skuKey(i.referencia)))
+    // 3) Só o que não está completo na Magazord vai para a pesquisa do Google.
+    let web: PartFromImage[] = []
+    let sources: string[] = []
+    let warning: string | null = null
+    if (missing.length) {
+      try {
+        const w = await geminiGrounded(apiKey, [...GEMINI_MODELS], partsSearchPrompt(missing))
+        web = parsePartsAi(w.text)
+        sources = w.sources
+      } catch (e) {
+        warning = `Não deu para pesquisar na internet as peças fora da Magazord (${(e as Error).message}). Preencha as medidas delas na mão.`
+      }
+    }
+    const items = mergePartSources(read, catalog, web)
+    return { header: parseQuoteHeader(r.text), items, sources, model: r.model, warning, fromCatalog: items.filter((i) => i.origem === 'MAGAZORD').length }
   }
 
   async boxes(tenantId: string): Promise<FreightBox[]> {

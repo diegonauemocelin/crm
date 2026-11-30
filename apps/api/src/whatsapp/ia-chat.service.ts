@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
+import { geminiKeyError, geminiModelsFor } from '../mercado/gemini-modelos'
 import { decrypt } from '../common/crypto'
 import type { AuthUser } from '../common/types'
 import { FilesService } from '../files/files.service'
@@ -58,7 +59,7 @@ export class IaChatService implements OnApplicationBootstrap, OnModuleDestroy {
 
   private async gemini(apiKey: string, parts: Record<string, unknown>[], maxTokens: number) {
     let last = ''
-    for (const model of GEMINI_MODELS) {
+    for (const model of await geminiModelsFor(apiKey, GEMINI_MODELS)) {
       const res = await fetch(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -72,7 +73,7 @@ export class IaChatService implements OnApplicationBootstrap, OnModuleDestroy {
       const data = (await res.json().catch(() => ({}))) as { error?: { message?: string }; candidates?: { content?: { parts?: { text?: string }[] } }[] }
       if (!res.ok) {
         last = data.error?.message ?? `HTTP ${res.status}`
-        if (res.status === 400 || res.status === 401 || res.status === 403) break
+        if (geminiKeyError(res.status, last)) break
         continue
       }
       return (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('')

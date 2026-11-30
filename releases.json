@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.87",
+      "date": "2026-11-30",
+      "title": "Leitura do orçamento com medidas da Magazord e correção do Gemini",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Cotação de frete › Ler orçamento (print): a IA lê as peças e o CRM busca o peso e as medidas no cadastro da Magazord pelo SKU (sem diferenciar traço, ponto e espaço). Só as peças que não estão lá, ou estão sem medida, vão para a pesquisa na internet pela referência. A tabela mostra de onde veio cada medida (Magazord, internet ou estimada)."
+        },
+        {
+          "type": "correcao",
+          "text": "IA do Gemini (leitura do orçamento, análise do CT-e, prospecção, chat e Assistente ML): o Google aposentou o gemini-2.5-flash para chaves novas. O CRM agora consulta os modelos liberados para a chave e usa o Flash mais novo disponível, e a mensagem de erro mostra o motivo de cada modelo."
+        }
+      ]
+    },
+    {
       "version": "3.0.86",
       "date": "2026-11-27",
       "title": "Resumo do vendedor com 2º envio (mensal) e dia do envio",

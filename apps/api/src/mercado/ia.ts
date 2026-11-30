@@ -1,19 +1,21 @@
+import { geminiErrors, geminiKeyError, geminiModelsFor } from './gemini-modelos'
+
 /** Gemini (plano gratuito do Google) com a pesquisa do Google: o texto da resposta e os links que ele leu. */
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models'
 
-export async function geminiGrounded(apiKey: string, models: string[], prompt: string, images: { mime: string; data: string }[] = []): Promise<{ text: string; sources: string[]; model: string }> {
-  let last = ''
-  for (const model of models) {
+export async function geminiGrounded(apiKey: string, models: string[], prompt: string, images: { mime: string; data: string }[] = [], search = true): Promise<{ text: string; sources: string[]; model: string }> {
+  const errors: { model: string; message: string }[] = []
+  for (const model of await geminiModelsFor(apiKey, models)) {
     let res: Response
     try {
       res = await fetch(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [...images.map((i) => ({ inline_data: { mime_type: i.mime, data: i.data } })), { text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.3, maxOutputTokens: 8192 } }),
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [...images.map((i) => ({ inline_data: { mime_type: i.mime, data: i.data } })), { text: prompt }] }], ...(search ? { tools: [{ google_search: {} }] } : {}), generationConfig: { temperature: 0.3, maxOutputTokens: 8192 } }),
         signal: AbortSignal.timeout(3 * 60_000),
       })
     } catch (e) {
-      last = (e as Error).message
+      errors.push({ model, message: (e as Error).message })
       continue
     }
     const data = (await res.json().catch(() => ({}))) as {
@@ -22,16 +24,22 @@ export async function geminiGrounded(apiKey: string, models: string[], prompt: s
       modelVersion?: string
     }
     if (!res.ok) {
-      last = data.error?.message ?? `HTTP ${res.status}`
-      if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(`O Gemini recusou: ${last}`)
+      const message = data.error?.message ?? `HTTP ${res.status}`
+      if (geminiKeyError(res.status, message)) throw new Error(`O Gemini recusou a chave: ${message}`)
+      // Modelo aposentado, sem cota ou ocupado: tenta o próximo.
+      errors.push({ model, message })
       continue
     }
     const cand = data.candidates?.[0]
     const text = (cand?.content?.parts ?? []).map((p) => p.text ?? '').join('')
+    if (!text.trim()) {
+      errors.push({ model, message: 'resposta vazia' })
+      continue
+    }
     const sources = (cand?.groundingMetadata?.groundingChunks ?? []).map((c) => c.web?.uri ?? '').filter((u) => /^https:\/\//.test(u)).slice(0, 20)
     return { text, sources, model: data.modelVersion ?? model }
   }
-  throw new Error(`O Gemini não respondeu (${last || 'sem modelos'}). No plano gratuito há limite por dia; tente mais tarde.`)
+  throw new Error(`O Gemini não respondeu (${geminiErrors(errors) || 'sem modelos'}). No plano gratuito há limite por dia; tente mais tarde.`)
 }
 
 /** Claude com a pesquisa na web da Anthropic: o texto final da resposta e os links citados. */
