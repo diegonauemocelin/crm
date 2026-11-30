@@ -313,6 +313,8 @@ class VolumeDto {
   @IsNumber() @Min(0) length!: number
   @IsNumber() @Min(0) width!: number
   @IsNumber() @Min(0) height!: number
+  /** Produto ou caixa do volume (só para mostrar no histórico). */
+  @IsOptional() @IsString() @MaxLength(120) label?: string
 }
 
 class BoxSuggestDto {

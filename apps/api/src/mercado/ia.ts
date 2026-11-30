@@ -66,6 +66,10 @@ export async function geminiGrounded(apiKey: string, models: string[], prompt: s
     const sources = (cand?.groundingMetadata?.groundingChunks ?? []).map((c) => c.web?.uri ?? '').filter((u) => /^https:\/\//.test(u)).slice(0, 20)
     return { text, sources, model: data.modelVersion ?? model }
   }
+  // Cota gratuita esgotada em todos os modelos tentados: mensagem curta em português, sem o texto longo do Google.
+  if (errors.length && errors.every((e) => /quota|resource[_ ]exhausted|rate limit|exceeded/i.test(e.message))) {
+    throw new Error(`A cota gratuita do Gemini acabou por hoje (modelos tentados: ${[...new Set(errors.map((e) => e.model))].join(', ')}). Use o Claude ou tente de novo amanhã.`)
+  }
   throw new Error(`O Gemini não respondeu (${geminiErrors(errors) || 'sem modelos'}). No plano gratuito há limite por dia; tente mais tarde.`)
 }
 
