@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.95",
+      "date": "2026-11-30",
+      "title": "Ligar concorrente pelo link da página do produto",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Marketplaces › Mercado Livre › Concorrentes › Ligar um anúncio: o link da página do produto do Mercado Livre (/up/MLBU..., como o que se abre na busca) passa a ser aceito, pegando o número do anúncio que vem no link. Quando o link não traz o anúncio, a mensagem explica como copiar o link certo."
+        }
+      ]
+    },
+    {
       "version": "3.0.94",
       "date": "2026-11-30",
       "title": "Cotação de frete de compra ou de venda",
