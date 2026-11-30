@@ -184,9 +184,10 @@ function RoleDialog({ role, modules, onClose }: { role: RoleRow | null; modules:
   const [monitorNumberIds, setMonitorNumberIds] = useState<string[]>(() => role?.monitorNumberIds ?? [])
   const numbers = useQuery({ queryKey: ['roles', 'numeros-whatsapp'], queryFn: () => api.get<{ id: string; name: string; phone: string | null }[]>('/roles/numeros-whatsapp') })
   const [hiddenScreens, setHiddenScreens] = useState<string[]>(() => role?.hiddenScreens ?? [])
+  const [freightQuoteMode, setFreightQuoteMode] = useState<'VENDA' | 'COMPRA' | 'AMBOS'>(() => role?.freightQuoteMode ?? 'AMBOS')
   const [error, setError] = useState<string | null>(null)
-  const [initial] = useState(() => ({ name, description, require2fa, active, perms, loginHours, monitorNumberIds, hiddenScreens }))
-  const guard = useCloseGuard(isDirty(initial, { name, description, require2fa, active, perms, loginHours, monitorNumberIds, hiddenScreens }), onClose, 'o perfil')
+  const [initial] = useState(() => ({ name, description, require2fa, active, perms, loginHours, monitorNumberIds, hiddenScreens, freightQuoteMode }))
+  const guard = useCloseGuard(isDirty(initial, { name, description, require2fa, active, perms, loginHours, monitorNumberIds, hiddenScreens, freightQuoteMode }), onClose, 'o perfil')
   const showScreen = (to: string, on: boolean) => setHiddenScreens((h) => (on ? h.filter((x) => x !== to) : [...new Set([...h, to])]))
 
   const toggle = (module: string, action: ActionKey, value: boolean) =>
@@ -210,6 +211,7 @@ function RoleDialog({ role, modules, onClose }: { role: RoleRow | null; modules:
         loginHours,
         monitorNumberIds: perms.monitoramento?.view ? monitorNumberIds : [],
         hiddenScreens,
+        freightQuoteMode,
         active,
         permissions: Object.entries(perms)
           .filter(([, p]) => p.view)
@@ -329,6 +331,21 @@ function RoleDialog({ role, modules, onClose }: { role: RoleRow | null; modules:
                                       {s.group !== m.group && <span className="text-muted-foreground">({s.group})</span>}
                                     </label>
                                   ))}
+                                </div>
+                              )}
+                              {m.key === 'fretes_cotacao' && (
+                                <div className={cn('mt-1.5 space-y-1 rounded-md border border-dashed p-2', !p.view && 'opacity-50')}>
+                                  <p className="text-xs font-medium text-muted-foreground">Cotação de frete de</p>
+                                  <Select value={freightQuoteMode} onValueChange={(v) => setFreightQuoteMode(v as 'VENDA' | 'COMPRA' | 'AMBOS')} disabled={!p.view}>
+                                    <SelectTrigger className="h-8 w-full text-xs" aria-label="Cotação de frete de venda, compra ou as duas">
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="AMBOS">Venda e compra (escolhe na cotação)</SelectItem>
+                                      <SelectItem value="VENDA">Só venda (tabelas de venda)</SelectItem>
+                                      <SelectItem value="COMPRA">Só compra (tabelas de compra)</SelectItem>
+                                    </SelectContent>
+                                  </Select>
                                 </div>
                               )}
                             </TableCell>

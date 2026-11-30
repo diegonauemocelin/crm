@@ -45,6 +45,8 @@ export interface Me {
   permissions: Record<string, PermissionEntry>
   /** Telas do menu que o perfil não vê (endereços). Servidor antigo não manda: vê todas. */
   hiddenScreens?: string[]
+  /** Cotação de frete que o perfil faz (servidor antigo não manda: as duas). */
+  freightQuoteMode?: 'VENDA' | 'COMPRA' | 'AMBOS'
   modules: ModuleDef[]
 }
 
@@ -121,6 +123,8 @@ export interface RoleRow {
   monitorNumberIds?: string[]
   /** Telas do menu escondidas (endereços); vazio = todas as do módulo. */
   hiddenScreens?: string[]
+  /** Cotação de frete: de venda, de compra ou as duas. */
+  freightQuoteMode?: 'VENDA' | 'COMPRA' | 'AMBOS'
   active: boolean
   userCount: number
   permissions: (PermissionEntry & { module: string })[]

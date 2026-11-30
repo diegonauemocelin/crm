@@ -136,6 +136,8 @@ model Role {
   monitorNumberIds String[] @default([]) @db.Uuid
   /// Telas do menu (endereço, ex.: /fretes/conciliacao) que o perfil NÃO vê, mesmo com o módulo liberado. Vazio = todas.
   hiddenScreens String[] @default([])
+  /// Cotação de frete que o perfil faz: VENDA, COMPRA ou AMBOS (tabelas de compra, de venda ou as duas).
+  freightQuoteMode String @default("AMBOS")
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -2987,6 +2989,8 @@ model FreightQuote {
   /// Documento do ERP (Tcar) da cotação: ORCAMENTO ou PRE_NOTA, e o número (para importar os dados e comparar o frete cobrado).
   erpDocType  String?
   erpDocNumber String?
+  /// VENDA (sai da filial para o cliente) ou COMPRA (chega do fornecedor): só entram as tabelas desse tipo.
+  operation   String   @default("VENDA")
   /// Dados importados da Tcar (orçamento ou pré-nota): itens, peso de cada peça e as peças sem peso cadastrado.
   erpData     Json?
   customerName String?

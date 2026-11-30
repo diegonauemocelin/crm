@@ -349,6 +349,7 @@ class QuoteDto {
   @IsOptional() @IsBoolean() allowExpired?: boolean
   @IsOptional() @nullable @IsString() @MaxLength(500) expiredReason?: string | null
   @IsOptional() @IsBoolean() noInvoice?: boolean
+  @ApiPropertyOptional({ enum: ['VENDA', 'COMPRA'] }) @IsOptional() @IsIn(['VENDA', 'COMPRA']) operation?: 'VENDA' | 'COMPRA'
 }
 
 class InternationalQuoteDto {
