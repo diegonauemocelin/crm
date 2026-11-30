@@ -230,7 +230,7 @@ export interface Quote {
   cargoValue: number
   realWeight: number
   cubicMeters: number
-  volumes: { quantity: number; weight: number; length: number; width: number; height: number }[]
+  volumes: { quantity: number; weight: number; length: number; width: number; height: number; label?: string }[]
   quoteDate: string
   results: QuoteResult[]
   bestTotal: number | null
