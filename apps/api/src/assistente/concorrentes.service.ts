@@ -176,9 +176,9 @@ export class ConcorrentesService implements OnApplicationBootstrap, OnModuleDest
     if (!ownId) throw new BadRequestException('Cole o link ou o número MLB do seu anúncio.')
     const own = await this.prisma.assistItem.findFirst({ where: { tenantId: user.tenantId, id: ownId }, select: { id: true } })
     if (!own) throw new BadRequestException('Esse anúncio não é da sua loja (ou ainda não foi lido do Mercado Livre).')
-    const res = await this.ml.get<{ code: number; body?: MlItem & { seller_id?: number } }[]>(user.tenantId, '/items', { ids: rivalId, attributes: 'id,title,permalink,price,status,shipping,attributes,seller_id' }).catch(() => [])
-    const it = res?.[0]?.code === 200 ? res[0].body : undefined
-    if (!it?.seller_id) throw new BadRequestException('O Mercado Livre não liberou a leitura deste anúncio. Confira o link.')
+    const read = await this.readRival(user.tenantId, rivalId)
+    const it = read.item
+    if (!it?.seller_id) throw new BadRequestException(`O Mercado Livre não liberou a leitura do anúncio ${rivalId}${read.why ? ` (${read.why})` : ''}. Confira o link.`)
     let comp = await this.prisma.mlCompetitor.findUnique({ where: { tenantId_sellerId: { tenantId: user.tenantId, sellerId: String(it.seller_id) } } })
     if (!comp) comp = (await this.add(user, rivalId)).competitor
     const now = new Date()
@@ -209,9 +209,16 @@ export class ConcorrentesService implements OnApplicationBootstrap, OnModuleDest
       }
       for (const id of batch) {
         const r = res.find((x) => x.body?.id === id) ?? res[batch.indexOf(id)]
-        const it = r?.code === 200 ? r.body : undefined
+        let it = r?.code === 200 ? r.body : undefined
+        let why: string | null = r ? `código ${r.code}` : null
+        // A leitura em lote recusou: tenta o anúncio sozinho (o Mercado Livre às vezes libera um e não o lote).
         if (!it?.seller_id) {
-          failed.push({ id, reason: r?.code === 403 ? 'o Mercado Livre não libera a leitura' : 'não encontrado' })
+          const one = await this.readRival(user.tenantId, id, true)
+          it = one.item
+          why = one.why ?? why
+        }
+        if (!it?.seller_id) {
+          failed.push({ id, reason: `o Mercado Livre não libera a leitura${why ? ` (${why})` : ''}` })
           continue
         }
         let comp = await this.prisma.mlCompetitor.findUnique({ where: { tenantId_sellerId: { tenantId: user.tenantId, sellerId: String(it.seller_id) } } })
@@ -230,6 +237,31 @@ export class ConcorrentesService implements OnApplicationBootstrap, OnModuleDest
       }
     }
     return { added, failed, stores: [...stores] }
+  }
+
+  /**
+   * Lê um anúncio de outra loja: primeiro pela leitura em lote (/items?ids=), depois sozinho (/items/MLB...). Devolve o
+   * motivo da recusa (código do Mercado Livre) para aparecer na tela e no log.
+   */
+  private async readRival(tenantId: string, id: string, singleOnly = false): Promise<{ item?: MlItem & { seller_id?: number }; why: string | null }> {
+    let why: string | null = null
+    if (!singleOnly) {
+      const res = await this.ml.get<{ code: number; body?: MlItem & { seller_id?: number } }[]>(tenantId, '/items', { ids: id, attributes: 'id,title,permalink,price,status,shipping,attributes,seller_id' }).catch((e: unknown) => {
+        why = (e as Error).message.slice(0, 120)
+        return null
+      })
+      if (res?.[0]?.code === 200 && res[0].body?.seller_id) return { item: res[0].body, why: null }
+      if (res?.[0]) why = `código ${res[0].code}`
+    }
+    try {
+      const it = await this.ml.get<MlItem & { seller_id?: number }>(tenantId, `/items/${encodeURIComponent(id)}`, {})
+      if (it?.seller_id) return { item: it, why: null }
+    } catch (e) {
+      const st = e instanceof MlError && e.status ? `código ${e.status}` : (e as Error).message.slice(0, 120)
+      why = why ? `${why}; sozinho: ${st}` : st
+    }
+    this.logger.warn(`Concorrente: leitura do anúncio ${id} recusada (${why ?? 'sem resposta'})`)
+    return { why }
   }
 
   /** Anúncios dos concorrentes já lidos, com busca por código de referência, nome ou MLB e filtro por loja. */
@@ -420,10 +452,13 @@ export class ConcorrentesService implements OnApplicationBootstrap, OnModuleDest
         const res = await this.ml.get<{ code: number; body?: MlItem }[]>(c.tenantId, '/items', { ids: linked.slice(i, i + 20).map((x) => x.itemId).join(','), attributes: 'id,title,permalink,price,status,shipping,attributes' }).catch(() => [])
         for (const r of res ?? []) if (r.code === 200 && r.body) await store({ id: r.body.id, title: r.body.title ?? null, permalink: r.body.permalink ?? null, price: r.body.price ?? null, status: r.body.status ?? null, freeShipping: !!r.body.shipping?.free_shipping, codes: competitorCodes(r.body.attributes, r.body.title) })
       }
-      await this.prisma.mlCompetitorItem.updateMany({
-        where: { competitorId: c.id, itemId: { notIn: [...seen] }, linkedOwnId: null, followed: false },
-        data: { status: 'inactive' },
-      })
+      // Só marca como pausado/encerrado quando a busca da loja funcionou: com a busca recusada, "não visto" não quer
+      // dizer que o anúncio saiu (a tela mostrava anúncios ativos como encerrados).
+      if (!refused && ids.length)
+        await this.prisma.mlCompetitorItem.updateMany({
+          where: { competitorId: c.id, itemId: { notIn: [...seen] }, linkedOwnId: null, followed: false },
+          data: { status: 'inactive' },
+        })
       await this.prisma.mlCompetitor.update({
         where: { id: c.id },
         data: {
