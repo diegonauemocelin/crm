@@ -936,6 +936,26 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'concorrentes-ecommerce',
+    title: 'Concorrentes do e-commerce',
+    module: 'concorrentes_ecommerce',
+    routes: ['/concorrentes-ecommerce'],
+    purpose: 'Comparar o preço da loja virtual com o de outras lojas, produto a produto, pelo código de referência.',
+    howItWorks: 'Você inclui o site do concorrente e o CRM lê o que o site publica: a vitrine aberta (WooCommerce) ou o mapa do site e o preço marcado nas páginas de produto, respeitando o robots.txt. Site que bloqueia a leitura automática não é forçado. Os produtos com o mesmo código dos seus aparecem lado a lado, com a diferença de preço, e os acompanhados são relidos todo dia.',
+    lessons: [
+      {
+        id: 'concorrentes-ecommerce.site',
+        title: 'Incluir um concorrente',
+        steps: [
+          'Abra E-commerce → Concorrentes, cole o endereço do site e clique em Incluir site.',
+          'Espere a leitura (alguns minutos): o card mostra quantos produtos têm preço.',
+          'Em Produtos dos concorrentes, deixe "Só os que batem com os meus" ligado para ver a comparação.',
+        ],
+        tip: 'Quando o código não bate (mesma peça com outro código), use Ligar ao meu e informe o SKU da sua loja.',
+      },
+    ],
+  },
+  {
     key: 'postagens',
     title: 'Postagens',
     module: 'postagens',

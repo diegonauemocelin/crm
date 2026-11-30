@@ -64,7 +64,7 @@ import {
   ReceiptIcon,
   BellIcon,
   PieChartIcon,
-  TicketPercentIcon, SparklesIcon, StethoscopeIcon } from 'lucide-react'
+  TicketPercentIcon, SparklesIcon, StethoscopeIcon, ScaleIcon } from 'lucide-react'
 import type { Action } from './types'
 
 export interface NavItem {
@@ -138,6 +138,7 @@ export const NAVIGATION: NavGroup[] = [
       { title: 'Catálogo', to: '/catalogo', icon: PackageIcon, module: 'catalogo' },
       { title: 'Carrinhos abandonados', to: '/carrinhos', icon: ShoppingCartIcon, module: 'carrinhos' },
       { title: 'SEO dos produtos', to: '/seo-ecommerce', icon: SearchCheckIcon, module: 'seo_ecommerce' },
+      { title: 'Concorrentes', to: '/concorrentes-ecommerce', icon: ScaleIcon, module: 'concorrentes_ecommerce' },
     ],
   },
   {
