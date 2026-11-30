@@ -24,6 +24,7 @@ class RoleDto {
   @ApiProperty({ required: false, description: 'Horário de acesso: { enabled, days[0..6] = { from, to } | null }' }) @IsOptional() @IsObject() loginHours?: Record<string, unknown> | null
   @ApiProperty({ required: false, description: 'Números de WhatsApp que o perfil monitora (vazio = todos)' }) @IsOptional() @IsArray() @ArrayMaxSize(100) @IsUUID('all', { each: true }) monitorNumberIds?: string[]
   @ApiProperty({ required: false, description: 'Telas do menu que o perfil não vê (endereços, ex.: /fretes/conciliacao)' }) @IsOptional() @IsArray() @ArrayMaxSize(300) @IsString({ each: true }) @Matches(/^\/[a-z0-9/?=_-]{0,80}$/, { each: true }) hiddenScreens?: string[]
+  @ApiProperty({ required: false, enum: ['VENDA', 'COMPRA', 'AMBOS'], description: 'Cotação de frete: de venda, de compra ou as duas' }) @IsOptional() @IsIn(['VENDA', 'COMPRA', 'AMBOS']) freightQuoteMode?: 'VENDA' | 'COMPRA' | 'AMBOS'
   @ApiProperty() @IsBoolean() active!: boolean
   @ApiProperty({ type: [PermissionDto] })
   @IsArray()

@@ -680,11 +680,17 @@ export function FretesCotacaoPage() {
 function NewQuote() {
   const active = useActiveUnit()
   const ctx = active.ctx.data
-  const { can } = useAuth()
+  const { can, me } = useAuth()
   const qc = useQueryClient()
   const [unitId, setUnitId] = useState('')
   const [originZip, setOriginZip] = useState('')
   const [destZip, setDestZip] = useState('')
+  // Venda (sai da filial) ou compra (chega do fornecedor): o perfil pode fixar uma das duas.
+  const quoteMode = me?.role.isSystem ? 'AMBOS' : (me?.freightQuoteMode ?? 'AMBOS')
+  const [operation, setOperation] = useState<'VENDA' | 'COMPRA'>(quoteMode === 'COMPRA' ? 'COMPRA' : 'VENDA')
+  useEffect(() => {
+    if (quoteMode === 'VENDA' || quoteMode === 'COMPRA') setOperation(quoteMode)
+  }, [quoteMode])
   const [dest, setDest] = useState<{ city: string; uf: string }>({ city: '', uf: '' })
   const [personType, setPersonType] = useState<'PF' | 'PJ'>('PJ')
   const [customerName, setCustomerName] = useState('')
@@ -795,6 +801,7 @@ function NewQuote() {
       allowExpired,
       expiredReason: allowExpired ? expiredReason : null,
       noInvoice,
+      operation,
     }
   }
 
@@ -870,6 +877,20 @@ function NewQuote() {
               {erpFill && <ErpItems d={erpFill} />}
             </div>
             <FormStep n={1} icon={MapPinIcon} title="Origem e destino" />
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Cotação de</span>
+              {quoteMode === 'AMBOS' ? (
+                <ToggleGroup type="single" variant="outline" size="sm" value={operation} onValueChange={(v) => v && setOperation(v as 'VENDA' | 'COMPRA')} aria-label="Cotação de venda ou de compra">
+                  <ToggleGroupItem value="VENDA">Venda</ToggleGroupItem>
+                  <ToggleGroupItem value="COMPRA">Compra</ToggleGroupItem>
+                </ToggleGroup>
+              ) : (
+                <Badge variant="outline">{quoteMode === 'COMPRA' ? 'Compra' : 'Venda'} (pelo seu perfil)</Badge>
+              )}
+              <span className="text-xs text-muted-foreground">
+                {operation === 'COMPRA' ? 'Só as tabelas de compra (e as de compra e venda). Origem: o CEP do fornecedor.' : 'Só as tabelas de venda (e as de compra e venda).'}
+              </span>
+            </div>
             <div className="grid gap-4 md:grid-cols-4">
               <div className="space-y-1.5">
                 <Label htmlFor="q-unit">Filial de origem</Label>
@@ -1476,6 +1497,11 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
         <div>
           <CardTitle className="text-base">
             Cotação nº {quote.code} · {formatCep(quote.originZip)} → {formatCep(quote.destZip)} {quote.destCity ? `(${quote.destCity}/${quote.destUf ?? '—'})` : ''}
+            {quote.operation === 'COMPRA' && (
+              <Badge variant="outline" className="ml-2 align-middle">
+                Compra
+              </Badge>
+            )}
           </CardTitle>
           <CardDescription>
             {money(quote.cargoValue)} · peso real {fmtNum(quote.realWeight)} kg · {fmtNum(quote.cubicMeters, 4)} m³ · {quote.personType === 'PF' ? 'pessoa física' : 'pessoa jurídica'} · {dateTime(quote.createdAt)} por {quote.createdByName}

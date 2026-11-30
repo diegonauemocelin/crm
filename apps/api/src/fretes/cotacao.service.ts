@@ -68,6 +68,8 @@ export interface QuoteInput {
   /** Envio sem nota fiscal, só com declaração de conteúdo (preço SVD quando a tabela tem). */
   noInvoice?: boolean
   expiredReason?: string | null
+  /** VENDA (padrão) ou COMPRA: só entram as tabelas desse tipo (e as de compra e venda). */
+  operation?: 'VENDA' | 'COMPRA'
 }
 
 export type ResultStatus = 'OK' | 'SEM_COBERTURA' | 'RESTRITO' | 'FORA_FAIXA' | 'NAO_APLICAVEL' | 'VENCIDA' | 'SEM_VERSAO' | 'ERRO' | 'SEM_TABELA'
@@ -914,6 +916,8 @@ export class CotacaoService {
         ...(lean?.carrierIds?.length ? { carrierId: { in: lean.carrierIds } } : {}),
         status: 'ATIVA',
         usage: { in: ['COTACAO_CONCILIACAO', 'COTACAO'] },
+        // Cotação de compra não traz tabela só de venda (e vice-versa).
+        kind: { in: ['COMPRA_VENDA', d.operation === 'COMPRA' ? 'COMPRA' : 'VENDA'] },
         OR: [{ unitIds: { isEmpty: true } }, { unitIds: { hasSome: sib } }],
         carrier: { active: true, quote: true, kind: 'TRANSPORTADORA', OR: [{ unitIds: { isEmpty: true } }, { unitIds: { hasSome: sib } }] },
       },
@@ -1048,6 +1052,11 @@ export class CotacaoService {
       reason = cleanText(d.expiredReason, 500)
       if (reason.length < 10) throw new BadRequestException('Explique por que a tabela vencida pode ser usada (mínimo 10 caracteres).')
     }
+    // Compra ou venda: o perfil diz o que o usuário cota (Administrador: as duas).
+    const mode = user.role.isSystem ? 'AMBOS' : ((await this.prisma.role.findUnique({ where: { id: user.role.id }, select: { freightQuoteMode: true } }))?.freightQuoteMode ?? 'AMBOS')
+    const operation: 'VENDA' | 'COMPRA' = mode === 'VENDA' || mode === 'COMPRA' ? mode : d.operation === 'COMPRA' ? 'COMPRA' : 'VENDA'
+    if (d.operation && d.operation !== operation) throw new ForbiddenException(`Seu perfil só faz cotação de ${operation === 'COMPRA' ? 'compra' : 'venda'}.`)
+    d = { ...d, operation }
     // CPF é pessoa física e CNPJ, jurídica: a cotação guarda o tipo do documento informado.
     const docLen = (d.customerDoc ?? '').replace(/\D/g, '').length
     if (docLen === 11 || docLen === 14) d = { ...d, personType: docLen === 11 ? 'PF' : 'PJ' }
@@ -1061,6 +1070,7 @@ export class CotacaoService {
         reference: cleanText(d.reference, 80) || null,
         erpDocType: d.erpDocType === 'ORCAMENTO' || d.erpDocType === 'PRE_NOTA' ? d.erpDocType : null,
         erpDocNumber: d.erpDocType ? cleanText(d.erpDocNumber, 30) || null : null,
+        operation,
         ...(erpData ? { erpData: erpData as unknown as Prisma.InputJsonValue } : {}),
         customerName: cleanText(d.customerName, 160) || null,
         customerDoc: p.doc,
@@ -1159,6 +1169,7 @@ export class CotacaoService {
       reference: q.reference,
       erpDocType: q.erpDocType,
       erpDocNumber: q.erpDocNumber,
+      operation: q.operation === 'COMPRA' ? 'COMPRA' : 'VENDA',
       erpData: q.erpData,
       customerName: q.customerName,
       customerDoc: q.customerDoc,
