@@ -1,21 +1,47 @@
+import { Logger } from '@nestjs/common'
 import { geminiErrors, geminiKeyError, geminiModelsFor } from './gemini-modelos'
+
+const log = new Logger('Gemini')
+
+export interface GroundedOptions {
+  /** Pesquisa do Google (padrão: sim). */
+  search?: boolean
+  /** Tempo máximo de cada modelo (ms). */
+  timeoutMs?: number
+  /** Quantos modelos tentar no máximo. */
+  maxTries?: number
+  /** Hora limite (Date.now()) para todas as tentativas. */
+  deadline?: number
+}
 
 /** Gemini (plano gratuito do Google) com a pesquisa do Google: o texto da resposta e os links que ele leu. */
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models'
 
-export async function geminiGrounded(apiKey: string, models: string[], prompt: string, images: { mime: string; data: string }[] = [], search = true): Promise<{ text: string; sources: string[]; model: string }> {
+export async function geminiGrounded(apiKey: string, models: string[], prompt: string, images: { mime: string; data: string }[] = [], opts: GroundedOptions = {}): Promise<{ text: string; sources: string[]; model: string }> {
+  const { search = true, timeoutMs = 3 * 60_000, maxTries = 6, deadline } = opts
+  let tries = 0
   const errors: { model: string; message: string }[] = []
   for (const model of await geminiModelsFor(apiKey, models)) {
+    // Limite de tentativas e de tempo total: a tela espera, e o proxy corta pedidos longos.
+    const left = deadline ? deadline - Date.now() : timeoutMs
+    if (tries++ >= maxTries) break
+    if (left < 10_000) {
+      errors.push({ model, message: 'tempo esgotado' })
+      break
+    }
+    const started = Date.now()
     let res: Response
     try {
       res = await fetch(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [...images.map((i) => ({ inline_data: { mime_type: i.mime, data: i.data } })), { text: prompt }] }], ...(search ? { tools: [{ google_search: {} }] } : {}), generationConfig: { temperature: 0.3, maxOutputTokens: 8192 } }),
-        signal: AbortSignal.timeout(3 * 60_000),
+        signal: AbortSignal.timeout(Math.min(timeoutMs, left)),
       })
     } catch (e) {
-      errors.push({ model, message: (e as Error).message })
+      const message = (e as Error).name === 'TimeoutError' ? `sem resposta em ${Math.round((Date.now() - started) / 1000)} s` : (e as Error).message
+      errors.push({ model, message })
+      log.warn(`Gemini ${model}: ${message}`)
       continue
     }
     const data = (await res.json().catch(() => ({}))) as {
@@ -28,6 +54,7 @@ export async function geminiGrounded(apiKey: string, models: string[], prompt: s
       if (geminiKeyError(res.status, message)) throw new Error(`O Gemini recusou a chave: ${message}`)
       // Modelo aposentado, sem cota ou ocupado: tenta o próximo.
       errors.push({ model, message })
+      log.warn(`Gemini ${model}: HTTP ${res.status} ${message.slice(0, 200)}`)
       continue
     }
     const cand = data.candidates?.[0]

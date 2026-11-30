@@ -1,6 +1,6 @@
 {
   "name": "@crm/api",
-  "version": "3.0.87",
+  "version": "3.0.88",
   "private": true,
   "scripts": {
     "prebuild": "prisma generate",

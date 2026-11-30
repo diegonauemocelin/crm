@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.88",
+      "date": "2026-11-30",
+      "title": "Leitura do orçamento mais rápida e sem erro de tempo",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Cotação de frete › Ler orçamento (print): a leitura não cai mais com a mensagem de \"sistema reiniciando\" quando demora. Ela roda no servidor e a tela mostra o andamento (lendo o print, buscando na Magazord, buscando no Gemini)."
+        },
+        {
+          "type": "melhoria",
+          "text": "Ler orçamento (print): as peças que não estão completas na Magazord têm a medida e o peso informados pelo próprio Gemini, sem a pesquisa do Google (bem mais rápido). Cada modelo do Gemini tem até 1 minuto, e a leitura toda, até 3 minutos."
+        }
+      ]
+    },
+    {
       "version": "3.0.87",
       "date": "2026-11-30",
       "title": "Leitura do orçamento com medidas da Magazord e correção do Gemini",
