@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.91",
+      "date": "2026-11-30",
+      "title": "Cotação mostra o que foi cotado",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Cotação de frete (resultado e Histórico de cotações): abaixo do resumo aparece, de forma curta, o que foi cotado: cliente e orçamento, os volumes com o produto ou a caixa, medidas e peso, e os itens importados da Tcar. O produto e a caixa ficam guardados a partir desta versão (cotações antigas mostram só as medidas)."
+        },
+        {
+          "type": "correcao",
+          "text": "Ler orçamento com o Gemini: tenta mais modelos gratuitos antes de desistir e, quando a cota gratuita do dia acaba, mostra um aviso curto em português (use o Claude ou tente amanhã)."
+        }
+      ]
+    },
+    {
       "version": "3.0.90",
       "date": "2026-11-30",
       "title": "Ler orçamento com Claude ou Gemini e busca pelo código na Magazord",
