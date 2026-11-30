@@ -128,7 +128,16 @@ export function erpCrossCodes(p: { factoryCode?: string | null; refs?: string[] 
 
 /** Número do anúncio (MLB...) num link ou texto: anúncio, página de produto com wid= ou o número solto. */
 export function itemIdOf(input: string) {
-  const s = input.trim()
+  // Link com o código "escapado" (pdp_filters=item_id%3AMLB123...): decodifica antes de procurar o MLB.
+  let s = input.trim()
+  try {
+    s = decodeURIComponent(s)
+  } catch {
+    /* link com % solto: segue como veio */
+  }
+  // Página de produto do vendedor (/up/MLBU...): o anúncio vem em item_id=MLB... ou wid=MLB...
+  const itemParam = /(?:^|[?&#:=,])item_id[:=](ML[A-Z])-?(\d{6,})/i.exec(s)
+  if (itemParam) return `${itemParam[1]!.toUpperCase()}${itemParam[2]}`
   const wid = /[?&#]wid=(ML[A-Z])-?(\d{6,})/i.exec(s)
   if (wid) return `${wid[1]!.toUpperCase()}${wid[2]}`
   if (/\/p\/ML[A-Z]\d+/i.test(s)) return null

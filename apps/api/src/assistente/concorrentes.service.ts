@@ -168,7 +168,7 @@ export class ConcorrentesService implements OnApplicationBootstrap, OnModuleDest
   async link(user: AuthUser, rivalInput: string, ownInput: string) {
     const rivalId = itemIdOf(rivalInput)
     const ownId = itemIdOf(ownInput)
-    if (!rivalId) throw new BadRequestException('Cole o link do anúncio do concorrente (com o número MLB).')
+    if (!rivalId) throw new BadRequestException(/\/up\/ML[A-Z]U\d/i.test(rivalInput) ? 'Esse link é da página do produto (MLBU), sem o número do anúncio. Abra o anúncio do concorrente nessa página (clique no vendedor ou no preço) e copie o link que tem o número MLB.' : 'Cole o link do anúncio do concorrente (com o número MLB).')
     if (!ownId) throw new BadRequestException('Cole o link ou o número MLB do seu anúncio.')
     const own = await this.prisma.assistItem.findFirst({ where: { tenantId: user.tenantId, id: ownId }, select: { id: true } })
     if (!own) throw new BadRequestException('Esse anúncio não é da sua loja (ou ainda não foi lido do Mercado Livre).')
