@@ -477,7 +477,7 @@ export class TransportadorasService implements OnApplicationBootstrap, OnModuleD
     const rows = await this.prisma.freightCarrierRegion.findMany({ where: { carrierId: id }, orderBy: [{ code: 'asc' }, { city: 'asc' }], select: { code: true, city: true, uf: true, deadlineDays: true, businessDays: true, weekdays: true, createdAt: true } })
     const byCode = new Map<string, typeof rows>()
     for (const r of rows) byCode.set(r.code, [...(byCode.get(r.code) ?? []), r])
-    const site = await this.prisma.freightCarrier.findUnique({ where: { id }, select: { citiesUrl: true, citiesSyncedAt: true, citiesSyncError: true } })
+    const site = await this.prisma.freightCarrier.findUnique({ where: { id }, select: { citiesUrl: true, citiesSyncedAt: true, citiesSyncError: true, onlyListedCities: true } })
     return {
       site,
       total: rows.length,
@@ -598,6 +598,16 @@ export class TransportadorasService implements OnApplicationBootstrap, OnModuleD
       await this.prisma.freightCarrier.update({ where: { id: c.id }, data: { citiesSyncedAt: new Date(), citiesSyncError: msg } })
       throw new BadRequestException(`Não deu para ler a lista do site: ${msg}`)
     }
+  }
+
+  /** Liga ou desliga "só cotar as cidades da lista de cidades atendidas". */
+  async setOnlyListed(user: AuthUser, id: string, on: boolean, ctx: RequestCtx) {
+    assertCan(user, 'fretes_transportadoras', 'edit')
+    const carrier = await this.carrierFor(user, id)
+    assertUnitList(user, 'fretes_transportadoras', carrier.unitIds)
+    await this.prisma.freightCarrier.update({ where: { id }, data: { onlyListedCities: on } })
+    await this.audit.byUser(user, ctx, 'frete.regioes.so_atendidas', 'freight_carrier', id, { ativo: on })
+    return { ok: true, onlyListedCities: on }
   }
 
   /** Guarda o endereço da lista no site (vazio = parar de buscar) e já busca uma vez. */

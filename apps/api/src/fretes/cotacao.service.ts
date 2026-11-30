@@ -181,8 +181,8 @@ const iso = (d: Date) => d.toISOString().slice(0, 10)
 const STATUS_ORDER: Record<ResultStatus, number> = { OK: 0, FORA_FAIXA: 1, RESTRITO: 2, SEM_COBERTURA: 3, VENCIDA: 4, NAO_APLICAVEL: 5, SEM_VERSAO: 6, ERRO: 7, SEM_TABELA: 8 }
 
 /** Cotação: calcula todas as tabelas que podem atender e guarda tudo o que foi usado para reproduzir depois. */
-/** Claude para ler o print do orçamento (o padrão da casa para tarefas de IA). */
-const PARTS_CLAUDE_MODEL = 'claude-opus-5-5'
+/** Claude para ler o print do orçamento: sempre o mais barato (Haiku), pedido do usuário em 30/11/2026. */
+const PARTS_CLAUDE_MODEL = 'claude-haiku-5-5'
 
 @Injectable()
 export class CotacaoService {
@@ -536,7 +536,7 @@ export class CotacaoService {
     t: Prisma.FreightTableGetPayload<{ include: { carrier: true } }>,
     p: Awaited<ReturnType<CotacaoService['prepare']>>,
     d: QuoteInput,
-    opts: { allowExpired: boolean; forceVersionId?: string; fees?: ComponentDef[]; icmsRate?: number | null; versionAt?: string | null },
+    opts: { allowExpired: boolean; forceVersionId?: string; fees?: ComponentDef[]; icmsRate?: number | null; versionAt?: string | null; notServed?: boolean },
   ): Promise<QuoteResult> {
     const base: QuoteResult = {
       tableId: t.id,
@@ -579,6 +579,8 @@ export class CotacaoService {
       if (t.valueMin !== null && d.cargoValue < Number(t.valueMin)) return no('NAO_APLICAVEL', `Valor abaixo do mínimo da tabela (R$ ${Number(t.valueMin).toFixed(2)}).`)
       if (t.valueMax !== null && d.cargoValue > Number(t.valueMax)) return no('NAO_APLICAVEL', `Valor acima do máximo da tabela (R$ ${Number(t.valueMax).toFixed(2)}).`)
     }
+    // Transportadora marcada para cotar só a lista de cidades atendidas: destino fora da lista não entra.
+    if (opts.notServed) return no('SEM_COBERTURA', `${p.destCity ?? 'Destino'}${p.destUf ? `/${p.destUf}` : ''} não está na lista de cidades atendidas da transportadora.`)
     const versionId = opts.forceVersionId ?? opts.versionAt ?? t.publishedVersionId
     if (!versionId) return no('SEM_VERSAO', 'Tabela sem versão publicada.')
     const v = await this.prisma.freightTableVersion.findUnique({ where: { id: versionId } })
@@ -884,6 +886,22 @@ export class CotacaoService {
    * lean: só as tabelas do CRM (sem cotação online e sem listar transportadoras sem tabela), opcionalmente de algumas
    * transportadoras; é o cálculo em massa do frete do Google Shopping.
    */
+  /**
+   * Transportadoras (das marcadas "só cidades atendidas") que não atendem o destino: têm lista de cidades e a cidade não
+   * está nela. Sem lista importada, não bloqueia (seria bloquear tudo por falta de cadastro).
+   */
+  private async notServed(carrierIds: string[], p: { destCity: string | null; destUf: string | null }) {
+    const ids = [...new Set(carrierIds)]
+    if (!ids.length || !p.destUf) return new Set<string>()
+    const key = cityKey(p.destCity)
+    const [withList, inList] = await Promise.all([
+      this.prisma.freightCarrierRegion.groupBy({ by: ['carrierId'], where: { carrierId: { in: ids } } }),
+      key ? this.prisma.freightCarrierRegion.groupBy({ by: ['carrierId'], where: { carrierId: { in: ids }, uf: p.destUf, cityKey: key } }) : Promise.resolve([]),
+    ])
+    const served = new Set(inList.map((r) => r.carrierId))
+    return new Set(withList.map((r) => r.carrierId).filter((id) => !served.has(id)))
+  }
+
   private async compute(user: Pick<AuthUser, 'tenantId'>, d: QuoteInput, allowExpired: boolean, lean?: { carrierIds?: string[] }) {
     // CPF informado é pessoa física; CNPJ, jurídica (vale o documento, não o botão). Sem documento, vale o escolhido.
     const docDigits = (d.customerDoc ?? '').replace(/\D/g, '').length
@@ -903,6 +921,7 @@ export class CotacaoService {
     }))
     // Taxas por destinatário: só quando o CPF/CNPJ informado está na lista da transportadora.
     const carrierIds = [...new Set(tables.map((t) => t.carrierId))]
+    const notServed = await this.notServed(tables.filter((t) => t.carrier.onlyListedCities).map((t) => t.carrierId), p)
     const [fees, withLists] = await this.step('taxas por destinatário', Promise.all([
       this.feesFor(carrierIds, p),
       p.doc ? Promise.resolve([]) : this.prisma.freightRecipientFee.groupBy({ by: ['carrierId'], where: { carrierId: { in: carrierIds }, doc: { not: null } }, _count: { _all: true } }),
@@ -914,7 +933,7 @@ export class CotacaoService {
       let timer: NodeJS.Timeout | undefined
       try {
         const r = await Promise.race([
-          this.evaluate(t, p, d, { allowExpired, fees: fees.filter((f) => f.carrierId === t.carrierId).map(feeComponent) }),
+          this.evaluate(t, p, d, { allowExpired, fees: fees.filter((f) => f.carrierId === t.carrierId).map(feeComponent), notServed: notServed.has(t.carrierId) }),
           new Promise<null>((resolve) => {
             timer = setTimeout(() => resolve(null), TABLE_LIMIT_MS)
           }),
