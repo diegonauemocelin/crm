@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.97",
+      "date": "2026-11-30",
+      "title": "Concorrentes do e-commerce",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "E-commerce › Concorrentes: inclua o site de outra loja e o CRM lê o preço dos produtos dela, comparando com os da sua loja pelo código de referência (SKU, código no nome e referências da Magazord). Lojas em WooCommerce têm o catálogo inteiro lido todo dia; as outras (Magazord, Tray, Nuvemshop, Simplo7...) pelo mapa do site e o preço marcado nas páginas de produto. O CRM respeita o robots.txt e não força sites que bloqueiam a leitura automática."
+        },
+        {
+          "type": "novo",
+          "text": "Concorrentes do e-commerce: lista com busca por código, nome ou SKU, filtro por site, \"Só os que batem com os meus\", diferença de preço, estoque, aviso quando o preço muda, chave Acompanhar (relido todo dia), colar links de produtos e Ligar ao meu pelo SKU quando o código não bate. Nova permissão no perfil: Concorrentes do e-commerce (preços)."
+        }
+      ]
+    },
+    {
       "version": "3.0.96",
       "date": "2026-11-30",
       "title": "Anúncios dos concorrentes para acompanhar",
