@@ -55,3 +55,17 @@ describe('medidas das peças: Magazord primeiro, Gemini depois', () => {
     expect(mergePartSources([item('Z1')], [], [])[0]).toMatchObject({ origem: 'ESTIMADO', comprimento: null, estimado: true })
   })
 })
+
+describe('Magazord: código do orçamento = SKU, referência no nome', () => {
+  it('acha pelo código (sem zero à esquerda) e pela referência no nome', async () => {
+    const { catalogFor, skuKey } = await import('../src/fretes/pecas-ia')
+    expect(skuKey('021839')).toBe('21839')
+    const cat = [
+      { sku: '021839', code: 'A', name: '2277448 - FILTRO AR PRIMARIO', weight: 1, length: 30, width: 20, height: 20 },
+      { sku: 'B', code: 'B', name: 'FILTRO 2277449 SECUNDARIO', weight: null, length: null, width: null, height: null },
+    ]
+    expect(catalogFor({ referencia: '2277448', codigo: '21839' }, cat)?.sku).toBe('021839')
+    expect(catalogFor({ referencia: '2277449', codigo: '099999' }, cat)?.sku).toBe('B')
+    expect(catalogFor({ referencia: '123', codigo: null }, cat)).toBeUndefined()
+  })
+})

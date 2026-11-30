@@ -64,13 +64,13 @@ interface SkuProduct {
 const numText = (v: number | null) => (v === null ? '' : String(v).replace('.', ','))
 const emptyVolume = (): VolumeRow => ({ quantity: '1', weight: '', length: '', width: '', height: '' })
 
-type PartAi = { referencia: string; descricao: string; quantidade: number; comprimento: number | null; largura: number | null; altura: number | null; peso: number | null; fonte: string | null; estimado: boolean; origem?: 'MAGAZORD' | 'IA' | 'ESTIMADO'; sku?: string | null }
+type PartAi = { referencia: string; codigo?: string | null; descricao: string; quantidade: number; comprimento: number | null; largura: number | null; altura: number | null; peso: number | null; fonte: string | null; estimado: boolean; origem?: 'MAGAZORD' | 'IA' | 'ESTIMADO'; sku?: string | null }
 
 /**
- * Print do orçamento: a IA (Gemini) lê código, descrição e quantidade; o peso e as medidas vêm do cadastro da Magazord
- * pelo SKU e, só para o que não estiver lá, do próprio Gemini pela referência (sem a pesquisa do Google). Os itens viram volumes editáveis; "Sugerir caixa" escolhe a embalagem.
+ * Print do orçamento: a IA (Claude ou Gemini) lê código (SKU), referência, descrição e quantidade; o peso e as medidas
+ * vêm do cadastro da Magazord pelo SKU e, só para o que não estiver lá, da própria IA pela referência (sem pesquisa). Os itens viram volumes editáveis; "Sugerir caixa" escolhe a embalagem.
  */
-type PartsResult = { header: QuoteHeaderAi | null; items: PartAi[]; sources: string[]; warning?: string | null; fromCatalog?: number }
+type PartsResult = { header: QuoteHeaderAi | null; items: PartAi[]; sources: string[]; provider?: 'claude' | 'gemini'; warning?: string | null; fromCatalog?: number }
 type QuoteHeaderAi = { numero: string | null; vendedor: string | null; cliente: string | null; documento: string | null; cidade: string | null; uf: string | null; cep: string | null; valorTotal: number | null }
 
 function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteHeaderAi | null) => void }) {
@@ -78,9 +78,26 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [step, setStep] = useState<string | null>(null)
+  // IA da leitura: Claude (pago, chave da Anthropic) ou Gemini (gratuito, com limite por dia). Fica lembrada neste navegador.
+  const [ia, setIa] = useState<'claude' | 'gemini'>(() => {
+    try {
+      return localStorage.getItem('cotacao.ia') === 'gemini' ? 'gemini' : 'claude'
+    } catch {
+      return 'claude'
+    }
+  })
+  const pickIa = (v: 'claude' | 'gemini') => {
+    setIa(v)
+    try {
+      localStorage.setItem('cotacao.ia', v)
+    } catch {
+      /* sem armazenamento: vale só nesta tela */
+    }
+  }
   const read = useMutation({
     mutationFn: async () => {
       const fd = new FormData()
+      fd.append('ia', ia)
       fd.append('imagem', file!)
       // A leitura roda no servidor em segundo plano; a tela consulta o andamento a cada 2 segundos (até 5 minutos).
       const job = await api.post<{ id: string; step: string }>('/fretes/cotacao/pecas-ia', fd)
@@ -117,7 +134,7 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
   const items = read.data?.items ?? []
   return (
     <>
-      <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)} title="Envie ou cole o print do orçamento: a IA lê as peças, o CRM busca peso e medidas na Magazord pelo SKU e, se não achar, o Gemini informa pela referência">
+      <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)} title="Envie ou cole o print do orçamento: a IA lê as peças, o CRM busca peso e medidas na Magazord pelo SKU e, se não achar, a IA informa pela referência">
         <SparklesIcon aria-hidden /> Ler orçamento (print)
       </Button>
       {open && (
@@ -125,9 +142,18 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
           <DialogContent className="sm:max-w-3xl" onPaste={(e) => pick([...e.clipboardData.files].find((f) => f.type.startsWith('image/')))}>
             <DialogHeader>
               <DialogTitle>Ler orçamento pelo print</DialogTitle>
-              <DialogDescription>Cole o print (Ctrl+V) ou escolha a imagem. A IA lê código, descrição e quantidade; o peso e as medidas vêm do cadastro da Magazord pelo SKU e, se a peça não estiver lá (ou estiver sem medida), do Gemini pela referência. Confira antes de usar: o que não achar vem como ESTIMADO.</DialogDescription>
+              <DialogDescription>Cole o print (Ctrl+V) ou escolha a imagem. A IA lê código (SKU), referência, descrição e quantidade; o peso e as medidas vêm do cadastro da Magazord pelo SKU e, se a peça não estiver lá (ou estiver sem medida), da IA pela referência. Confira antes de usar: o que não achar vem como ESTIMADO.</DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-muted-foreground">IA:</span>
+                <Button type="button" size="sm" variant={ia === 'claude' ? 'secondary' : 'ghost'} onClick={() => pickIa('claude')} disabled={read.isPending}>
+                  Claude (pago)
+                </Button>
+                <Button type="button" size="sm" variant={ia === 'gemini' ? 'secondary' : 'ghost'} onClick={() => pickIa('gemini')} disabled={read.isPending}>
+                  Gemini (gratuito)
+                </Button>
+              </div>
               <Input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => pick(e.target.files?.[0])} />
               {preview && <img src={preview} alt="Print do orçamento" className="max-h-48 rounded border object-contain" />}
               {read.isPending && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2Icon className="size-4 animate-spin" aria-hidden /> {step ?? 'Enviando o print…'}</p>}
@@ -136,7 +162,7 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Código</TableHead>
+                        <TableHead>Código / ref.</TableHead>
                         <TableHead>Descrição</TableHead>
                         <TableHead className="text-right">Qtd</TableHead>
                         <TableHead>Medida un. (cm)</TableHead>
@@ -147,7 +173,16 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                     <TableBody>
                       {items.map((i, k) => (
                         <TableRow key={k}>
-                          <TableCell className="font-mono text-xs">{i.referencia}</TableCell>
+                          <TableCell className="font-mono text-xs">
+                            {i.codigo && i.codigo !== i.referencia ? (
+                              <>
+                                {i.codigo}
+                                <span className="block text-muted-foreground">ref. {i.referencia}</span>
+                              </>
+                            ) : (
+                              i.referencia
+                            )}
+                          </TableCell>
                           <TableCell className="text-xs">{i.descricao}</TableCell>
                           <TableCell className="text-right">{i.quantidade}</TableCell>
                           <TableCell className="text-xs">{`${fmt(i.comprimento)} × ${fmt(i.largura)} × ${fmt(i.altura)}`}</TableCell>
@@ -157,10 +192,14 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                               <Badge variant="outline" className="border-emerald-500/50 text-emerald-700 dark:text-emerald-300" title={i.fonte ?? undefined}>
                                 Magazord{i.sku ? ` · ${i.sku}` : ''}
                               </Badge>
+                            ) : i.sku && i.estimado ? (
+                              <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-300" title="Produto achado na Magazord, mas sem peso ou medida no cadastro">
+                                Magazord sem medida · ESTIMADO
+                              </Badge>
                             ) : i.estimado ? (
                               <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-300">ESTIMADO</Badge>
                             ) : (
-                              <span title="Medida informada pelo Gemini pela referência">Gemini{i.fonte ? `: ${i.fonte}` : ""}</span>
+                              <span title="Medida informada pela IA pela referência">{read.data?.provider === 'gemini' ? 'Gemini' : 'Claude'}{i.fonte ? `: ${i.fonte}` : ''}</span>
                             )}
                           </TableCell>
                         </TableRow>
@@ -191,7 +230,7 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                         length: i.comprimento === null ? '' : String(i.comprimento).replace('.', ','),
                         width: i.largura === null ? '' : String(i.largura).replace('.', ','),
                         height: i.altura === null ? '' : String(i.altura).replace('.', ','),
-                        product: { sku: i.sku || i.referencia, name: i.descricao, warning: i.origem === 'MAGAZORD' ? null : i.estimado ? 'ESTIMADO pela IA: medir antes de despachar' : i.fonte ? `Medida do Gemini: ${i.fonte}` : null },
+                        product: { sku: i.sku || i.codigo || i.referencia, name: i.descricao, warning: i.origem === 'MAGAZORD' ? null : i.estimado ? 'ESTIMADO pela IA: medir antes de despachar' : i.fonte ? `Medida da IA: ${i.fonte}` : null },
                       })),
                       read.data?.header ?? null,
                     )

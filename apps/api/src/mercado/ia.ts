@@ -92,3 +92,37 @@ export async function claudeGrounded(apiKey: string, model: string, prompt: stri
   }
   throw new Error('A IA não terminou a análise. Tente de novo.')
 }
+
+/**
+ * Claude (pago, chave da Anthropic) lendo imagem e texto, sem pesquisa na web: o texto da resposta. Esforço baixo (ler
+ * um print e informar medidas conhecidas não pede raciocínio longo) e fallback do servidor em caso de recusa.
+ */
+export async function claudeVision(apiKey: string, model: string, prompt: string, images: { mime: string; data: string }[] = []): Promise<{ text: string; model: string }> {
+  const { default: Anthropic } = await import('@anthropic-ai/sdk')
+  const client = new Anthropic({ apiKey, timeout: 3 * 60_000, maxRetries: 1 })
+  type Mime = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+  try {
+    const msg = await client.beta.messages
+      .stream({
+        model,
+        max_tokens: 16000,
+        output_config: { effort: 'low' },
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        messages: [{ role: 'user', content: [...images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mime as Mime, data: i.data } })), { type: 'text' as const, text: prompt }] }],
+      })
+      .finalMessage()
+    if (msg.stop_reason === 'refusal') throw new Error('A IA recusou esta leitura.')
+    const text = (msg.content as { type: string; text?: string }[]).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
+    if (!text.trim()) throw new Error('O Claude não devolveu resposta. Tente de novo.')
+    return { text, model: msg.model }
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error('Chave da Anthropic (Claude) inválida ou revogada.')
+    if (e instanceof Anthropic.PermissionDeniedError) throw new Error('A chave da Anthropic (Claude) não tem permissão.')
+    if (e instanceof Anthropic.RateLimitError) throw new Error('Limite de uso da Anthropic atingido (ou saldo esgotado). Tente mais tarde.')
+    if (e instanceof Anthropic.BadRequestError) throw new Error(`A Anthropic recusou o pedido: ${e.message}`)
+    if (e instanceof Anthropic.APIConnectionError) throw new Error('Sem conexão com a Anthropic (Claude).')
+    if (e instanceof Anthropic.APIError) throw new Error(`Erro na Anthropic (${e.status ?? 'rede'}).`)
+    throw e
+  }
+}

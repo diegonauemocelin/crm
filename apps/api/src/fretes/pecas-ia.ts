@@ -4,6 +4,8 @@
 
 export interface PartFromImage {
   referencia: string
+  /** Código interno do item no orçamento (coluna "Código"), quando diferente da referência. */
+  codigo?: string | null
   descricao: string
   quantidade: number
   /** cm */
@@ -38,11 +40,11 @@ export const PARTS_READ_PROMPT = `Você lê orçamentos de uma distribuidora de 
 
 A imagem é o print de um orçamento. Leia:
 0. O cabeçalho, se aparecer: número do orçamento, vendedor, cliente (nome), CPF/CNPJ do cliente, cidade, UF, CEP e o valor total do orçamento (Total do Orçamento / total da nota).
-1. Cada item: código de referência / SKU da peça exatamente como está escrito (ex.: 172448-82950), descrição e quantidade (coluna Qtde). Ignore preço, impostos e totais.
+1. Cada item: o código da coluna "Código" (código interno, ex.: 021839) em "codigo"; o código de referência da peça (do fabricante; muitas vezes no início do nome do produto, ex.: "2277448 - FILTRO AR PRIMARIO" tem referência 2277448) em "referencia", exatamente como está escrito; a descrição sem a referência; e a quantidade (coluna Qtde). Sem coluna Código: "codigo": null. Ignore preço, impostos e totais.
 Não pesquise nem invente medidas: deixe comprimento, largura, altura e peso como null.
 
 Responda SOMENTE com um JSON neste formato (números com ponto decimal, sem texto fora do JSON):
-{"cabecalho":{"numero":"126593","vendedor":"101 - E-COMMERCE","cliente":"NOME DO CLIENTE","documento":"303.584.618-98","cidade":"Mogi das Cruzes","uf":"SP","cep":"08717-630","valorTotal":269.70},"itens":[{"referencia":"172448-82950","descricao":"UNHA MINI ESCAVADEIRA","quantidade":3,"comprimento":null,"largura":null,"altura":null,"peso":null,"fonte":null,"estimado":true}]}
+{"cabecalho":{"numero":"126593","vendedor":"101 - E-COMMERCE","cliente":"NOME DO CLIENTE","documento":"303.584.618-98","cidade":"Mogi das Cruzes","uf":"SP","cep":"08717-630","valorTotal":269.70},"itens":[{"codigo":"021839","referencia":"172448-82950","descricao":"UNHA MINI ESCAVADEIRA","quantidade":3,"comprimento":null,"largura":null,"altura":null,"peso":null,"fonte":null,"estimado":true}]}
 Campos do cabeçalho que não aparecem no print: null.`
 
 /** Medidas pelo conhecimento do Gemini (sem pesquisa), só das peças que não estão (completas) no cadastro da Magazord. */
@@ -58,12 +60,17 @@ Responda SOMENTE com um JSON (mesma ordem e mesmas referências):
 {"itens":[{"referencia":"172448-82950","descricao":"UNHA MINI ESCAVADEIRA","quantidade":1,"comprimento":17,"largura":8,"altura":7,"peso":1.2,"fonte":"catálogo ou fabricante de onde vem a medida, ou null","estimado":true}]}`
 }
 
-/** Código para comparar com o SKU: minúsculo, só letras e números ("172448-82950" = "17244882950"). */
-export const skuKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '')
+/** Código para comparar com o SKU: minúsculo, só letras e números, sem zeros à esquerda ("172448-82950" = "17244882950", "021839" = "21839"). */
+export const skuKey = (v: string | null | undefined) => (v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^0+(?=.)/, '')
+
+/** Chaves de busca de um item na Magazord: referência e código do orçamento. */
+export const partKeys = (i: Pick<PartFromImage, 'referencia' | 'codigo'>) => [...new Set([skuKey(i.referencia), skuKey(i.codigo)].filter((k) => k.length >= 2))]
 
 export interface CatalogMeasures {
   sku: string
   code: string
+  /** Nome do produto (a referência às vezes só aparece nele). */
+  name?: string
   weight: number | null
   length: number | null
   width: number | null
@@ -75,12 +82,10 @@ export interface CatalogMeasures {
  * (casada pela referência ou pela posição); sem nada, fica como estimado sem medida (preencher na mão).
  */
 export function mergePartSources(items: PartFromImage[], catalog: CatalogMeasures[], web: PartFromImage[]): PartFromImage[] {
-  const byKey = new Map<string, CatalogMeasures>()
-  for (const c of catalog) for (const k of [skuKey(c.sku), skuKey(c.code)]) if (k && !byKey.has(k)) byKey.set(k, c)
   const webByKey = new Map(web.map((w) => [skuKey(w.referencia), w]))
   let pending = 0
   return items.map((i) => {
-    const c = byKey.get(skuKey(i.referencia))
+    const c = catalogFor(i, catalog)
     if (c && completeMeasures(c)) return { ...i, comprimento: c.length, largura: c.width, altura: c.height, peso: c.weight, fonte: `Magazord (SKU ${c.sku})`, estimado: false, origem: 'MAGAZORD' as const, sku: c.sku }
     const w = webByKey.get(skuKey(i.referencia)) ?? web[pending]
     pending++
@@ -98,6 +103,14 @@ export function mergePartSources(items: PartFromImage[], catalog: CatalogMeasure
       sku: c?.sku ?? null,
     }
   })
+}
+
+/** Produto da Magazord do item: SKU ou código igual à referência ou ao código do orçamento; senão a referência (5+ caracteres) no nome. Entre vários, o que tem medida completa. */
+export function catalogFor(i: Pick<PartFromImage, 'referencia' | 'codigo'>, catalog: CatalogMeasures[]) {
+  const keys = partKeys(i)
+  const exact = catalog.filter((c) => keys.includes(skuKey(c.sku)) || keys.includes(skuKey(c.code)))
+  const pool = exact.length ? exact : catalog.filter((c) => keys.some((k) => k.length >= 5 && skuKey(c.name).includes(k)))
+  return pool.find(completeMeasures) ?? pool[0]
 }
 
 /** Cadastro com peso e as três medidas (maiores que zero). */
@@ -154,7 +167,8 @@ export function parsePartsAi(raw: string): PartFromImage[] {
       const peso = num(i.peso, 5000)
       const fonte = text(i.fonte, 200)
       return {
-        referencia: text(i.referencia, 60),
+        referencia: text(i.referencia, 60) || text(i.codigo, 60),
+        codigo: text(i.codigo, 60) || null,
         descricao: text(i.descricao, 120),
         quantidade: Math.max(1, Math.min(9999, Math.round(num(i.quantidade, 9999) ?? 1))),
         comprimento: dims[0]!,
