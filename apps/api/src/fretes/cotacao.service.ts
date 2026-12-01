@@ -1211,8 +1211,9 @@ export class CotacaoService {
   async get(user: AuthUser, id: string) {
     assertCan(user, 'fretes_cotacao', 'view')
     const q = await this.find(user, id)
-    const unit = await this.prisma.unit.findUnique({ where: { id: q.unitId }, select: { name: true } })
-    return this.view(q, unit?.name)
+    // Dados da filial que cotou: cabeçalho da cotação impressa (razão social, CNPJ e endereço).
+    const unit = await this.prisma.unit.findUnique({ where: { id: q.unitId }, select: { name: true, legalName: true, cnpj: true, address: true, city: true, state: true, zip: true } })
+    return { ...this.view(q, unit?.name), unit: unit ?? null }
   }
 
   async list(user: AuthUser, f: { unitId?: string; carrierId?: string; status?: string; from?: string; to?: string; search?: string; page?: number }) {
