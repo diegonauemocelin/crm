@@ -1233,6 +1233,8 @@ export class CotacaoService {
           { reference: { contains: term, mode: 'insensitive' } },
           { customerName: { contains: term, mode: 'insensitive' } },
           { destCity: { contains: term, mode: 'insensitive' } },
+          // CPF/CNPJ do cliente (com ou sem pontos) e o número do orçamento ou pré-nota da Tcar.
+          ...(digits.length >= 5 ? [{ customerDoc: { contains: digits } }, { erpDocNumber: { contains: digits } }] : []),
           ...(digits.length >= 5 ? [{ destZip: { startsWith: digits.slice(0, 8) } }] : []),
           ...(/^\d{1,9}$/.test(term) ? [{ code: Number(term) }] : []),
         ],
