@@ -118,7 +118,7 @@ export class MailService {
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:8px;padding:32px">
 <tr><td style="font-size:20px;font-weight:700;padding-bottom:16px">${escapeHtml(c.title)}</td></tr>
 <tr><td style="font-size:15px;line-height:22px;padding-bottom:8px">${escapeHtml(c.greeting)}</td></tr>
-<tr><td style="font-size:15px;line-height:22px;padding-bottom:24px">${escapeHtml(c.body)}</td></tr>
+<tr><td style="font-size:15px;line-height:22px;padding-bottom:24px;white-space:pre-line">${escapeHtml(c.body)}</td></tr>
 ${button}
 ${c.footnote ? `<tr><td style="font-size:13px;color:#6b7280">${escapeHtml(c.footnote)}</td></tr>` : ''}
 </table>

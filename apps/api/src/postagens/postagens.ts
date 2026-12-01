@@ -12,6 +12,10 @@ export type PostStatus = (typeof STATUSES)[number]
 
 export const NETWORK_LABEL: Record<Network, string> = { instagram: 'Instagram', facebook: 'Facebook' }
 export const FORMAT_LABEL: Record<PostFormat, string> = { FEED: 'Feed', STORIES: 'Stories', REELS: 'Reels' }
+/** Material do plano do mês: os formatos do Instagram e do Facebook e o carrossel (feed com várias imagens). */
+export const PLAN_MATERIALS = ['FEED', 'CARROSSEL', 'STORIES', 'REELS'] as const
+export type PlanMaterial = (typeof PLAN_MATERIALS)[number]
+export const MATERIAL_LABEL: Record<PlanMaterial, string> = { FEED: 'Feed (imagem única)', CARROSSEL: 'Carrossel', STORIES: 'Stories', REELS: 'Reels (vídeo)' }
 
 /** Legenda do Instagram: até 2.200 caracteres e 30 hashtags. */
 export const CAPTION_MAX = 2200
@@ -74,6 +78,9 @@ export interface PostInput {
   format?: string
   mediaIds?: string[]
   scheduledAt?: string | null
+  briefing?: string | null
+  /** Responsável pelo material (usuário); null tira. */
+  assigneeId?: string | null
 }
 
 export interface CleanPost {
@@ -211,19 +218,64 @@ export interface PlanInput {
   themes: string
   /** Redes das contas escolhidas (para o texto do pedido). */
   networks: Network[]
-  formats: PostFormat[]
+  formats: PlanMaterial[]
   times: string[]
   /** O que deu resultado no Instagram (análise dos posts dos últimos 90 dias), quando há dados. */
   results?: string
+  /** Últimos posts publicados e postagens já agendadas: a IA sugere assuntos novos, sem repetir. */
+  recent?: string
+}
+
+export interface RecentPost {
+  date: string
+  format: string | null
+  caption: string
+  interactions: number | null
+}
+
+/**
+ * Lista dos últimos posts (os de mais interação marcados com ★) e das postagens já no calendário, para o pedido do
+ * plano: a IA não repete os assuntos e segue o estilo dos que deram resultado.
+ */
+export function recentPostsText(posts: RecentPost[], planned: { date: string; title: string }[], max = 25) {
+  const recent = [...posts].sort((a, b) => b.date.localeCompare(a.date)).slice(0, max)
+  const ranked = recent.filter((p) => p.interactions !== null).sort((a, b) => (b.interactions ?? 0) - (a.interactions ?? 0))
+  const top = new Set(ranked.slice(0, Math.max(1, Math.round(ranked.length / 4))).filter((p) => (p.interactions ?? 0) > 0))
+  const line = (c: string) => c.replace(/\s+/g, ' ').trim().slice(0, 140)
+  const out: string[] = []
+  if (recent.length) out.push('Últimos posts publicados (★ = dos que tiveram mais interação):', ...recent.map((p) => `- ${p.date}${p.format ? ` ${p.format}` : ''}${top.has(p) ? ' ★' : ''}: ${line(p.caption) || '(sem legenda)'}`))
+  if (planned.length) out.push('Já estão no calendário (não repita):', ...planned.slice(0, 40).map((p) => `- ${p.date}: ${line(p.title)}`))
+  return out.join('\n')
 }
 
 export interface PlanItem {
   date: string
   time: string
+  /** Formato da postagem (o carrossel é feed com várias imagens). */
   format: PostFormat
+  material: PlanMaterial
   title: string
   caption: string
   imageIdea: string
+  /** Reels: gancho e falas (com o texto da tela). */
+  script: { hook: string; lines: { say: string; screen: string }[] } | null
+  /** Carrossel: texto de cada lâmina. */
+  slides: string[]
+  /** Briefing do material (imagem, roteiro ou lâminas), guardado no rascunho para quem produz. */
+  briefing: string
+}
+
+/** Texto do briefing guardado na postagem: descrição da imagem, roteiro do vídeo ou lâminas do carrossel. */
+export function briefingText(it: Pick<PlanItem, 'material' | 'imageIdea' | 'script' | 'slides'>) {
+  const out: string[] = [`Material: ${MATERIAL_LABEL[it.material]}`]
+  if (it.imageIdea) out.push(`${it.material === 'REELS' ? 'Cenas e imagens' : 'Imagem'}: ${it.imageIdea}`)
+  if (it.slides.length) out.push('Lâminas:', ...it.slides.map((t, i) => `${i + 1}. ${t}`))
+  if (it.script) {
+    out.push('Roteiro:')
+    if (it.script.hook) out.push(`Gancho: ${it.script.hook}`)
+    out.push(...it.script.lines.map((l, i) => `${i + 1}. ${l.say}${l.screen ? ` [tela: ${l.screen}]` : ''}`))
+  }
+  return out.join('\n').slice(0, 6000)
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -232,13 +284,17 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 export function planPrompt(d: PlanInput) {
   return [
     `Monte um calendário de postagens de ${d.from} a ${d.to}, com cerca de ${d.perWeek} postagem(ns) por semana.`,
-    `Redes: ${d.networks.map((n) => NETWORK_LABEL[n]).join(' e ')}. Formatos possíveis: ${d.formats.map((f) => FORMAT_LABEL[f]).join(', ')}.`,
+    `Redes: ${d.networks.map((n) => NETWORK_LABEL[n]).join(' e ')}. Materiais possíveis: ${d.formats.map((f) => MATERIAL_LABEL[f]).join(', ')}.`,
     `Temas e campanhas do período: ${d.themes || 'peças e filtros para máquinas pesadas, dicas de manutenção, marcas atendidas, institucional'}.`,
     `Horários preferidos: ${d.times.join(', ') || '09:00, 12:00, 18:00'}. Varie os temas e os formatos; evite domingos.`,
+    d.recent ? `${d.recent}\nSugira assuntos NOVOS, diferentes dos posts acima (não repita tema, produto nem frase). Siga o estilo, o tipo de assunto e o formato dos marcados com ★, mas com abordagem nova.` : '',
     d.results ? `O que deu resultado no Instagram da empresa nos últimos 90 dias (dê mais espaço aos formatos, dias e assuntos que passaram do normal, e menos aos mais fracos):\n${d.results}` : '',
     'Em cada legenda: primeira linha de até 125 caracteres com algo concreto, um único pedido e de 3 a 5 hashtags.',
+    'imageIdea: descrição detalhada para quem vai fotografar ou criar a arte (2 a 4 frases): o que aparece (peça, máquina, pessoa, ambiente), enquadramento e ângulo, luz, e o texto curto que vai escrito na arte, se houver.',
+    d.formats.includes('REELS') ? 'REELS: em "script", o roteiro de 20 a 40 segundos: "hook" (abertura de até 10 palavras que começa pelo assunto, nunca por cumprimento) e "lines" com 5 a 8 falas curtas para dizer em voz alta, cada uma com o texto da tela (até 6 palavras); a última fala é um único pedido. Em imageIdea, as cenas a gravar.' : '',
+    d.formats.includes('CARROSSEL') ? 'CARROSSEL: em "slides", o texto de cada lâmina (de 3 a 8 lâminas, até 20 palavras cada): a primeira é a capa com o gancho e a última traz o pedido. Em imageIdea, o visual das lâminas.' : '',
     'Responda SÓ com JSON, sem texto fora dele, no formato:',
-    '{"posts":[{"date":"AAAA-MM-DD","time":"HH:MM","format":"FEED|STORIES|REELS","title":"título curto interno","caption":"legenda pronta com chamada e hashtags","imageIdea":"descrição da imagem ou vídeo a usar"}]}',
+    `{"posts":[{"date":"AAAA-MM-DD","time":"HH:MM","format":"${d.formats.join('|')}","title":"título curto interno","caption":"legenda pronta com chamada e hashtags","imageIdea":"descrição detalhada da imagem ou das cenas"${d.formats.includes('REELS') ? ',"script":{"hook":"...","lines":[{"say":"...","screen":"..."}]}' : ''}${d.formats.includes('CARROSSEL') ? ',"slides":["...","..."]' : ''}}]}`,
   ]
     .filter(Boolean)
     .join('\n')
@@ -261,19 +317,28 @@ export function parsePlan(raw: string, d: PlanInput): PlanItem[] {
   for (const it of list as Record<string, unknown>[]) {
     const date = String(it.date ?? '')
     const time = String(it.time ?? '')
-    const format = String(it.format ?? '').toUpperCase()
+    const material = String(it.format ?? '').toUpperCase().replace('CARROUSEL', 'CARROSSEL').replace('CAROUSEL', 'CARROSSEL') as PlanMaterial
     if (!DAY.test(date) || date < d.from || date > d.to) continue
-    if (!(d.formats as string[]).includes(format)) continue
+    if (!(d.formats as string[]).includes(material)) continue
     const caption = cleanCaption(String(it.caption ?? ''))
     if (!caption) continue
-    out.push({
+    const txt = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max)
+    const sc = (it.script ?? null) as { hook?: unknown; lines?: unknown } | null
+    const lines = material === 'REELS' && sc && Array.isArray(sc.lines) ? (sc.lines as Record<string, unknown>[]).map((l) => ({ say: txt(l?.say ?? l?.fala, 300), screen: txt(l?.screen ?? l?.tela, 80) })).filter((l) => l.say).slice(0, 12) : []
+    const script = lines.length ? { hook: txt(sc?.hook, 160), lines } : null
+    const slides = material === 'CARROSSEL' && Array.isArray(it.slides) ? (it.slides as unknown[]).map((t) => txt(t, 300)).filter(Boolean).slice(0, CAROUSEL_MAX) : []
+    const item = {
       date,
       time: TIME.test(time) ? time : (d.times[0] ?? '09:00'),
-      format: format as PostFormat,
-      title: String(it.title ?? '').trim().slice(0, 120) || caption.slice(0, 60),
+      format: (material === 'CARROSSEL' ? 'FEED' : material) as PostFormat,
+      material,
+      title: txt(it.title, 120) || caption.slice(0, 60),
       caption,
-      imageIdea: String(it.imageIdea ?? '').trim().slice(0, 400),
-    })
+      imageIdea: txt(it.imageIdea, 900),
+      script,
+      slides,
+    }
+    out.push({ ...item, briefing: briefingText(item) })
     if (out.length >= 40) break
   }
   return out.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
