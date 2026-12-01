@@ -14,7 +14,9 @@ import { auditPosts, planInsights } from '../marketing/ig-analise'
 import { postTimes } from '../marketing/instagram'
 import { beatSheet, checkCaption, hookScore, parseReels, reelsPrompt } from './conteudo-ig'
 import { PrismaService } from '../prisma/prisma.service'
+import { MailService } from '../settings/mail.service'
 import { SettingsService } from '../settings/settings.service'
+import { brDay, changeSummary, lastChanges, type NoticeKind, noticeText, pushHistory, reminderFor } from './avisos'
 import { IG_CALLBACK_PATH, IG_GRAPH, IG_TOKENS_KEY, type IgApp, type IgToken, InstagramLogin, authorizeUrl, needsRenewal, POSTAGENS_ACCOUNTS_KEY } from './instagram-login'
 import { type AccountMetrics, MetaPublisher, type PostMetrics } from './meta'
 import {
@@ -38,6 +40,7 @@ import {
   type PlanInput,
   parsePlan,
   planPrompt,
+  recentPostsText,
   type PostFormat,
   type PostInput,
   type PostResults,
@@ -61,6 +64,9 @@ const PUBLIC_AFTER_MS = 2 * 86_400_000
  * Postagens no Instagram e no Facebook: biblioteca de mídias, calendário, textos e imagens com a IA gratuita
  * (Gemini), aprovação e publicação na hora marcada pela Graph API (com o token do Marketing Inteligente).
  */
+/** Briefing do material (só quando veio no pedido): texto livre para quem produz a imagem ou o vídeo. */
+const briefingOf = (d: { briefing?: string | null }) => (d.briefing === undefined ? {} : { briefing: d.briefing?.trim().slice(0, 6000) || null })
+
 @Injectable()
 export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(PostagensService.name)
@@ -76,7 +82,10 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly audit: AuditService,
     private readonly files: FilesService,
     private readonly ai: EmailAiService,
+    private readonly mail: MailService,
   ) {}
+
+  private lastReminders = 0
 
   onApplicationBootstrap() {
     this.timer = setInterval(() => void this.tick(), TICK_MS)
@@ -437,6 +446,10 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
       results: p.results,
       error: p.error,
       reviewNote: p.reviewNote,
+      briefing: p.briefing,
+      assigneeId: p.assigneeId,
+      assigneeName: p.assigneeName,
+      history: lastChanges(p.history),
       createdByName: p.createdByName,
       updatedByName: p.updatedByName,
       submittedAt: p.submittedAt,
@@ -494,10 +507,12 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     this.assertCan(user, 'create')
     const c = await this.clean(user.tenantId, d)
     const media = await this.mediaInfo(user.tenantId, c.mediaIds)
+    const assignee = await this.assigneeOf(user.tenantId, d.assigneeId)
     const p = await this.prisma.socialPost.create({
-      data: { tenantId: user.tenantId, ...c, mediaIds: media.map((m) => m.id), publicToken: randomBytes(24).toString('base64url'), createdById: user.id, createdByName: user.name.slice(0, 120) },
+      data: { tenantId: user.tenantId, ...c, ...briefingOf(d), ...assignee, history: pushHistory([], { at: new Date().toISOString(), by: user.name, what: 'criou a postagem' }) as unknown as Prisma.InputJsonValue, mediaIds: media.map((m) => m.id), publicToken: randomBytes(24).toString('base64url'), createdById: user.id, createdByName: user.name.slice(0, 120) },
     })
     await this.audit.byUser(user, ctx, 'postagens.criada', 'social_post', p.id, { titulo: p.title })
+    if (p.assigneeId && p.assigneeId !== user.id) this.notify('ATRIBUIDA', [p], user.name)
     return this.shape(p)
   }
 
@@ -514,11 +529,17 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     const content = c.caption !== p.caption || c.format !== p.format || c.accountIds.join() !== p.accountIds.join() || media.map((m) => m.id).join() !== p.mediaIds.join()
     const approver = can(user.permissions, user.role.isSystem, 'postagens', 'edit')
     const back = p.status === 'APROVADO' && (content || !approver)
+    const assignee = d.assigneeId === undefined ? {} : await this.assigneeOf(user.tenantId, d.assigneeId)
+    const next = { ...p, ...c, ...briefingOf(d), ...assignee, mediaIds: media.map((m) => m.id), scheduledAt: c.scheduledAt ? new Date(c.scheduledAt) : null }
+    const what = changeSummary(p, next)
+    const history = what.length ? (pushHistory(p.history, { at: new Date().toISOString(), by: user.name, what: `alterou ${what.join(', ')}` }) as unknown as Prisma.InputJsonValue) : undefined
     const r = await this.prisma.socialPost.update({
       where: { id },
-      data: { ...c, mediaIds: media.map((m) => m.id), updatedByName: user.name.slice(0, 120), ...(back ? { status: 'EM_APROVACAO', approvedById: null, approvedByName: null, approvedAt: null, submittedAt: new Date() } : {}), ...(p.status === 'ERRO' ? { status: 'RASCUNHO', error: null } : {}) },
+      data: { ...c, ...briefingOf(d), ...assignee, ...(history ? { history } : {}), mediaIds: media.map((m) => m.id), updatedByName: user.name.slice(0, 120), ...(back ? { status: 'EM_APROVACAO', approvedById: null, approvedByName: null, approvedAt: null, submittedAt: new Date() } : {}), ...(p.status === 'ERRO' ? { status: 'RASCUNHO', error: null } : {}) },
     })
     await this.audit.byUser(user, ctx, 'postagens.alterada', 'social_post', id, { titulo: r.title, voltouParaAprovacao: back })
+    // Avisa o responsável: postagem passada para ele, ou alterada por outra pessoa.
+    if (r.assigneeId && r.assigneeId !== user.id && what.length) this.notify(r.assigneeId !== p.assigneeId ? 'ATRIBUIDA' : 'ALTERADA', [r], user.name, what)
     return { ...this.shape(r), message: back ? 'Salvo. Como a postagem mudou, ela voltou para aprovação.' : 'Salvo.' }
   }
 
@@ -596,6 +617,10 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
       }
       // Ficou "publicando" (o servidor reiniciou no meio): volta como erro para alguém conferir e tentar de novo.
       await this.prisma.socialPost.updateMany({ where: { status: 'PUBLICANDO', updatedAt: { lt: new Date(Date.now() - 30 * 60_000) } }, data: { status: 'ERRO', error: 'A publicação foi interrompida. Confira no Instagram/Facebook se saiu e, se não, publique de novo.' } })
+      if (Date.now() - this.lastReminders > 30 * 60_000) {
+        this.lastReminders = Date.now()
+        await this.remind()
+      }
       if (Date.now() - this.lastRenew > IG_RENEW_EVERY_MS) {
         this.lastRenew = Date.now()
         await this.renewInstagramTokens()
@@ -732,25 +757,105 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     // Com base no que deu resultado: a análise dos posts dos últimos 90 dias vai junto no pedido.
     const results = await this.results(user.tenantId)
     input.results = results.text
-    const raw = await this.ai.complete(user.tenantId, await this.system(user.tenantId), planPrompt(input), 8000)
+    // Os últimos posts e o que já está agendado: a IA sugere assuntos diferentes, seguindo os que deram resultado.
+    const [published, planned] = await Promise.all([
+      this.prisma.mktSocialPost.findMany({ where: { tenantId: user.tenantId, publishedAt: { gte: new Date(Date.now() - 120 * 86_400_000) } }, orderBy: { publishedAt: 'desc' }, take: 30, select: { publishedAt: true, format: true, caption: true, likes: true, comments: true, shares: true, saves: true } }),
+      this.prisma.socialPost.findMany({ where: { tenantId: user.tenantId, status: { not: 'ERRO' }, scheduledAt: { gte: new Date(Date.now() - 30 * 86_400_000) } }, orderBy: { scheduledAt: 'asc' }, take: 40, select: { scheduledAt: true, title: true } }),
+    ])
+    input.recent = recentPostsText(
+      published.map((p) => ({ date: p.publishedAt.toISOString().slice(0, 10), format: p.format, caption: p.caption ?? '', interactions: p.likes === null && p.comments === null ? null : (p.likes ?? 0) + (p.comments ?? 0) + (p.shares ?? 0) + (p.saves ?? 0) })),
+      planned.map((p) => ({ date: p.scheduledAt!.toISOString().slice(0, 10), title: p.title })),
+    )
+    const raw = await this.ai.complete(user.tenantId, await this.system(user.tenantId), planPrompt(input), 16000)
     const items = parsePlan(raw, input)
     if (!items.length) throw new BadRequestException('A IA não devolveu um calendário válido. Tente de novo (ou diminua o período).')
     return { items, basedOn: results.findings }
   }
 
   /** Cria os rascunhos do calendário sugerido (sem mídia: escolha as imagens em cada um). */
-  async createDrafts(user: AuthUser, d: { items: { date: string; time: string; format: string; title: string; caption: string; imageIdea?: string }[]; accountIds: string[] }, ctx: RequestCtx) {
+  async createDrafts(user: AuthUser, d: { items: { date: string; time: string; format: string; title: string; caption: string; imageIdea?: string; briefing?: string }[]; accountIds: string[]; assigneeId?: string | null }, ctx: RequestCtx) {
     this.assertCan(user, 'create')
     const list = (d.items ?? []).slice(0, 40)
+    const assignee = await this.assigneeOf(user.tenantId, d.assigneeId)
+    const created: Prisma.SocialPostGetPayload<object>[] = []
     let n = 0
     for (const it of list) {
       const at = Date.parse(`${it.date}T${it.time}:00-03:00`)
       const c = await this.clean(user.tenantId, { title: it.title, caption: it.caption, format: it.format, accountIds: d.accountIds, scheduledAt: Number.isFinite(at) ? new Date(at).toISOString() : null })
-      await this.prisma.socialPost.create({ data: { tenantId: user.tenantId, ...c, reviewNote: it.imageIdea ? `Ideia de imagem: ${it.imageIdea.slice(0, 400)}` : null, publicToken: randomBytes(24).toString('base64url'), createdById: user.id, createdByName: user.name.slice(0, 120) } })
+      const made = await this.prisma.socialPost.create({ data: { tenantId: user.tenantId, ...c, briefing: (it.briefing ?? '').trim().slice(0, 6000) || (it.imageIdea ? `Imagem: ${it.imageIdea.slice(0, 900)}` : null), ...assignee, history: pushHistory([], { at: new Date().toISOString(), by: user.name, what: 'criou pelo plano com IA' }) as unknown as Prisma.InputJsonValue, publicToken: randomBytes(24).toString('base64url'), createdById: user.id, createdByName: user.name.slice(0, 120) } })
+      created.push(made)
       n++
     }
     await this.audit.byUser(user, ctx, 'postagens.calendario_ia', 'social_post', undefined, { rascunhos: n })
-    return { ok: true, created: n, message: `${n} rascunho(s) criado(s) no calendário. Escolha a imagem de cada um e mande para aprovação.` }
+    if (assignee.assigneeId && assignee.assigneeId !== user.id && created.length) this.notify('ATRIBUIDA', created, user.name)
+    return { ok: true, created: n, message: `${n} rascunho(s) criado(s) no calendário${assignee.assigneeName ? ` para ${assignee.assigneeName}` : ''}. Escolha a imagem de cada um e mande para aprovação.` }
+  }
+
+  // ---------- Responsável e avisos por e-mail ----------
+
+  /** Quem pode ser responsável: usuários ativos com permissão de criar postagens (ou Administrador). */
+  async assignees(user: AuthUser) {
+    this.assertCan(user, 'view')
+    const users = await this.prisma.user.findMany({
+      where: { tenantId: user.tenantId, active: true, deletedAt: null, role: { OR: [{ isSystem: true }, { permissions: { some: { module: 'postagens', canCreate: true } } }] } },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    })
+    return { items: users }
+  }
+
+  /** Responsável escolhido (precisa ser usuário ativo da empresa); null/vazio tira o responsável. */
+  private async assigneeOf(tenantId: string, id: string | null | undefined): Promise<{ assigneeId: string | null; assigneeName: string | null }> {
+    if (!id) return { assigneeId: null, assigneeName: null }
+    const u = await this.prisma.user.findFirst({ where: { id, tenantId, active: true, deletedAt: null }, select: { id: true, name: true } })
+    if (!u) throw new BadRequestException('Responsável não encontrado (usuário inativo ou de outra empresa).')
+    return { assigneeId: u.id, assigneeName: u.name.slice(0, 120) }
+  }
+
+  /** E-mail ao responsável, em segundo plano (falha só vai para o log). Várias postagens: um e-mail só. */
+  private notify(kind: NoticeKind, posts: Prisma.SocialPostGetPayload<object>[], by: string, what?: string[]) {
+    void this.sendNotice(kind, posts, by, what).catch((err: unknown) => this.logger.warn(`Aviso de postagem (${kind}) não enviado: ${(err as Error).message}`))
+  }
+
+  private async sendNotice(kind: NoticeKind, posts: Prisma.SocialPostGetPayload<object>[], by: string, what?: string[], reminder?: ReturnType<typeof reminderFor>) {
+    const first = posts[0]
+    if (!first?.assigneeId) return
+    const u = await this.prisma.user.findFirst({ where: { id: first.assigneeId, tenantId: first.tenantId, active: true, deletedAt: null }, select: { name: true, email: true } })
+    if (!u?.email) return
+    const branding = await this.settings.branding(first.tenantId)
+    const texts = posts.map((p) => noticeText(kind, p, { by, what, reminder }))
+    const subject = posts.length > 1 ? `${posts.length} postagens novas para você` : texts[0]!.subject
+    const blocks = texts.map((t) => t.lines.join('\n'))
+    const link = `${env.appUrl}/postagens${posts.length === 1 ? `?postagem=${first.id}` : ''}`
+    const intro = posts.length > 1 ? `${by} criou ${posts.length} postagens para você produzir:` : ''
+    await this.mail.send(first.tenantId, {
+      to: u.email,
+      subject: `${subject} - ${branding.appName}`,
+      text: `Olá, ${u.name}.\n\n${intro ? `${intro}\n\n` : ''}${blocks.join('\n\n')}\n\n${link}`,
+      html: this.mail.simpleTemplate(branding, {
+        title: subject,
+        greeting: `Olá, ${u.name}.`,
+        body: [intro, ...blocks].filter(Boolean).join('\n\n'),
+        buttonLabel: posts.length > 1 ? 'Ver o calendário' : 'Abrir a postagem',
+        buttonUrl: link,
+        footnote: 'Aviso automático das Postagens. Você recebe porque é o responsável pelo material.',
+      }),
+    })
+  }
+
+  /** Lembrete diário do prazo do material para o responsável (postagens ainda em rascunho perto da data). */
+  private async remind() {
+    const now = new Date()
+    const soon = new Date(now.getTime() + 4 * 86_400_000)
+    const posts = await this.prisma.socialPost.findMany({ where: { assigneeId: { not: null }, status: { in: ['RASCUNHO', 'ERRO'] }, scheduledAt: { gte: new Date(now.getTime() - 3 * 86_400_000), lte: soon } }, take: 300 })
+    for (const p of posts) {
+      const r = reminderFor(p, now)
+      if (!r) continue
+      // Marca antes de enviar: um lembrete por dia, mesmo que o envio falhe.
+      const claimed = await this.prisma.socialPost.updateMany({ where: { id: p.id, OR: [{ remindedAt: null }, { remindedAt: { lt: new Date(`${brDay(now)}T03:00:00Z`) } }] }, data: { remindedAt: now } })
+      if (!claimed.count) continue
+      await this.sendNotice('PRAZO', [p], 'Sistema', undefined, r).catch((err: unknown) => this.logger.warn(`Lembrete de postagem não enviado: ${(err as Error).message}`))
+    }
   }
 
   /** Imagem com a IA gratuita (volta para a tela, que enquadra, converte em JPEG e guarda na biblioteca). */

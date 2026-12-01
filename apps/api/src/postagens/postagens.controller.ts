@@ -7,7 +7,7 @@ import { ArrayMaxSize, IsArray, IsIn, IsInt, IsISO8601, IsOptional, IsString, Is
 import type { Response } from 'express'
 import { CurrentUser, Public, ReqContext, type RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
-import { FORMATS, NETWORKS, VIDEO_MAX_BYTES } from './postagens'
+import { FORMATS, NETWORKS, PLAN_MATERIALS, VIDEO_MAX_BYTES } from './postagens'
 import { PostagensService } from './postagens.service'
 
 class ListDto {
@@ -23,6 +23,8 @@ class PostDto {
   @ApiPropertyOptional() @IsOptional() @IsIn(FORMATS) format?: string
   @ApiPropertyOptional() @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID('all', { each: true }) mediaIds?: string[]
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @ValidateIf((o: PostDto) => o.scheduledAt !== null) @IsISO8601() scheduledAt?: string | null
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @ValidateIf((o: PostDto) => o.briefing !== null) @IsString() @MaxLength(6000) briefing?: string | null
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @ValidateIf((o: PostDto) => o.assigneeId !== null) @IsUUID() assigneeId?: string | null
 }
 
 class IgAppDto {
@@ -90,7 +92,7 @@ class PlanDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(14) perWeek?: number
   @IsOptional() @IsString() @MaxLength(800) themes?: string
   @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(40, { each: true }) accountIds?: string[]
-  @IsOptional() @IsArray() @IsIn(FORMATS, { each: true }) formats?: string[]
+  @IsOptional() @IsArray() @IsIn(PLAN_MATERIALS, { each: true }) formats?: string[]
   @IsOptional() @IsArray() @ArrayMaxSize(6) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { each: true }) times?: string[]
 }
 
@@ -100,12 +102,14 @@ class DraftItemDto {
   @IsIn(FORMATS) format!: string
   @IsString() @MaxLength(120) title!: string
   @IsString() @MaxLength(2500) caption!: string
-  @IsOptional() @IsString() @MaxLength(400) imageIdea?: string
+  @IsOptional() @IsString() @MaxLength(900) imageIdea?: string
+  @IsOptional() @IsString() @MaxLength(6000) briefing?: string
 }
 
 class DraftsDto {
   @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => DraftItemDto) items!: DraftItemDto[]
   @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(40, { each: true }) accountIds!: string[]
+  @IsOptional() @ValidateIf((o: DraftsDto) => o.assigneeId !== null) @IsUUID() assigneeId?: string | null
 }
 
 class AccountDto {
@@ -274,6 +278,11 @@ export class PostagensController {
   }
 
   // Postagens
+  @Get('responsaveis')
+  assignees(@CurrentUser() user: AuthUser) {
+    return this.svc.assignees(user)
+  }
+
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() q: ListDto) {
     return this.svc.list(user, { from: q.de, to: q.ate, status: q.situacao })

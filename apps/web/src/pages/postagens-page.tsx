@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircleIcon, CalendarDaysIcon, CalendarRangeIcon, CheckIcon, ClapperboardIcon, ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PlusIcon, PlugZapIcon, SendIcon, SparklesIcon, Trash2Icon, UndoIcon } from 'lucide-react'
+import { AlertCircleIcon, CalendarDaysIcon, CalendarRangeIcon, CheckIcon, ClapperboardIcon, ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PlusIcon, PlugZapIcon, PrinterIcon, SendIcon, SparklesIcon, Trash2Icon, UndoIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -41,6 +41,10 @@ interface Post {
   results: Record<string, { id?: string; permalink?: string | null; error?: string; network?: Network; name?: string }> | null
   error: string | null
   reviewNote: string | null
+  briefing: string | null
+  assigneeId: string | null
+  assigneeName: string | null
+  history: { at: string; by: string; what: string }[]
   createdByName: string | null
   approvedByName: string | null
   approvedAt: string | null
@@ -84,7 +88,8 @@ export function PostagensPage() {
     const d = new Date()
     return new Date(d.getFullYear(), d.getMonth(), 1)
   })
-  const [open, setOpen] = useState<{ id: string | null; date?: string } | null>(null)
+  // Link do e-mail do responsável (?postagem=<id>) abre a postagem direto.
+  const [open, setOpen] = useState<{ id: string | null; date?: string } | null>(() => (params.get('postagem') ? { id: params.get('postagem') } : null))
   const [plan, setPlan] = useState<'calendario' | 'semana' | null>(null)
   const [reels, setReels] = useState(false)
   const [test, setTest] = useState(false)
@@ -302,6 +307,30 @@ function ApprovalList({ posts, loading, onOpen }: { posts?: Post[]; loading: boo
   )
 }
 
+/** Quem pode ser responsável pelo material (usuários com permissão de criar postagens). */
+function useAssignees() {
+  return useQuery({ queryKey: ['postagens-responsaveis'], queryFn: () => api.get<{ items: { id: string; name: string }[] }>('/postagens/responsaveis'), staleTime: 300_000 })
+}
+
+function AssigneeSelect({ value, onChange, disabled, id }: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string }) {
+  const people = useAssignees()
+  return (
+    <Select value={value || '__none__'} onValueChange={(v) => onChange(v === '__none__' ? '' : v)} disabled={disabled}>
+      <SelectTrigger id={id} className="w-full sm:w-64">
+        <SelectValue placeholder="Sem responsável" />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="__none__">Sem responsável</SelectItem>
+        {(people.data?.items ?? []).map((u) => (
+          <SelectItem key={u.id} value={u.id}>
+            {u.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 // ---------- Editar postagem ----------
 
 function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null; date?: string; config?: Config; onClose: () => void; onChanged: () => void }) {
@@ -309,11 +338,11 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
   const confirm = useConfirm()
   const q = useQuery({ queryKey: ['postagem', id], queryFn: () => api.get<Post>(`/postagens/${id}`), enabled: !!id })
   const [postId, setPostId] = useState<string | null>(id)
-  const [f, setF] = useState({ title: '', caption: '', accountIds: (config?.accounts ?? []).map((a) => a.id), format: 'FEED' as Format, mediaIds: [] as string[], scheduledAt: date ? `${date}T09:00` : '' })
+  const [f, setF] = useState({ title: '', caption: '', accountIds: (config?.accounts ?? []).map((a) => a.id), format: 'FEED' as Format, mediaIds: [] as string[], scheduledAt: date ? `${date}T09:00` : '', briefing: '', assigneeId: '' })
   const [loaded, setLoaded] = useState(!id)
   useEffect(() => {
     if (q.data && !loaded) {
-      setF({ title: q.data.title, caption: q.data.caption, accountIds: q.data.accountIds, format: q.data.format, mediaIds: q.data.mediaIds, scheduledAt: toLocalInput(q.data.scheduledAt) })
+      setF({ title: q.data.title, caption: q.data.caption, accountIds: q.data.accountIds, format: q.data.format, mediaIds: q.data.mediaIds, scheduledAt: toLocalInput(q.data.scheduledAt), briefing: q.data.briefing ?? '', assigneeId: q.data.assigneeId ?? '' })
       setLoaded(true)
     }
   }, [q.data, loaded])
@@ -323,7 +352,7 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
   const library = useMediaLibrary()
   const media = f.mediaIds.map((m) => library.data?.items.find((x) => x.id === m)).filter((m) => !!m)
   const frame: Frame = f.format === 'FEED' ? 'quadrado' : 'stories'
-  const body = () => ({ ...f, scheduledAt: f.scheduledAt ? new Date(f.scheduledAt).toISOString() : null })
+  const body = () => ({ ...f, scheduledAt: f.scheduledAt ? new Date(f.scheduledAt).toISOString() : null, assigneeId: f.assigneeId || null })
   const refresh = () => {
     onChanged()
     void q.refetch()
@@ -397,6 +426,18 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
           <div className="space-y-4 px-4 pb-6">
             {post?.reviewNote && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">{post.reviewNote}</p>}
             {post?.error && <p className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-900 dark:bg-red-500/10 dark:text-red-200">{post.error}</p>}
+            {!!post?.history?.length && (
+              <details className="rounded-lg border p-3 text-sm">
+                <summary className="cursor-pointer font-medium">Últimas alterações ({post.history.length})</summary>
+                <ol className="mt-2 space-y-1.5 border-l pl-3">
+                  {post.history.map((h, i) => (
+                    <li key={i} className="text-muted-foreground">
+                      <span className="tabular-nums">{formatDateTime(h.at)}</span> · <span className="font-medium text-foreground">{h.by}</span> {h.what}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
             {post?.results && (
               <div className="flex flex-wrap gap-2">
                 {Object.entries(post.results).map(([id, r]) =>
@@ -441,6 +482,19 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[auto_1fr] sm:items-center">
+              <div className="space-y-1.5">
+                <Label htmlFor="p-resp">Responsável pelo material</Label>
+                <AssigneeSelect id="p-resp" value={f.assigneeId} onChange={(v) => setF({ ...f, assigneeId: v })} disabled={locked} />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Recebe por e-mail quando a postagem é passada para ele ou alterada por outra pessoa, e um lembrete por dia a partir de 3 dias antes do prazo do material (2 dias antes da data da postagem) enquanto ela não for para aprovação.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="p-brief">Briefing do material</Label>
+              <Textarea id="p-brief" rows={f.briefing ? Math.min(12, f.briefing.split('\n').length + 1) : 2} maxLength={6000} value={f.briefing} onChange={(e) => setF({ ...f, briefing: e.target.value })} disabled={locked} placeholder="Descrição da imagem, roteiro do vídeo ou texto das lâminas do carrossel (para quem vai produzir). Não é publicado." />
             </div>
             <div className="space-y-1.5">
               <Label>Imagens ou vídeo</Label>
@@ -553,13 +607,40 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
 
 // ---------- Calendário com IA ----------
 
+type Material = 'FEED' | 'CARROSSEL' | 'STORIES' | 'REELS'
+const MATERIAL: Record<Material, string> = { FEED: 'Feed', CARROSSEL: 'Carrossel', STORIES: 'Stories', REELS: 'Reels' }
 interface PlanItem {
   date: string
   time: string
   format: Format
+  material?: Material
   title: string
   caption: string
   imageIdea: string
+  script?: { hook: string; lines: { say: string; screen: string }[] } | null
+  slides?: string[]
+  briefing?: string
+}
+
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+/** Plano do período em outra janela, para imprimir ou salvar em PDF e passar para quem produz o material. */
+function printPlan(items: PlanItem[], from: string, to: string) {
+  const w = window.open('', '_blank')
+  if (!w) return toast.error('O navegador bloqueou a janela de impressão: permita pop-ups para o CRM.')
+  const day = (d: string) => new Date(`${d}T12:00`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })
+  const rows = items
+    .map(
+      (it) => `<section><h2>${esc(day(it.date))} ${esc(it.time)} · ${esc(MATERIAL[it.material ?? it.format])} · ${esc(it.title)}</h2>
+<p class="k">Legenda</p><p>${esc(it.caption)}</p>
+${it.briefing ? `<p class="k">Briefing</p><p>${esc(it.briefing)}</p>` : it.imageIdea ? `<p class="k">Imagem</p><p>${esc(it.imageIdea)}</p>` : ''}</section>`,
+    )
+    .join('')
+  w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Plano de postagens ${esc(from)} a ${esc(to)}</title><style>
+body{font:12px/1.45 Arial,Helvetica,sans-serif;color:#111;margin:24px}h1{font-size:18px;margin:0 0 4px}.sub{color:#555;margin:0 0 16px}
+section{border:1px solid #ccc;border-radius:6px;padding:10px 12px;margin:0 0 10px;break-inside:avoid}h2{font-size:13px;margin:0 0 6px}
+p{margin:0 0 6px;white-space:pre-wrap}.k{font-size:10px;text-transform:uppercase;color:#666;margin:6px 0 2px;letter-spacing:.3px}@page{size:A4;margin:12mm}
+</style></head><body><h1>Plano de postagens</h1><p class="sub">${esc(day(from))} a ${esc(day(to))} · ${items.length} postage${items.length === 1 ? 'm' : 'ns'}</p>${rows}<script>setTimeout(()=>print(),300)</script></body></html>`)
+  w.document.close()
 }
 
 /** Próxima semana: segunda a sábado. */
@@ -577,7 +658,8 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
   start.setDate(start.getDate() + 1)
   const end = new Date(start)
   end.setDate(end.getDate() + 27)
-  const [d, setD] = useState({ from: dayKey(start), to: dayKey(end), perWeek: 3, themes: '', accountIds: accounts.map((a) => a.id), formats: ['FEED', 'STORIES'] as Format[], times: '09:00, 12:00, 18:00' })
+  const [d, setD] = useState({ from: dayKey(start), to: dayKey(end), perWeek: 3, themes: '', accountIds: accounts.map((a) => a.id), formats: ['FEED', 'STORIES'] as Material[], times: '09:00, 12:00, 18:00' })
+  const [assigneeId, setAssigneeId] = useState('')
   useEffect(() => {
     if (open) setD((x) => ({ ...x, accountIds: x.accountIds.length ? x.accountIds : accounts.map((a) => a.id) }))
   }, [open, accounts])
@@ -596,7 +678,7 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
     onError: (err) => toast.error(errorMessage(err), { duration: 10_000 }),
   })
   const create = useMutation({
-    mutationFn: () => api.post<{ message: string }>('/postagens/ia/rascunhos', { items: items.filter((i) => i.on).map(({ on: _on, ...i }) => i), accountIds: d.accountIds }),
+    mutationFn: () => api.post<{ message: string }>('/postagens/ia/rascunhos', { items: items.filter((i) => i.on).map(({ on: _on, script: _s, slides: _l, material: _m, ...i }) => i), accountIds: d.accountIds, assigneeId: assigneeId || null }),
     onSuccess: (r) => {
       toast.success(r.message)
       void qc.invalidateQueries({ queryKey: ['postagens'] })
@@ -612,7 +694,7 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
         <DialogHeader>
           <DialogTitle>{week ? 'Plano da semana' : 'Calendário com IA'}</DialogTitle>
           <DialogDescription>
-            A IA gratuita (Gemini) sugere as postagens do período com legenda e ideia de imagem, dando mais espaço aos formatos, dias e assuntos que passaram do normal no Instagram nos últimos 90 dias (Marketing › Instagram › Análise dos posts). Elas viram rascunhos: escolha as imagens e mande
+            A IA gratuita (Gemini) olha os últimos posts e sugere postagens novas para o período, com legenda, descrição da imagem, roteiro dos Reels e texto das lâminas do carrossel, dando mais espaço aos formatos, dias e assuntos que passaram do normal no Instagram nos últimos 90 dias (Marketing › Instagram › Análise dos posts). Elas viram rascunhos: escolha as imagens e mande
             para aprovação.
           </DialogDescription>
         </DialogHeader>
@@ -644,9 +726,9 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
               <div className="space-y-1.5">
                 <Label>Formatos</Label>
                 <div className="flex gap-3">
-                  {(['FEED', 'STORIES', 'REELS'] as Format[]).map((fm) => (
+                  {(['FEED', 'CARROSSEL', 'STORIES', 'REELS'] as Material[]).map((fm) => (
                     <label key={fm} className="flex items-center gap-2 text-sm">
-                      <Checkbox checked={d.formats.includes(fm)} onCheckedChange={(v) => setD({ ...d, formats: toggle(d.formats, fm, !!v) })} /> {FORMAT[fm]}
+                      <Checkbox checked={d.formats.includes(fm)} onCheckedChange={(v) => setD({ ...d, formats: toggle(d.formats, fm, !!v) })} /> {MATERIAL[fm]}
                     </label>
                   ))}
                 </div>
@@ -669,15 +751,39 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
                 </ul>
               </div>
             )}
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 p-3">
+              <Label htmlFor="pl-resp" className="shrink-0">
+                Responsável pelo material
+              </Label>
+              <AssigneeSelect id="pl-resp" value={assigneeId} onChange={setAssigneeId} />
+              <span className="text-xs text-muted-foreground">Recebe um e-mail com as postagens criadas e os lembretes do prazo.</span>
+            </div>
             {items.map((it, i) => (
               <label key={i} className="flex gap-3 rounded-md border p-2 text-sm">
                 <Checkbox checked={it.on} onCheckedChange={(v) => setItems(items.map((x, j) => (j === i ? { ...x, on: !!v } : x)))} className="mt-1" />
                 <span className="min-w-0 space-y-1">
                   <span className="block font-medium">
-                    {new Date(`${it.date}T12:00`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} {it.time} · {FORMAT[it.format]} · {it.title}
+                    {new Date(`${it.date}T12:00`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} {it.time} · {MATERIAL[it.material ?? it.format]} · {it.title}
                   </span>
                   <span className="line-clamp-3 block whitespace-pre-wrap text-muted-foreground">{it.caption}</span>
-                  {it.imageIdea && <span className="block text-xs text-muted-foreground">Imagem: {it.imageIdea}</span>}
+                  {it.imageIdea && <span className="block text-xs text-muted-foreground">{it.material === 'REELS' ? 'Cenas' : 'Imagem'}: {it.imageIdea}</span>}
+                  {!!it.slides?.length && (
+                    <span className="block text-xs text-muted-foreground">
+                      Lâminas: {it.slides.map((t, k) => `${k + 1}. ${t}`).join(' · ')}
+                    </span>
+                  )}
+                  {it.script && (
+                    <details className="text-xs text-muted-foreground" onClick={(e) => e.stopPropagation()}>
+                      <summary className="cursor-pointer">Roteiro ({it.script.lines.length} falas)</summary>
+                      {it.script.hook && <span className="block">Gancho: {it.script.hook}</span>}
+                      {it.script.lines.map((l, k) => (
+                        <span key={k} className="block">
+                          {k + 1}. {l.say}
+                          {l.screen ? ` [tela: ${l.screen}]` : ''}
+                        </span>
+                      ))}
+                    </details>
+                  )}
                 </span>
               </label>
             ))}
@@ -688,6 +794,9 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
             <>
               <Button variant="outline" onClick={() => setItems([])}>
                 Refazer
+              </Button>
+              <Button variant="outline" onClick={() => printPlan(items.filter((i) => i.on), d.from, d.to)} disabled={!items.some((i) => i.on)}>
+                <PrinterIcon /> Imprimir plano
               </Button>
               <Button onClick={() => create.mutate()} disabled={create.isPending || !items.some((i) => i.on)}>
                 {create.isPending ? <Loader2Icon className="animate-spin" /> : <CheckIcon />} Criar {items.filter((i) => i.on).length} rascunho(s)
