@@ -263,6 +263,13 @@ export function ComponentsTab({ table, version }: { table: FreightTable; version
             <Label htmlFor="p-exempt">Isenta de cubagem até (m³)</Label>
             <Input id="p-exempt" inputMode="decimal" disabled={!editable} placeholder="Sem isenção" defaultValue={fmtNum(settings.cubageExemptM3 ?? null, 3)} onBlur={(e) => { const n = parseBr(e.target.value); if (!Number.isNaN(n)) { setSettings({ ...settings, cubageExemptM3: n }); setDirty(true) } }} />
           </div>
+          <label className="flex items-start gap-2 text-sm md:col-span-3">
+            <Switch className="mt-0.5" checked={settings.reformMode === 'INCLUSO'} disabled={!editable} onCheckedChange={(x) => (setSettings({ ...settings, reformMode: x ? 'INCLUSO' : 'AUTO' }), setDirty(true))} />
+            <span>
+              Os valores desta tabela já incluem a CBS e o IBS
+              <span className="block text-xs text-muted-foreground">Reforma tributária (LC 214/2025): a partir de 01/01/2027 o CRM soma a CBS e o IBS por fora, sobre o frete sem ICMS, pelas alíquotas oficiais do dia. Ligue só se a transportadora disser que a tabela já tem os tributos novos. Antes de 2027 nada muda.</span>
+            </span>
+          </label>
           <label className="flex items-center gap-2 text-sm md:col-span-3">
             <Switch checked={settings.useCubage} disabled={!editable} onCheckedChange={(x) => (setSettings({ ...settings, useCubage: x }), setDirty(true))} /> Cobrar pelo peso taxado (maior entre real e cubado). Desligado: só o peso real.
           </label>

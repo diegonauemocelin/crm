@@ -1,6 +1,7 @@
 // Leitura do XML da NF-e (modelo 55, nfeProc com protNFe) e do evento de cancelamento (procEventoNFe 110111), e a
 // abertura segura do .zip enviado na importação. Não valida assinatura: os dados servem para os pedidos de frete e o
 // confronto com o CT-e, não como documento fiscal. Sem banco e sem rede (test/fretes-nfe.spec.ts).
+import { nfeReformTotals, type ReformTotals } from '../fiscal/reforma'
 import { unzipSync } from 'fflate'
 
 const str = (v: string | null, max = 200) => {
@@ -56,6 +57,8 @@ export interface NfeData {
   protocolStatus: string | null
   /** Vendedor escrito nos dados adicionais da nota ("Vendedor: E-COMMERCE"). */
   seller: string | null
+  /** Reforma tributária (NF-e do leiaute novo): totais de IBS, CBS, IS e o vNFTot. null no leiaute antigo. */
+  reform?: ReformTotals | null
 }
 
 /** Lê o XML da NF-e (ou do nfeProc). Lança erro se não parecer uma NF-e. */
@@ -111,6 +114,7 @@ export function parseNfeXml(raw: string): NfeData {
     destIbge: ibge.length === 7 ? ibge : null,
     protocolStatus: prot ? tag(prot, 'cStat') : null,
     seller: sellerOf(tag(block(inf, 'infAdic') ?? '', 'infCpl')),
+    reform: nfeReformTotals(block(inf, 'total') ?? ''),
   }
 }
 

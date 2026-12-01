@@ -127,7 +127,7 @@ export function validateSettings(s: Partial<CalcSettings>): CalcSettings {
   if (exempt !== null && (typeof exempt !== 'number' || exempt < 0 || exempt > 100)) throw new BadRequestException('Isenção de cubagem inválida (m³ entre 0 e 100).')
   const intra = out.icmsRateIntra ?? null
   if (intra !== null && (typeof intra !== 'number' || intra < 0 || intra >= 100)) throw new BadRequestException('Alíquota interna de ICMS deve ficar entre 0 e 99,99%.')
-  return { icmsMode: out.icmsMode, icmsRate: out.icmsRate ?? null, icmsRateIntra: intra, cubageFactor: out.cubageFactor, useCubage: out.useCubage !== false, cubageExemptM3: exempt || null }
+  return { icmsMode: out.icmsMode, icmsRate: out.icmsRate ?? null, icmsRateIntra: intra, cubageFactor: out.cubageFactor, useCubage: out.useCubage !== false, cubageExemptM3: exempt || null, reformMode: out.reformMode === 'INCLUSO' ? 'INCLUSO' : 'AUTO' }
 }
 
 const RULE_CODE_SET = new Set(RULE_VARIABLES.map((v) => v.code))

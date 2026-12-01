@@ -17,7 +17,7 @@ import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api, errorMessage } from '@/lib/api'
-import { averageTax, ICMS_INTERNO, ICMS_REF_DATE, PIS_COFINS, type TaxRegime, taxForSale } from '@/lib/impostos-ref'
+import { averageTax, federalTax, ICMS_INTERNO, ICMS_REF_DATE, type TaxRegime, taxForSale } from '@/lib/impostos-ref'
 import { useAuth } from '@/lib/auth'
 import { usePageTitle } from '@/lib/page-title'
 import { cn } from '@/lib/utils'
@@ -950,7 +950,7 @@ function TaxReference({ onUse }: { onUse: (pct: number) => void }) {
     <Card className="gap-2 p-4 text-sm">
       <p className="font-medium">Referência de impostos (venda para CPF)</p>
       <p className="text-xs text-muted-foreground">
-        ICMS interno de cada estado ({ICMS_REF_DATE}, com fundo de pobreza): na venda para outro estado, interestadual (7% ou 12%) + DIFAL = alíquota do destino. PIS/COFINS pelo regime. Valores de referência: confira com a contabilidade (alguns estados têm divergência entre tabelas).
+        ICMS interno de cada estado ({ICMS_REF_DATE}, com fundo de pobreza): na venda para outro estado, interestadual (7% ou 12%) + DIFAL = alíquota do destino. PIS/COFINS pelo regime até 2026; a partir de 01/01/2027, CBS e IBS (reforma tributária, LC 214/2025). Valores de referência: confira com a contabilidade (alguns estados têm divergência entre tabelas).
       </p>
       <div className="grid gap-2 sm:grid-cols-4">
         <select aria-label="Estado de origem" className="h-9 rounded-md border bg-transparent px-2" value={origin} onChange={(e) => setOrigin(e.target.value)}>
@@ -977,10 +977,10 @@ function TaxReference({ onUse }: { onUse: (pct: number) => void }) {
       </div>
       <p>
         {est && regime !== 'SIMPLES'
-          ? `ICMS ${pct(est.icmsOrigin)}${est.difal ? ` + DIFAL ${pct(est.difal)}` : ''} + PIS/COFINS ${pct(est.pisCofins)} = `
+          ? `ICMS ${pct(est.icmsOrigin)}${est.difal ? ` + DIFAL ${pct(est.difal)}` : ''} + ${federalTax(regime).label} ${pct(est.pisCofins)} = `
           : regime === 'SIMPLES'
             ? 'Simples Nacional: a carga é a alíquota efetiva do DAS = '
-            : `Média das 27 UFs (ICMS + DIFAL + PIS/COFINS ${pct(PIS_COFINS[regime as 'PRESUMIDO' | 'REAL'])}) = `}
+            : `Média das 27 UFs (ICMS + DIFAL + ${federalTax(regime as 'PRESUMIDO' | 'REAL').label} ${pct(federalTax(regime as 'PRESUMIDO' | 'REAL').pct)}) = `}
         <strong>{pct(value)}</strong>
       </p>
       <div>
@@ -1198,7 +1198,7 @@ function SettingsDialog({ canEdit, onClose }: { canEdit: boolean; onClose: () =>
         <Card className="gap-2 p-4 text-sm">
           <p className="font-medium">Impostos pelas notas de venda</p>
           <p className="text-muted-foreground">
-            O CRM lê as NF-e importadas em Fretes › Pedidos (Importar XML) e usa só as entregues pelo Mercado Envios: carga = ICMS, FCP, ST, DIFAL, IPI, PIS e COFINS ÷ valor dos produtos. Ordem: SKU, NCM, média geral e, por último, a alíquota manual. Reimportar um .zip antigo também ensina. Só as notas dos últimos 12 meses entram na média.
+            O CRM lê as NF-e importadas em Fretes › Pedidos (Importar XML) e usa só as entregues pelo Mercado Envios: carga = ICMS, FCP, ST, DIFAL, IPI, PIS e COFINS ÷ valor dos produtos (notas a partir de 01/01/2027: CBS, IBS e Imposto Seletivo no lugar do PIS/COFINS). Ordem: SKU, NCM, média geral e, por último, a alíquota manual. Reimportar um .zip antigo também ensina. Só as notas dos últimos 12 meses entram na média.
           </p>
           {t && (
             <p>

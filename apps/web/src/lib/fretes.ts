@@ -43,6 +43,8 @@ export interface CalcSettings {
   cubageFactor: number
   useCubage: boolean
   cubageExemptM3?: number | null
+  /** Reforma tributária (a partir de 01/01/2027): AUTO soma CBS/IBS por fora; INCLUSO quando a tabela já inclui. */
+  reformMode?: 'AUTO' | 'INCLUSO'
 }
 
 export interface FreightContext {
