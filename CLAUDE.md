@@ -33,6 +33,8 @@ Os fretes (branch `claude/tender-brown-6n5q8f`) entraram na v2.0.0 junto com o v
    número (v2.0.1, v2.0.2...).
    Em 10/11/2026 o usuário pediu a **v3.0.0** (depois da v2.0.56); as seguintes somam 1 no último número
    (v3.0.1, v3.0.2...).
+   Em 01/12/2026 o usuário pediu a **v3.1.0** como a próxima (depois da v3.0.100); as seguintes somam 1 no último
+   número (v3.1.1, v3.1.2...).
    O SaaS continua na sua numeração (1.0.N).
 3. `node scripts/check-release.mjs`.
 4. Commit `vX.Y.Z: <resumo em português>`, tag `vX.Y.Z` no próprio commit, `git push origin main --tags`.
