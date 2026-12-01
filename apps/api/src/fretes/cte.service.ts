@@ -738,12 +738,20 @@ export class CteService implements OnApplicationBootstrap {
     const { and, byRec } = await this.cteWhere(user, f)
     const page = Math.max(1, f.page ?? 1)
     const where = { AND: and }
-    const [total, rows, sums, byStatus] = await Promise.all([
+    // Totais: fora da conciliação e cancelados não entram (a não ser filtrando por eles).
+    const sumWhere: Prisma.FreightCteWhereInput[] = [...and, { fiscalStatus: { not: 'CANCELADO' } }, ...(f.recStatus === 'FORA' ? [] : [{ recStatus: { not: 'FORA' } }])]
+    const [total, rows, sums, byStatus, over, under, withRef] = await Promise.all([
       this.prisma.freightCte.count({ where }),
       this.prisma.freightCte.findMany({ where, orderBy: f.order === 'divergencia' ? [{ difference: { sort: 'desc', nulls: 'last' } }, { issuedAt: 'desc' }] : [{ issuedAt: 'desc' }, { createdAt: 'desc' }], skip: (page - 1) * PAGE, take: PAGE }),
       // Fora da conciliação (transportadora que não concilia) não entra nos totais, a não ser filtrando por ela.
-      this.prisma.freightCte.aggregate({ where: { AND: [...and, { fiscalStatus: { not: 'CANCELADO' } }, ...(f.recStatus === 'FORA' ? [] : [{ recStatus: { not: 'FORA' } }])] }, _sum: { total: true, expectedTotal: true, difference: true, approvedValue: true, creditValue: true } }),
+      this.prisma.freightCte.aggregate({ where: { AND: sumWhere }, _sum: { total: true, expectedTotal: true, difference: true, approvedValue: true, creditValue: true } }),
       this.prisma.freightCte.groupBy({ by: ['recStatus'], where: { AND: and.filter((x) => x !== byRec) }, _count: { _all: true } }),
+      // Diferença separada: cobrado a mais (soma só o que passou do esperado) e a menos. Somar as duas juntas escondia o
+      // que foi cobrado a mais (os CT-es abaixo do esperado descontavam).
+      this.prisma.freightCte.aggregate({ where: { AND: [...sumWhere, { difference: { gt: 0 } }] }, _sum: { difference: true } }),
+      this.prisma.freightCte.aggregate({ where: { AND: [...sumWhere, { difference: { lt: 0 } }] }, _sum: { difference: true } }),
+      // Cobrado só nos CT-es que têm valor esperado (para comparar com o Esperado).
+      this.prisma.freightCte.aggregate({ where: { AND: [...sumWhere, { expectedTotal: { not: null } }] }, _sum: { total: true } }),
     ])
     const carriers = await this.prisma.freightCarrier.findMany({ where: { id: { in: rows.map((r) => r.carrierId).filter((x): x is string => !!x) } }, select: { id: true, name: true } })
     const confront = await this.confrontFor(user.tenantId, rows)
@@ -760,7 +768,7 @@ export class CteService implements OnApplicationBootstrap {
       page,
       pageSize: PAGE,
       counts: Object.fromEntries(byStatus.map((b) => [b.recStatus, b._count._all])),
-      sums: { charged: n(sums._sum.total) ?? 0, expected: n(sums._sum.expectedTotal) ?? 0, difference: n(sums._sum.difference) ?? 0, approved: n(sums._sum.approvedValue) ?? 0, credit: n(sums._sum.creditValue) ?? 0 },
+      sums: { charged: n(sums._sum.total) ?? 0, expected: n(sums._sum.expectedTotal) ?? 0, difference: n(sums._sum.difference) ?? 0, over: n(over._sum.difference) ?? 0, under: -(n(under._sum.difference) ?? 0), chargedWithRef: n(withRef._sum.total) ?? 0, approved: n(sums._sum.approvedValue) ?? 0, credit: n(sums._sum.creditValue) ?? 0 },
       items: rows.map((r) => {
         const cf = confront.get(r.id)
         return this.view(r, { carrierName: carriers.find((c) => c.id === r.carrierId)?.name ?? null, components: undefined, recDetail: undefined, nfeCheck: cf ? { status: cf.status, divergences: cf.divergences } : null, ...nfeOf(r) })

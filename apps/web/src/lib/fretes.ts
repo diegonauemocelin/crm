@@ -248,6 +248,8 @@ export interface Quote {
   notes: string | null
   createdByName: string
   createdAt: string
+  /** Filial que cotou (só no detalhe): cabeçalho da cotação impressa. */
+  unit?: { name: string; legalName: string | null; cnpj: string | null; address: string | null; city: string | null; state: string | null; zip: string | null } | null
 }
 
 export const QUOTE_STATUS: Record<Quote['status'], { label: string; className: string }> = {
