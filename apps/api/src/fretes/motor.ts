@@ -299,7 +299,6 @@ export function icmsRateFor(rule: RuleLike, settings: CalcSettings, input: Pick<
   return { rate: null, source: null }
 }
 
-/** Data prevista somando dias úteis (sábado e domingo não contam; feriados não são conhecidos pelo sistema). */
 /** Domingo de Páscoa (algoritmo de Meeus/Jones/Butcher), em UTC. */
 function easter(year: number) {
   const a = year % 19

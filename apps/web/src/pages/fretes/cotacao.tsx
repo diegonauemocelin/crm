@@ -1541,9 +1541,9 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
             </Button>
           </Can>
           <Button size="sm" variant="outline" asChild>
-            <Link to={`/fretes/cotacoes/${quote.id}?imprimir=1`}>
-              <PrinterIcon aria-hidden /> Comprovante
-            </Link>
+            <a href={`/fretes/cotacoes/${quote.id}/imprimir`} target="_blank" rel="noopener noreferrer">
+              <PrinterIcon aria-hidden /> Imprimir
+            </a>
           </Button>
         </div>
       </CardHeader>
@@ -2102,8 +2102,10 @@ function QuoteDetail() {
             <Button variant="outline" onClick={() => reproduce.mutate()} disabled={reproduce.isPending}>
               {reproduce.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <RefreshCwIcon aria-hidden />} Reproduzir com as versões originais
             </Button>
-            <Button variant="outline" onClick={() => window.print()}>
-              <PrinterIcon aria-hidden /> Imprimir
+            <Button variant="outline" asChild>
+              <a href={`/fretes/cotacoes/${d.id}/imprimir`} target="_blank" rel="noopener noreferrer">
+                <PrinterIcon aria-hidden /> Imprimir
+              </a>
             </Button>
             {d.status === 'SELECIONADA' && (
               <Can module="fretes_pedidos" action="create">
