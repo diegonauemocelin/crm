@@ -3323,6 +3323,18 @@ model FreightCte {
   @@map("freight_ctes")
 }
 
+/// Cancelamento de CT-e que chegou antes do próprio CT-e: marca o CT-e como cancelado quando ele for importado.
+model FreightCteCancel {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  key       String   @db.Char(44)
+  protocol  String?
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, key])
+  @@map("freight_cte_cancels")
+}
+
 /// Fatura (cobrança) da transportadora, com os CT-es que ela cobra e o pagamento.
 model FreightInvoice {
   id          String    @id @default(uuid()) @db.Uuid

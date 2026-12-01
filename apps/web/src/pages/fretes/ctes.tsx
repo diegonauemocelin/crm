@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRightIcon, DownloadIcon, FileCheck2Icon, FileTextIcon, LayoutListIcon, Loader2Icon, RefreshCwIcon, SearchIcon, SparklesIcon, StethoscopeIcon, TableIcon, UploadIcon } from 'lucide-react'
+import { ChevronRightIcon, DownloadIcon, FileCheck2Icon, FileSpreadsheetIcon, FileTextIcon, LayoutListIcon, Loader2Icon, RefreshCwIcon, SearchIcon, SparklesIcon, StethoscopeIcon, TableIcon, UploadIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -199,6 +199,19 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   if (order) qs.set('ordem', order)
   if (freightPay) qs.set('frete', freightPay)
   if (active.unitId) qs.set('filial', active.unitId)
+  const [exporting, setExporting] = useState(false)
+  const exportXlsx = async () => {
+    const eq = new URLSearchParams(qs)
+    eq.delete('pagina')
+    setExporting(true)
+    try {
+      await api.download(`/fretes/ctes/exportar?${eq}`, `ctes-${today}.xlsx`)
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setExporting(false)
+    }
+  }
   const list = useQuery({
     queryKey: ['fretes', 'ctes', qs.toString()],
     queryFn: () => api.get<CteList>(`/fretes/ctes?${qs}`),
@@ -228,6 +241,9 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
         actions={
           <>
             <FilialSwitch active={active} />
+            <Button variant="outline" disabled={exporting} onClick={() => void exportXlsx()} title="Planilha dos CT-es com os filtros desta tela (inclui a chave de acesso)">
+              {exporting ? <Loader2Icon className="animate-spin" aria-hidden /> : <FileSpreadsheetIcon aria-hidden />} Exportar Excel
+            </Button>
             <Button variant="outline" asChild title="Padrões que se repetem nos CT-es: o que ajustar nas tabelas e o que pedir à transportadora">
               <Link to="/fretes/diagnostico">
                 <StethoscopeIcon aria-hidden /> Diagnóstico das tabelas
