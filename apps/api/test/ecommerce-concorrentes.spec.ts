@@ -53,3 +53,26 @@ describe('preço dos concorrentes do e-commerce: leitura', () => {
     expect(isBlockPage(200, '<html>loja</html>')).toBe(false)
   })
 })
+
+describe('concorrente x loja: kit com kit, avulso com avulso', () => {
+  it('filtro avulso 2277449 não compara com o kit primário + secundário', async () => {
+    const { bestOwnMatch, isKit } = await import('../src/ecommerce-concorrentes/leitura')
+    const kit = { name: 'KIT FILTRO AR CATERPILLAR 416E 2277448/2277449' }
+    const avulso = { name: 'FILTRO AR SECUNDARIO CATERPILLAR 2277449' }
+    const cands = [{ p: kit, codes: ['2277448', '2277449'] }, { p: avulso, codes: ['2277449'] }]
+    expect(isKit(kit.name)).toBe(true)
+    expect(bestOwnMatch({ name: 'FILTRO DE AR CATERPILLAR 2277449 FS1024 SECUNDÁRIO', codes: ['2277449'] }, cands)).toBe(avulso)
+    expect(bestOwnMatch({ name: 'KIT FILTRO DE AR 2277448 2277449', codes: ['2277448', '2277449'] }, cands)).toBe(kit)
+    expect(bestOwnMatch({ name: 'FILTRO 2277449', codes: ['2277449'] }, [{ p: kit, codes: ['2277448', '2277449'] }])).toBe(kit)
+    expect(bestOwnMatch({ name: 'X', codes: [] }, [])).toBeNull()
+  })
+})
+
+describe('kit pelo nome ou pelo SKU', () => {
+  it('(Conjunto) e SKU 1x…+1x…', async () => {
+    const { isKit } = await import('../src/ecommerce-concorrentes/leitura')
+    expect(isKit('FILTRO AR - JCB 3CX 32/925682 32/925683 (Conjunto)')).toBe(true)
+    expect(isKit('FILTRO AR JCB', '1x32925682+1x32925683')).toBe(true)
+    expect(isKit('FILTRO AR JCB 32/925682', '32925682')).toBe(false)
+  })
+})

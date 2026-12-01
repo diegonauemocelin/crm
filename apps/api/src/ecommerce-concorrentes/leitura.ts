@@ -226,3 +226,19 @@ export const urlKey = (url: string) => {
     return codeKey(url)
   }
 }
+
+/** Kit / jogo / conjunto (vários itens num anúncio). */
+export const isKit = (name: string | null | undefined, sku?: string | null) =>
+  /\b(kit|jogo|conjunto|par de|combo)\b/i.test(name ?? '') || /\d\s*x\s*\w+\s*\+\s*\d\s*x/i.test(sku ?? '')
+
+/**
+ * Entre os produtos da loja com o mesmo código, o que corresponde ao do concorrente: kit com kit e avulso com avulso,
+ * depois o que tem mais códigos em comum e, empatando, o que tem menos códigos (o avulso, não o kit que junta peças).
+ */
+export function bestOwnMatch<T extends { name: string }>(rival: { name: string | null; sku?: string | null; codes: string[] }, candidates: { p: T; codes: string[] }[]): T | null {
+  if (!candidates.length) return null
+  const rivalKit = isKit(rival.name, rival.sku)
+  const rc = new Set(rival.codes)
+  const score = (c: { p: T; codes: string[] }) => (isKit(c.p.name) === rivalKit ? 1000 : 0) + c.codes.filter((k) => rc.has(k)).length * 10 - c.codes.length
+  return [...candidates].sort((a, b) => score(b) - score(a))[0]!.p
+}

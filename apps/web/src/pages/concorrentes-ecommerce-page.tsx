@@ -283,16 +283,7 @@ function Produtos({ sites, edit }: { sites: Site[]; edit: boolean }) {
                       </p>
                     </TableCell>
                     <TableCell className="max-w-72 text-sm">
-                      {it.own ? (
-                        <>
-                          <span className="line-clamp-2">{it.own.name}</span>
-                          <span className="text-xs text-muted-foreground">
-                            SKU {it.own.sku}
-                            {it.own.stock != null ? ` · estoque ${it.own.stock}` : ''}
-                            {it.linked ? ' · ligado à mão' : ''}
-                          </span>
-                        </>
-                      ) : linking?.id === it.id ? (
+                      {linking?.id === it.id ? (
                         <form
                           className="flex gap-1"
                           onSubmit={(e) => {
@@ -304,7 +295,31 @@ function Produtos({ sites, edit }: { sites: Site[]; edit: boolean }) {
                           <Button size="sm" type="submit" disabled={link.isPending}>
                             Ligar
                           </Button>
+                          <Button size="sm" type="button" variant="ghost" onClick={() => setLinking(null)}>
+                            Cancelar
+                          </Button>
                         </form>
+                      ) : it.own ? (
+                        <>
+                          <span className="line-clamp-2">{it.own.name}</span>
+                          <span className="text-xs text-muted-foreground">
+                            SKU {it.own.sku}
+                            {it.own.stock != null ? ` · estoque ${it.own.stock}` : ''}
+                            {it.linked ? ' · ligado à mão' : ''}
+                          </span>
+                          {edit && (
+                            <span className="flex gap-1">
+                              <Button size="sm" variant="link" className="h-6 px-0 text-xs" onClick={() => setLinking({ id: it.id, sku: '' })}>
+                                Trocar
+                              </Button>
+                              {it.linked && (
+                                <Button size="sm" variant="link" className="h-6 px-0 text-xs" disabled={link.isPending} onClick={() => link.mutate({ id: it.id, sku: null })}>
+                                  · Desfazer
+                                </Button>
+                              )}
+                            </span>
+                          )}
+                        </>
                       ) : edit ? (
                         <Button size="sm" variant="ghost" onClick={() => setLinking({ id: it.id, sku: '' })}>
                           <LinkIcon aria-hidden /> Ligar ao meu
