@@ -272,8 +272,8 @@ function Produtos({ sites, edit }: { sites: Site[]; edit: boolean }) {
               <TableBody>
                 {items.map((it) => (
                   <TableRow key={it.id}>
-                    <TableCell className="max-w-96">
-                      <a href={it.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
+                    <TableCell className="max-w-96 whitespace-normal">
+                      <a href={it.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 font-medium hover:underline" title={it.name ?? it.url}>
                         {it.name ?? it.url}
                       </a>
                       <p className="text-xs text-muted-foreground">
@@ -282,7 +282,7 @@ function Produtos({ sites, edit }: { sites: Site[]; edit: boolean }) {
                         {it.inStock === false ? ' · sem estoque' : ''}
                       </p>
                     </TableCell>
-                    <TableCell className="max-w-72 text-sm">
+                    <TableCell className="max-w-72 whitespace-normal text-sm">
                       {linking?.id === it.id ? (
                         <form
                           className="flex gap-1"
@@ -301,7 +301,7 @@ function Produtos({ sites, edit }: { sites: Site[]; edit: boolean }) {
                         </form>
                       ) : it.own ? (
                         <>
-                          <span className="line-clamp-2">{it.own.name}</span>
+                          <span className="line-clamp-2" title={it.own.name}>{it.own.name}</span>
                           <span className="text-xs text-muted-foreground">
                             SKU {it.own.sku}
                             {it.own.stock != null ? ` · estoque ${it.own.stock}` : ''}

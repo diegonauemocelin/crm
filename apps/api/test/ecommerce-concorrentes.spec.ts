@@ -76,3 +76,16 @@ describe('kit pelo nome ou pelo SKU', () => {
     expect(isKit('FILTRO AR JCB 32/925682', '32925682')).toBe(false)
   })
 })
+
+describe('mesmo tipo de peça', () => {
+  it('não compara anel com pivô nem bomba com rolamento', async () => {
+    const { sameKind, bestOwnMatch } = await import('../src/ecommerce-concorrentes/leitura')
+    expect(sameKind('ANEL ORING VITON BOMBA HIDRAULICA - NEW HOLLAND LB90', 'PIVO EIXO DIANT SUPERIOR 9968023 NEW HOLLAND')).toBe(false)
+    expect(sameKind('BOMBA COMBUSTIVEL - CATERPILLAR 416E', 'ROLAMENTO CONE MUNHAO EIXO DIANT CAT 416E')).toBe(false)
+    expect(sameKind('BOMBA HIDR. DIREÇÃO - MICHIGAN 75III', 'PASTILHA FREIO W20 / 55C / 75III')).toBe(false)
+    expect(sameKind('FILTRO DE AR CATERPILLAR 2277449', 'KIT FILTRO AR CATERPILLAR 416E')).toBe(true)
+    expect(sameKind('Filtros de óleo 2277449', 'FILTRO OLEO')).toBe(true)
+    expect(sameKind('ORING 9968298', 'ANEL ORING VITON')).toBe(true)
+    expect(bestOwnMatch({ name: 'BOMBA COMBUSTIVEL 416E', codes: ['2289129'] }, [{ p: { name: 'ROLAMENTO CONE 416E' }, codes: ['2289129'] }])).toBeNull()
+  })
+})
