@@ -2767,6 +2767,8 @@ model SocialPost {
   history        Json      @default("[]")
   /// Último lembrete de prazo enviado ao responsável (um por dia).
   remindedAt     DateTime?
+  /// Texto já aprovado (no plano com IA ou aprovado sem o material): com a imagem/vídeo, sai agendada sem nova aprovação.
+  preApproved    Boolean   @default(false)
   createdById    String?   @db.Uuid
   createdByName  String?
   updatedByName  String?

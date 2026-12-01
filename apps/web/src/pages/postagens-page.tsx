@@ -41,6 +41,7 @@ interface Post {
   results: Record<string, { id?: string; permalink?: string | null; error?: string; network?: Network; name?: string }> | null
   error: string | null
   reviewNote: string | null
+  preApproved?: boolean
   briefing: string | null
   assigneeId: string | null
   assigneeName: string | null
@@ -364,11 +365,17 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
     return r
   }
   const act = useMutation({
-    mutationFn: async (a: 'salvar' | 'enviar' | 'aprovar' | 'publicar') => {
+    mutationFn: async (a: 'salvar' | 'enviar' | 'aprovar' | 'direto' | 'publicar') => {
       const saved = locked ? null : await save()
       const target = saved?.id ?? postId
       if (a === 'salvar') return (saved as { message?: string } | null)?.message ?? 'Salvo.'
       if (a === 'enviar') return (await api.post<{ message: string }>(`/postagens/${target}/enviar-aprovacao`)).message
+      // Quem produz e pode aprovar: envia e aprova num clique (texto já aprovado: o envio já agenda).
+      if (a === 'direto') {
+        const sent = await api.post<{ message: string }>(`/postagens/${target}/enviar-aprovacao`)
+        if (post?.preApproved) return sent.message
+        return (await api.post<{ message: string }>(`/postagens/${target}/aprovar`)).message
+      }
       if (a === 'aprovar') return (await api.post<{ message: string }>(`/postagens/${target}/aprovar`)).message
       return (await api.post<{ message: string }>(`/postagens/${target}/publicar`)).message
     },
@@ -569,14 +576,19 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
                   Salvar
                 </Button>
               )}
-              {!locked && (status === 'RASCUNHO' || status === 'ERRO') && !post?.approvedAt && (
-                <Button onClick={() => act.mutate('enviar')} disabled={busy}>
-                  {act.isPending ? <Loader2Icon className="animate-spin" /> : <SendIcon />} Enviar para aprovação
+              {!locked && (status === 'RASCUNHO' || status === 'ERRO') && (!post?.approvedAt || post.preApproved) && (can('postagens', 'edit') || post?.preApproved) && (
+                <Button onClick={() => act.mutate('direto')} disabled={busy} title={post?.preApproved ? `Texto aprovado por ${post.approvedByName ?? '—'}: com o material, fica agendada direto.` : 'Você pode aprovar: confere, aprova e agenda num clique.'}>
+                  {act.isPending ? <Loader2Icon className="animate-spin" /> : <CheckIcon />} {post?.preApproved ? 'Agendar (texto já aprovado)' : f.scheduledAt ? 'Aprovar e agendar' : 'Aprovar e publicar'}
+                </Button>
+              )}
+              {!locked && (status === 'RASCUNHO' || status === 'ERRO') && (!post?.approvedAt || post.preApproved) && !post?.preApproved && (
+                <Button variant={can('postagens', 'edit') ? 'outline' : 'default'} onClick={() => act.mutate('enviar')} disabled={busy} title={can('postagens', 'edit') ? 'Para o líder aprovar antes' : undefined}>
+                  {act.isPending && !can('postagens', 'edit') ? <Loader2Icon className="animate-spin" /> : <SendIcon />} {can('postagens', 'edit') ? 'Mandar para o líder aprovar' : 'Enviar para aprovação'}
                 </Button>
               )}
               {can('postagens', 'edit') && status === 'EM_APROVACAO' && (
                 <Button onClick={() => act.mutate('aprovar')} disabled={busy}>
-                  <CheckIcon /> Aprovar {f.scheduledAt ? 'e agendar' : 'e publicar'}
+                  <CheckIcon /> {f.mediaIds.length ? `Aprovar ${f.scheduledAt ? 'e agendar' : 'e publicar'}` : 'Aprovar o texto'}
                 </Button>
               )}
               {can('postagens', 'edit') && (status === 'APROVADO' || (status === 'ERRO' && !!post?.approvedAt)) && (
@@ -660,6 +672,9 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
   end.setDate(end.getDate() + 27)
   const [d, setD] = useState({ from: dayKey(start), to: dayKey(end), perWeek: 3, themes: '', accountIds: accounts.map((a) => a.id), formats: ['FEED', 'STORIES'] as Material[], times: '09:00, 12:00, 18:00' })
   const [assigneeId, setAssigneeId] = useState('')
+  const { can: canDo } = useAuth()
+  // Equipe pequena: quem produz costuma aprovar; o líder aprova só em alguns casos.
+  const [mode, setMode] = useState<'APROVADO' | 'APROVACAO' | 'RASCUNHO'>(() => (canDo('postagens', 'edit') ? 'APROVADO' : 'RASCUNHO'))
   useEffect(() => {
     if (open) setD((x) => ({ ...x, accountIds: x.accountIds.length ? x.accountIds : accounts.map((a) => a.id) }))
   }, [open, accounts])
@@ -678,7 +693,7 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
     onError: (err) => toast.error(errorMessage(err), { duration: 10_000 }),
   })
   const create = useMutation({
-    mutationFn: () => api.post<{ message: string }>('/postagens/ia/rascunhos', { items: items.filter((i) => i.on).map(({ on: _on, script: _s, slides: _l, material: _m, ...i }) => i), accountIds: d.accountIds, assigneeId: assigneeId || null }),
+    mutationFn: () => api.post<{ message: string }>('/postagens/ia/rascunhos', { items: items.filter((i) => i.on).map(({ on: _on, script: _s, slides: _l, material: _m, ...i }) => i), accountIds: d.accountIds, assigneeId: assigneeId || null, mode }),
     onSuccess: (r) => {
       toast.success(r.message)
       void qc.invalidateQueries({ queryKey: ['postagens'] })
@@ -757,6 +772,19 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
               </Label>
               <AssigneeSelect id="pl-resp" value={assigneeId} onChange={setAssigneeId} />
               <span className="text-xs text-muted-foreground">Recebe um e-mail com as postagens criadas e os lembretes do prazo.</span>
+              <Label htmlFor="pl-mode" className="shrink-0 sm:ml-auto">
+                Ao criar
+              </Label>
+              <Select value={mode} onValueChange={(v) => setMode(v as typeof mode)}>
+                <SelectTrigger id="pl-mode" className="w-full sm:w-72">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {canDo('postagens', 'edit') && <SelectItem value="APROVADO">Já aprovar o texto (com o material, agenda direto)</SelectItem>}
+                  <SelectItem value="APROVACAO">Mandar o texto para o líder aprovar</SelectItem>
+                  <SelectItem value="RASCUNHO">Só rascunho</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {items.map((it, i) => (
               <PlanItemCard key={i} item={it} accountIds={d.accountIds} onChange={(n) => setItems(items.map((x, j) => (j === i ? { ...n, on: x.on } : x)))} onToggle={(on) => setItems(items.map((x, j) => (j === i ? { ...x, on } : x)))} />
@@ -773,7 +801,7 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
                 <PrinterIcon /> Imprimir plano
               </Button>
               <Button onClick={() => create.mutate()} disabled={create.isPending || !items.some((i) => i.on)}>
-                {create.isPending ? <Loader2Icon className="animate-spin" /> : <CheckIcon />} Criar {items.filter((i) => i.on).length} rascunho(s)
+                {create.isPending ? <Loader2Icon className="animate-spin" /> : <CheckIcon />} {mode === 'APROVADO' ? 'Aprovar e criar' : mode === 'APROVACAO' ? 'Criar e mandar para aprovação' : 'Criar'} {items.filter((i) => i.on).length} postage{items.filter((i) => i.on).length === 1 ? 'm' : 'ns'}
               </Button>
             </>
           ) : (

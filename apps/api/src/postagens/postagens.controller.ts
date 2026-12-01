@@ -126,6 +126,7 @@ class DraftsDto {
   @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => DraftItemDto) items!: DraftItemDto[]
   @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(40, { each: true }) accountIds!: string[]
   @IsOptional() @ValidateIf((o: DraftsDto) => o.assigneeId !== null) @IsUUID() assigneeId?: string | null
+  @IsOptional() @IsIn(['RASCUNHO', 'APROVACAO', 'APROVADO']) mode?: 'RASCUNHO' | 'APROVACAO' | 'APROVADO'
 }
 
 class AccountDto {
