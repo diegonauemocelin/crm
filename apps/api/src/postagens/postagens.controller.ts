@@ -106,6 +106,22 @@ class DraftItemDto {
   @IsOptional() @IsString() @MaxLength(6000) briefing?: string
 }
 
+class RedoItemDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) date!: string
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) time!: string
+  @IsOptional() @IsIn(FORMATS) format?: string
+  @IsOptional() @IsIn(PLAN_MATERIALS) material?: string
+  @IsOptional() @IsString() @MaxLength(120) title?: string
+  @IsOptional() @IsString() @MaxLength(2500) caption?: string
+  @IsOptional() @IsString() @MaxLength(6000) briefing?: string
+}
+
+class RedoDto {
+  @ValidateNested() @Type(() => RedoItemDto) item!: RedoItemDto
+  @IsOptional() @IsString() @MaxLength(800) instruction?: string
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(40, { each: true }) accountIds?: string[]
+}
+
 class DraftsDto {
   @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => DraftItemDto) items!: DraftItemDto[]
   @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(40, { each: true }) accountIds!: string[]
@@ -262,6 +278,13 @@ export class PostagensController {
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
   aiPlan(@CurrentUser() user: AuthUser, @Body() dto: PlanDto) {
     return this.svc.aiPlan(user, dto as never)
+  }
+
+  @Post('ia/refazer')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  aiRedo(@CurrentUser() user: AuthUser, @Body() dto: RedoDto) {
+    return this.svc.aiRedo(user, dto as never)
   }
 
   @Post('ia/rascunhos')

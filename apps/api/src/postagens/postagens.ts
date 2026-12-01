@@ -300,6 +300,26 @@ export function planPrompt(d: PlanInput) {
     .join('\n')
 }
 
+/**
+ * Pedido para refazer uma postagem do plano: o texto atual (editado ou não) e a instrução de quem pediu, com os posts
+ * recentes e o que deu resultado. Devolve no mesmo JSON do plano (uma postagem só).
+ */
+export function redoPrompt(cur: { title: string; caption: string; briefing: string; material: PlanMaterial }, instruction: string, d: PlanInput) {
+  const plan = planPrompt(d)
+    .split('\n')
+    .filter((l) => !l.startsWith('Monte um calendário') && !l.startsWith('Temas e campanhas') && !l.startsWith('Horários preferidos'))
+  return [
+    `Refaça UMA postagem do plano (${MATERIAL_LABEL[cur.material]}, em ${d.from} às ${d.times[0]}).`,
+    `Versão atual (pode ter sido editada por quem pediu):\nTítulo: ${cur.title || '(sem título)'}\nLegenda: ${cur.caption || '(sem legenda)'}${cur.briefing ? `\nBriefing: ${cur.briefing}` : ''}`,
+    instruction ? `O que mudar (siga à risca): ${instruction}` : 'Melhore a postagem mantendo o assunto.',
+    'Use os dados da empresa e mantenha o que a versão atual tem de bom e não foi pedido para mudar.',
+    ...plan,
+    'Devolva só uma postagem em "posts", com a mesma data e o mesmo horário.',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 /** Lê o JSON do calendário sugerido: só datas dentro do período e formatos pedidos; no máximo 40 postagens. */
 export function parsePlan(raw: string, d: PlanInput): PlanItem[] {
   const start = raw.indexOf('{')

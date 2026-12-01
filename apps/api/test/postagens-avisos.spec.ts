@@ -65,3 +65,16 @@ describe('plano com IA: roteiro, lâminas e posts recentes', () => {
     expect(t).toMatch(/Já estão no calendário[\s\S]*Promo/)
   })
 })
+
+describe('refazer uma postagem do plano', () => {
+  it('leva o texto atual, a instrução e os posts recentes', async () => {
+    const { redoPrompt } = await import('../src/postagens/postagens')
+    const p = redoPrompt({ title: 'Filtro', caption: 'Legenda antiga', briefing: 'Imagem: oficina', material: 'CARROSSEL' }, 'tom mais direto', { from: '2026-12-05', to: '2026-12-05', perWeek: 1, themes: '', networks: ['instagram'], formats: ['CARROSSEL'], times: ['10:00'], recent: 'Últimos posts publicados:\n- 2026-11-01 FEED: Lâmina' })
+    expect(p).toMatch(/Refaça UMA postagem do plano \(Carrossel, em 2026-12-05 às 10:00\)/)
+    expect(p).toMatch(/Legenda antiga/)
+    expect(p).toMatch(/O que mudar \(siga à risca\): tom mais direto/)
+    expect(p).toMatch(/Últimos posts publicados/)
+    expect(p).toMatch(/"slides"/)
+    expect(p).not.toMatch(/Monte um calendário/)
+  })
+})

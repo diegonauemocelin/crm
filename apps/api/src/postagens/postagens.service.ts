@@ -40,6 +40,10 @@ import {
   type PlanInput,
   parsePlan,
   planPrompt,
+  type PlanItem,
+  type PlanMaterial,
+  PLAN_MATERIALS,
+  redoPrompt,
   recentPostsText,
   type PostFormat,
   type PostInput,
@@ -757,19 +761,43 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     // Com base no que deu resultado: a análise dos posts dos últimos 90 dias vai junto no pedido.
     const results = await this.results(user.tenantId)
     input.results = results.text
-    // Os últimos posts e o que já está agendado: a IA sugere assuntos diferentes, seguindo os que deram resultado.
-    const [published, planned] = await Promise.all([
-      this.prisma.mktSocialPost.findMany({ where: { tenantId: user.tenantId, publishedAt: { gte: new Date(Date.now() - 120 * 86_400_000) } }, orderBy: { publishedAt: 'desc' }, take: 30, select: { publishedAt: true, format: true, caption: true, likes: true, comments: true, shares: true, saves: true } }),
-      this.prisma.socialPost.findMany({ where: { tenantId: user.tenantId, status: { not: 'ERRO' }, scheduledAt: { gte: new Date(Date.now() - 30 * 86_400_000) } }, orderBy: { scheduledAt: 'asc' }, take: 40, select: { scheduledAt: true, title: true } }),
-    ])
-    input.recent = recentPostsText(
-      published.map((p) => ({ date: p.publishedAt.toISOString().slice(0, 10), format: p.format, caption: p.caption ?? '', interactions: p.likes === null && p.comments === null ? null : (p.likes ?? 0) + (p.comments ?? 0) + (p.shares ?? 0) + (p.saves ?? 0) })),
-      planned.map((p) => ({ date: p.scheduledAt!.toISOString().slice(0, 10), title: p.title })),
-    )
+    input.recent = await this.recentText(user.tenantId)
     const raw = await this.ai.complete(user.tenantId, await this.system(user.tenantId), planPrompt(input), 16000)
     const items = parsePlan(raw, input)
     if (!items.length) throw new BadRequestException('A IA não devolveu um calendário válido. Tente de novo (ou diminua o período).')
     return { items, basedOn: results.findings }
+  }
+
+  /**
+   * Refaz uma postagem do plano conforme a instrução escrita (e o texto editado), com os dados da empresa e os posts
+   * recentes. Mantém a data, o horário e o tipo de material.
+   */
+  async aiRedo(user: AuthUser, d: { item: Partial<PlanItem>; instruction?: string; accountIds?: string[] }) {
+    this.assertCan(user, 'create')
+    const it = d.item ?? {}
+    const material = (PLAN_MATERIALS as readonly string[]).includes(it.material ?? '') ? (it.material as PlanMaterial) : (FORMATS as readonly string[]).includes(it.format ?? '') ? (it.format as PlanMaterial) : 'FEED'
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(it.date ?? '') || !/^([01]\d|2[0-3]):[0-5]\d$/.test(it.time ?? '')) throw new BadRequestException('Postagem sem data ou horário.')
+    const instruction = (d.instruction ?? '').trim().slice(0, 800)
+    const networks = networksOf(d.accountIds ?? [], await this.accounts(user.tenantId))
+    const [results, recent] = await Promise.all([this.results(user.tenantId), this.recentText(user.tenantId)])
+    const input: PlanInput = { from: it.date!, to: it.date!, perWeek: 1, themes: '', networks: networks.length ? networks : ['instagram', 'facebook'], formats: [material], times: [it.time!], results: results.text, recent }
+    const prompt = redoPrompt({ title: (it.title ?? '').slice(0, 120), caption: (it.caption ?? '').slice(0, 2500), briefing: (it.briefing ?? '').slice(0, 6000), material }, instruction, input)
+    const raw = await this.ai.complete(user.tenantId, await this.system(user.tenantId), prompt, 4000)
+    const item = parsePlan(raw, input)[0]
+    if (!item) throw new BadRequestException('A IA não devolveu a postagem refeita. Tente de novo ou mude a instrução.')
+    return { item: { ...item, date: it.date!, time: it.time! } }
+  }
+
+  /** Os últimos posts publicados e o que já está agendado (a IA sugere assuntos diferentes, seguindo os que deram resultado). */
+  private async recentText(tenantId: string) {
+    const [published, planned] = await Promise.all([
+      this.prisma.mktSocialPost.findMany({ where: { tenantId, publishedAt: { gte: new Date(Date.now() - 120 * 86_400_000) } }, orderBy: { publishedAt: 'desc' }, take: 30, select: { publishedAt: true, format: true, caption: true, likes: true, comments: true, shares: true, saves: true } }),
+      this.prisma.socialPost.findMany({ where: { tenantId, status: { not: 'ERRO' }, scheduledAt: { gte: new Date(Date.now() - 30 * 86_400_000) } }, orderBy: { scheduledAt: 'asc' }, take: 40, select: { scheduledAt: true, title: true } }),
+    ])
+    return recentPostsText(
+      published.map((p) => ({ date: p.publishedAt.toISOString().slice(0, 10), format: p.format, caption: p.caption ?? '', interactions: p.likes === null && p.comments === null ? null : (p.likes ?? 0) + (p.comments ?? 0) + (p.shares ?? 0) + (p.saves ?? 0) })),
+      planned.map((p) => ({ date: p.scheduledAt!.toISOString().slice(0, 10), title: p.title })),
+    )
   }
 
   /** Cria os rascunhos do calendário sugerido (sem mídia: escolha as imagens em cada um). */
