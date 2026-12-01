@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.100",
+      "date": "2026-12-01",
+      "title": "Cotação de frete impressa e totais do CT-e mais claros",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Cotação de frete impressa em papel padrão (A4): logo, razão social, CNPJ e endereço da filial que cotou, dados da cotação, opções de frete e itens do orçamento. Opção para o cliente, só com o valor a cobrar."
+        },
+        {
+          "type": "melhoria",
+          "text": "CT-e e Conciliação: o cartão Diferença virou Cobrado a mais (só o que passou do esperado), com o valor a menos ao lado, e o Esperado mostra quanto foi cobrado nesses mesmos CT-es."
+        }
+      ]
+    },
+    {
       "version": "3.0.99",
       "date": "2026-12-01",
       "title": "Exportar CT-e em Excel e comparação de concorrentes mais certa",
