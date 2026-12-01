@@ -104,7 +104,7 @@ interface CteList {
   total: number
   pageSize: number
   counts: Record<string, number>
-  sums: { charged: number; expected: number; difference: number; approved: number; credit: number }
+  sums: { charged: number; expected: number; difference: number; over: number; under: number; chargedWithRef: number; approved: number; credit: number }
   items: Cte[]
 }
 
@@ -383,13 +383,13 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
       {list.data && (
         <div className="grid gap-2 sm:grid-cols-5">
           <Sum label="Cobrado" value={list.data.sums.charged} />
-          <Sum label="Esperado" value={list.data.sums.expected} />
+          <Sum label="Esperado" value={list.data.sums.expected} hint={`Cobrado nesses CT-es: ${money(list.data.sums.chargedWithRef)}`} />
           <Sum
-            label="Diferença"
-            value={list.data.sums.difference}
-            danger={list.data.sums.difference > 0.009}
+            label="Cobrado a mais"
+            value={list.data.sums.over}
+            danger={list.data.sums.over > 0.009}
             active={order === 'divergencia'}
-            hint={order === 'divergencia' ? 'Divergentes, maior primeiro · clique para voltar' : 'Clique: só divergentes, maior primeiro'}
+            hint={`${list.data.sums.under > 0.009 ? `A menos: ${money(list.data.sums.under)} · ` : ''}${order === 'divergencia' ? 'clique para voltar' : 'clique: só divergentes, maior primeiro'}`}
             onClick={() => {
               const next = new URLSearchParams(params)
               if (order === 'divergencia') {
