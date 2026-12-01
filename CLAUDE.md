@@ -35,7 +35,8 @@ Os fretes (branch `claude/tender-brown-6n5q8f`) entraram na v2.0.0 junto com o v
    (v3.0.1, v3.0.2...).
    Em 01/12/2026 o usuário pediu a **v3.1.0** como a próxima (depois da v3.0.100); as seguintes somam 1 no último
    número (v3.1.1, v3.1.2...).
-   O SaaS continua na sua numeração (1.0.N).
+   O SaaS tem numeração própria: depois da 1.0.191, a próxima é a **2.0.0** (decisão de 01/12/2026) e as seguintes
+   somam 1 no último número (2.0.1, 2.0.2...).
 3. `node scripts/check-release.mjs`.
 4. Commit `vX.Y.Z: <resumo em português>`, tag `vX.Y.Z` no próprio commit, `git push origin main --tags`.
    Commits que não são versão: `docs:`, `deps:`, `deploy:`. Detalhes em `docs/RELEASES.md`.
@@ -45,7 +46,7 @@ Os fretes (branch `claude/tender-brown-6n5q8f`) entraram na v2.0.0 junto com o v
 
 Toda versão entregue aqui (novidades, correções, tudo) também vai para o CRM da SG Multiconecta: repositório
 `diegonauemocelin/saascrm` (pasta `APP IA/Saas SG`), que nasceu de uma cópia deste na 0.97.0 e é **multiempresa**.
-Depois de publicar a vX.Y.Z aqui, leve a mudança para lá como a próxima 1.0.N, adaptada: empresa pelo endereço
+Depois de publicar a vX.Y.Z aqui, leve a mudança para lá como a próxima versão de lá (2.0.N), adaptada: empresa pelo endereço
 (`requireFromHost`, nunca `defaultId()` em rota pública), permissões filtradas pelo plano, textos genéricos (sem o ramo
 da Usaparts). Siga o CLAUDE.md e o docs/HISTORICO.md de lá. O pedido do usuário já vale como permissão para enviar.
 Coisas só da Usaparts (dados, scripts da VPS dela, importação do painel antigo) não vão.
