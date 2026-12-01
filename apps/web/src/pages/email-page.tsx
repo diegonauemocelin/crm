@@ -24,6 +24,7 @@ import { type Campaign, type EmailSettings, newBlock, pct, type Segment, type Se
 import { STAGES, useTags } from '@/lib/leads'
 import { FormError } from './auth/auth-layout'
 import { LEAD_REGIONS } from '@/lib/automacoes'
+import { EmailPlanDialog } from '@/components/email/plano-ia'
 
 const ANY = '__any__'
 
@@ -192,6 +193,7 @@ function CampaignsTab() {
   const navigate = useNavigate()
   const confirm = useConfirm()
   const [search, setSearch] = useState('')
+  const [planning, setPlanning] = useState(false)
   const create = useMutation({
     mutationFn: () => api.post<Campaign>('/email/campanhas', { name: 'Nova campanha', subject: '', blocks: [newBlock('titulo'), newBlock('texto')] }),
     onSuccess: (c) => navigate(`/email-marketing/${c.id}`),
@@ -212,11 +214,17 @@ function CampaignsTab() {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         {q.data.length > 0 ? <SearchBox value={search} onChange={setSearch} label="Buscar campanha pelo nome" /> : <span />}
         {can('email_marketing', 'create') && (
-          <Button onClick={() => create.mutate()} disabled={create.isPending}>
-            {create.isPending ? <Loader2Icon className="animate-spin" /> : <PlusIcon />} Nova campanha
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setPlanning(true)} title="A IA lê os resultados, os produtos vistos e os carrinhos abandonados e sugere os e-mails do período">
+              <SparklesIcon /> Planejar com IA
+            </Button>
+            <Button onClick={() => create.mutate()} disabled={create.isPending}>
+              {create.isPending ? <Loader2Icon className="animate-spin" /> : <PlusIcon />} Nova campanha
+            </Button>
+          </div>
         )}
       </div>
+      <EmailPlanDialog open={planning} onClose={() => setPlanning(false)} />
       {q.data.length === 0 ? (
         <EmptyState icon={MailIcon} title="Nenhuma campanha ainda" description="Crie um segmento (quem vai receber) e depois a campanha. Só recebem os leads que autorizaram e-mails." />
       ) : (
