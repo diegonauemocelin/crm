@@ -2,6 +2,33 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.98",
+      "date": "2026-12-01",
+      "title": "Reforma tributária, concorrentes e histórico de cotações",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Reforma tributária (LC 214/2025): o CRM lê os campos novos de IBS, CBS e Imposto Seletivo das NF-e e dos CT-es, e o DACTE impresso mostra o bloco Total do IBS / CBS / IS. A partir de 01/01/2027 tudo muda sozinho: a cotação de frete soma CBS e IBS por fora (sobre o frete sem ICMS, pelas alíquotas oficiais da data), a conciliação compara a CBS/IBS cobrada no CT-e, e a margem de Preços passa a usar CBS, IBS e IS no lugar do PIS/COFINS. Antes dessa data nenhum cálculo muda. A alíquota da CBS de 2027 ainda depende de resolução do Senado: até sair, a cotação calcula só o IBS e avisa."
+        },
+        {
+          "type": "melhoria",
+          "text": "Tabelas de frete › Componentes: opção \"Os valores desta tabela já incluem a CBS e o IBS\", para tabelas novas das transportadoras com os tributos dentro (o CRM não soma duas vezes)."
+        },
+        {
+          "type": "melhoria",
+          "text": "Histórico de cotações: busca pelo CPF/CNPJ do cliente (com ou sem pontos) e pelo número do orçamento ou pré-nota; o cliente e o documento aparecem na lista e na cotação aberta."
+        },
+        {
+          "type": "melhoria",
+          "text": "Concorrentes do e-commerce: chave \"Só com estoque (dele e meu)\" ligada de início, comparação só pelo código da peça (o modelo da máquina, como EC140 ou J450, não junta mais peças diferentes), nome do site no lugar do título da página de bloqueio e botão Tentar de novo para site bloqueado."
+        },
+        {
+          "type": "seguranca",
+          "text": "Atualização de bibliotecas com alertas de segurança novos (React Router, node-forge e cross-spawn), sem mudança de uso."
+        }
+      ]
+    },
+    {
       "version": "3.0.97",
       "date": "2026-11-30",
       "title": "Concorrentes do e-commerce",
