@@ -226,3 +226,45 @@ export const urlKey = (url: string) => {
     return codeKey(url)
   }
 }
+
+/** Kit / jogo / conjunto (vários itens num anúncio). */
+export const isKit = (name: string | null | undefined, sku?: string | null) =>
+  /\b(kit|jogo|conjunto|par de|combo)\b/i.test(name ?? '') || /\d\s*x\s*\w+\s*\+\s*\d\s*x/i.test(sku ?? '')
+
+/**
+ * Entre os produtos da loja com o mesmo código, o que corresponde ao do concorrente: kit com kit e avulso com avulso,
+ * depois o que tem mais códigos em comum e, empatando, o que tem menos códigos (o avulso, não o kit que junta peças).
+ */
+export function bestOwnMatch<T extends { name: string }>(rival: { name: string | null; sku?: string | null; codes: string[] }, candidates: { p: T; codes: string[] }[]): T | null {
+  candidates = candidates.filter((c) => sameKind(rival.name, c.p.name))
+  if (!candidates.length) return null
+  const rivalKit = isKit(rival.name, rival.sku)
+  const rc = new Set(rival.codes)
+  const score = (c: { p: T; codes: string[] }) => (isKit(c.p.name) === rivalKit ? 1000 : 0) + c.codes.filter((k) => rc.has(k)).length * 10 - c.codes.length
+  return [...candidates].sort((a, b) => score(b) - score(a))[0]!.p
+}
+
+const KIT_WORDS = new Set(['KIT', 'JOGO', 'CONJUNTO', 'PAR', 'COMBO', 'DE', 'DO', 'DA', 'C', 'COM'])
+const words = (name: string) =>
+  name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter((w) => w.length >= 3 && /^[A-Z]+$/.test(w))
+/** Tipo da peça: a primeira palavra do nome (sem "kit", "jogo"...), pelas 4 primeiras letras (FILTRO/FILTROS). */
+const kindOf = (name: string) => words(name).find((w) => !KIT_WORDS.has(w))?.slice(0, 4) ?? null
+
+/**
+ * O produto da loja é do mesmo tipo do anúncio do concorrente? O tipo de um aparece entre as palavras do outro (BOMBA x
+ * BOMBA, FILTRO x KIT FILTRO). Evita comparar peças diferentes que só dividem um código (anel x pivô, bomba x rolamento).
+ */
+export function sameKind(a: string | null | undefined, b: string | null | undefined) {
+  if (!a || !b) return true
+  const ka = kindOf(a)
+  const kb = kindOf(b)
+  if (!ka || !kb) return true
+  const wa = words(a).map((w) => w.slice(0, 4))
+  const wb = words(b).map((w) => w.slice(0, 4))
+  return wb.includes(ka) || wa.includes(kb)
+}

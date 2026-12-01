@@ -23,9 +23,14 @@ import { confrontNfeCte, DEFAULT_NFE_TOLERANCE } from './confronto'
 import { type ReformTotals, reformCharged } from '../fiscal/reforma'
 import { autoCarrierFromCte, companyRoles, type CteData, internalRateFrom, parseCteCancel, parseCteXml, type RateLearning } from './cte'
 import { money } from './formula'
+import { CTE_SHEET_HEADER, cteSheetRow } from './cte-planilha'
+import { toXlsx } from '../marketing/arquivos'
 
 /** Papéis em que a carga sai da empresa (venda, saída da filial). */
 const SHIPPER_ROLES = ['REMETENTE', 'EXPEDIDOR']
+const EXPORT_MAX = 20_000
+
+export type CteFilters = { unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB' }
 
 export const REC_KEY = 'fretes.conciliacao'
 export interface RecSettings {
@@ -256,7 +261,9 @@ export class CteService implements OnApplicationBootstrap {
       if (cancel) {
         const c = await this.prisma.freightCte.findFirst({ where: { tenantId: user.tenantId, key: cancel.key } })
         if (!c) {
-          result.ignored.push({ file: d.name, reason: 'Cancelamento de CT-e que ainda não foi importado.' })
+          // Guardado: quando o CT-e entrar (SEFAZ ou XML), já entra cancelado.
+          await this.prisma.freightCteCancel.upsert({ where: { tenantId_key: { tenantId: user.tenantId, key: cancel.key } }, create: { tenantId: user.tenantId, key: cancel.key, protocol: cancel.protocol }, update: {} })
+          result.ignored.push({ file: d.name, reason: 'Cancelamento de CT-e que ainda não foi importado: guardado, o CT-e entra cancelado quando chegar.' })
           continue
         }
         await this.prisma.freightCte.update({ where: { id: c.id }, data: { fiscalStatus: 'CANCELADO', recStatus: 'CANCELADO' } })
@@ -359,6 +366,13 @@ export class CteService implements OnApplicationBootstrap {
       const learned = internalRateFrom(cte)
       if (learned.ok) learnings.push(learned)
       await this.reconcileOne(user, created.id)
+      const pendingCancel = await this.prisma.freightCteCancel.findUnique({ where: { tenantId_key: { tenantId: user.tenantId, key: cte.key } } })
+      if (pendingCancel) {
+        await this.prisma.freightCte.update({ where: { id: created.id }, data: { fiscalStatus: 'CANCELADO', recStatus: 'CANCELADO' } })
+        await this.prisma.freightCteCancel.delete({ where: { id: pendingCancel.id } })
+        await this.audit.byUser(user, ctx, 'frete.cte.cancelado', 'freight_cte', created.id, { chave: cte.key, protocolo: pendingCancel.protocol })
+        result.cancelled++
+      }
       result.imported++
       result.ids.push(created.id)
     }
@@ -643,8 +657,8 @@ export class CteService implements OnApplicationBootstrap {
     return this.get(user, id)
   }
 
-  async list(user: AuthUser, f: { unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB' }) {
-    assertCan(user, 'fretes_cte', 'view')
+  /** Filtros da lista de CT-e (os mesmos na tela e na planilha). */
+  private async cteWhere(user: AuthUser, f: CteFilters) {
     const and: Prisma.FreightCteWhereInput[] = [this.scopeWhere(user)]
     if (f.unitId) and.push({ unitId: f.unitId })
     if (f.carrierId) and.push({ carrierId: f.carrierId })
@@ -693,6 +707,35 @@ export class CteService implements OnApplicationBootstrap {
         ],
       })
     }
+    return { and, byRec }
+  }
+
+  /** Planilha (.xlsx) dos CT-es com os mesmos filtros da tela, com a chave de acesso. Até 20 mil linhas. */
+  async exportXlsx(user: AuthUser, f: CteFilters) {
+    assertCan(user, 'fretes_cte', 'view')
+    const { and } = await this.cteWhere(user, f)
+    const rows = await this.prisma.freightCte.findMany({ where: { AND: and }, orderBy: f.order === 'divergencia' ? [{ difference: { sort: 'desc', nulls: 'last' } }, { issuedAt: 'desc' }] : [{ issuedAt: 'desc' }, { createdAt: 'desc' }], take: EXPORT_MAX })
+    const carriers = await this.prisma.freightCarrier.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } })
+    const names = new Map(carriers.map((c) => [c.id, c.name]))
+    const sheet = rows.map((r) =>
+      cteSheetRow({
+        ...r,
+        carrierName: (r.carrierId && names.get(r.carrierId)) || null,
+        weight: n(r.weight),
+        cargoValue: n(r.cargoValue),
+        total: Number(r.total),
+        expectedTotal: n(r.expectedTotal),
+        difference: n(r.difference),
+        approvedValue: n(r.approvedValue),
+      }),
+    )
+    const note = rows.length === EXPORT_MAX ? `Mostrando os ${EXPORT_MAX} CT-es mais recentes do filtro: use um período menor para ver todos.` : undefined
+    return { content: Buffer.from(toXlsx([{ name: 'CT-e', header: CTE_SHEET_HEADER, rows: sheet, ...(note ? { note } : {}) }], 'CT-e')), count: rows.length }
+  }
+
+  async list(user: AuthUser, f: CteFilters) {
+    assertCan(user, 'fretes_cte', 'view')
+    const { and, byRec } = await this.cteWhere(user, f)
     const page = Math.max(1, f.page ?? 1)
     const where = { AND: and }
     const [total, rows, sums, byStatus] = await Promise.all([

@@ -9,7 +9,7 @@ import type { AuthUser } from '../common/types'
 import { privateIp } from '../fretes/download'
 import type { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
-import { isBlockPage, ownCodes, parseProductPage, parseWooProducts, platformName, productSitemap, rivalCodes, robotsAllows, robotsRules, robotsSitemaps, siteOrigin, sitemapLocs, urlKey } from './leitura'
+import { bestOwnMatch, isBlockPage, ownCodes, parseProductPage, parseWooProducts, platformName, productSitemap, rivalCodes, robotsAllows, robotsRules, robotsSitemaps, siteOrigin, sitemapLocs, urlKey } from './leitura'
 
 const UA = 'Mozilla/5.0 (compatible; CRM-PrecoConcorrente/1.0)'
 const MAX_SITES = 30
@@ -166,13 +166,22 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
   /** Códigos dos produtos da loja (Magazord) → produto, para a comparação. */
   private async ownIndex(tenantId: string, onlyInStock = false) {
     const own = await this.prisma.storeProduct.findMany({ where: { tenantId, active: true, ...(onlyInStock ? { stock: { gt: 0 } } : {}) }, select: { externalId: true, code: true, name: true, price: true, url: true, stock: true } })
-    const byCode = new Map<string, (typeof own)[number]>()
-    const bySku = new Map<string, (typeof own)[number]>()
+    type Own = (typeof own)[number]
+    // Vários produtos podem ter o mesmo código (o avulso e o kit que o inclui): guarda todos e escolhe na comparação.
+    const byCode = new Map<string, { p: Own; codes: string[] }[]>()
+    const bySku = new Map<string, Own>()
     for (const p of own) {
       bySku.set(p.externalId, p)
-      for (const k of ownCodes(p)) if (!byCode.has(k)) byCode.set(k, p)
+      const codes = ownCodes(p)
+      for (const k of codes) byCode.set(k, [...(byCode.get(k) ?? []), { p, codes }])
     }
-    return { byCode, bySku, codes: [...byCode.keys()] }
+    /** Produto da loja que corresponde ao do concorrente (kit com kit, avulso com avulso). */
+    const match = (name: string | null, sku: string | null, codes: string[]) => {
+      const seen = new Set<string>()
+      const cands = codes.flatMap((c) => byCode.get(c) ?? []).filter((x) => !seen.has(x.p.externalId) && !!seen.add(x.p.externalId))
+      return bestOwnMatch({ name, sku, codes }, cands)
+    }
+    return { byCode, bySku, match, codes: [...byCode.keys()] }
   }
 
   /** Produtos dos concorrentes, com o produto da loja de mesmo código e a diferença de preço. */
@@ -199,7 +208,7 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
       total,
       page,
       items: rows.map((r) => {
-        const own = (r.linkedSku ? idx.bySku.get(r.linkedSku) : undefined) ?? rivalCodes(r.name, r.sku).map((c) => idx.byCode.get(c)).find(Boolean) ?? null
+        const own = (r.linkedSku ? idx.bySku.get(r.linkedSku) : undefined) ?? idx.match(r.name, r.sku, rivalCodes(r.name, r.sku))
         const ownPrice = own ? n(own.price) : null
         const price = n(r.price)
         return {
@@ -232,8 +241,12 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
 
   /** Liga à mão um produto do concorrente a um produto da loja (SKU da Magazord), ou desfaz (sku vazio). */
   async link(tenantId: string, id: string, sku: string | null) {
-    if (sku && !(await this.prisma.storeProduct.count({ where: { tenantId, externalId: sku } }))) throw new BadRequestException('SKU não encontrado no catálogo da loja.')
-    const r = await this.prisma.ecomCompetitorItem.updateMany({ where: { id, tenantId }, data: { linkedSku: sku || null, ...(sku ? { followed: true } : {}) } })
+    // Aceita o SKU (derivação) ou o código do produto na loja, sem diferença de maiúsculas.
+    const own = sku
+      ? await this.prisma.storeProduct.findFirst({ where: { tenantId, OR: [{ externalId: { equals: sku, mode: 'insensitive' } }, { code: { equals: sku, mode: 'insensitive' } }] }, orderBy: { active: 'desc' }, select: { externalId: true } })
+      : null
+    if (sku && !own) throw new BadRequestException(`SKU ${sku} não encontrado no catálogo da loja (sincronize os produtos da loja ou confira o SKU).`)
+    const r = await this.prisma.ecomCompetitorItem.updateMany({ where: { id, tenantId }, data: { linkedSku: own?.externalId ?? null, ...(own ? { followed: true } : {}) } })
     if (!r.count) throw new NotFoundException()
     return { ok: true }
   }
