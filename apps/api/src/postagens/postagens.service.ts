@@ -40,6 +40,10 @@ import {
   type PlanInput,
   parsePlan,
   planPrompt,
+  type PlanItem,
+  type PlanMaterial,
+  PLAN_MATERIALS,
+  redoPrompt,
   recentPostsText,
   type PostFormat,
   type PostInput,
@@ -446,6 +450,7 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
       results: p.results,
       error: p.error,
       reviewNote: p.reviewNote,
+      preApproved: p.preApproved,
       briefing: p.briefing,
       assigneeId: p.assigneeId,
       assigneeName: p.assigneeName,
@@ -529,13 +534,16 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     const content = c.caption !== p.caption || c.format !== p.format || c.accountIds.join() !== p.accountIds.join() || media.map((m) => m.id).join() !== p.mediaIds.join()
     const approver = can(user.permissions, user.role.isSystem, 'postagens', 'edit')
     const back = p.status === 'APROVADO' && (content || !approver)
+    // Texto aprovado antes do material: mudar o texto (sem poder aprovar) pede nova aprovação.
+    const textChanged = c.caption !== p.caption || c.format !== p.format || c.accountIds.join() !== p.accountIds.join()
+    const dropPre = p.preApproved && textChanged && !approver
     const assignee = d.assigneeId === undefined ? {} : await this.assigneeOf(user.tenantId, d.assigneeId)
     const next = { ...p, ...c, ...briefingOf(d), ...assignee, mediaIds: media.map((m) => m.id), scheduledAt: c.scheduledAt ? new Date(c.scheduledAt) : null }
     const what = changeSummary(p, next)
     const history = what.length ? (pushHistory(p.history, { at: new Date().toISOString(), by: user.name, what: `alterou ${what.join(', ')}` }) as unknown as Prisma.InputJsonValue) : undefined
     const r = await this.prisma.socialPost.update({
       where: { id },
-      data: { ...c, ...briefingOf(d), ...assignee, ...(history ? { history } : {}), mediaIds: media.map((m) => m.id), updatedByName: user.name.slice(0, 120), ...(back ? { status: 'EM_APROVACAO', approvedById: null, approvedByName: null, approvedAt: null, submittedAt: new Date() } : {}), ...(p.status === 'ERRO' ? { status: 'RASCUNHO', error: null } : {}) },
+      data: { ...c, ...briefingOf(d), ...assignee, ...(history ? { history } : {}), ...(dropPre ? { preApproved: false, approvedById: null, approvedByName: null, approvedAt: null } : {}), mediaIds: media.map((m) => m.id), updatedByName: user.name.slice(0, 120), ...(back ? { status: 'EM_APROVACAO', approvedById: null, approvedByName: null, approvedAt: null, submittedAt: new Date() } : {}), ...(p.status === 'ERRO' ? { status: 'RASCUNHO', error: null } : {}) },
     })
     await this.audit.byUser(user, ctx, 'postagens.alterada', 'social_post', id, { titulo: r.title, voltouParaAprovacao: back })
     // Avisa o responsável: postagem passada para ele, ou alterada por outra pessoa.
@@ -560,6 +568,12 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     const c = await this.clean(user.tenantId, this.stored(p))
     const missing = missingForApproval(c, await this.mediaInfo(user.tenantId, c.mediaIds))
     if (missing.length) throw new BadRequestException(`Falta completar: ${missing.join(' ')}`)
+    // Texto já aprovado: com o material anexado, fica agendada direto (sem nova aprovação).
+    if (p.preApproved && (await this.integrations(user.tenantId)).metaAds.tokenEnc) {
+      await this.prisma.socialPost.update({ where: { id }, data: { status: 'APROVADO', submittedAt: new Date(), approvedAt: new Date(), reviewNote: null, error: null, history: pushHistory(p.history, { at: new Date().toISOString(), by: user.name, what: 'anexou o material: agendada (texto já aprovado)' }) as unknown as Prisma.InputJsonValue } })
+      await this.audit.byUser(user, ctx, 'postagens.agendada_pre_aprovada', 'social_post', id, { titulo: p.title, aprovadoPor: p.approvedByName })
+      return { ok: true, message: p.scheduledAt && p.scheduledAt.getTime() > Date.now() + 60_000 ? `Texto já aprovado: agendada para ${p.scheduledAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}.` : 'Texto já aprovado: sai no próximo minuto.' }
+    }
     await this.prisma.socialPost.update({ where: { id }, data: { status: 'EM_APROVACAO', submittedAt: new Date(), reviewNote: null, error: null } })
     await this.audit.byUser(user, ctx, 'postagens.enviada_aprovacao', 'social_post', id, { titulo: p.title })
     return { ok: true, message: 'Enviada para aprovação.' }
@@ -571,6 +585,14 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     const p = await this.load(user, id)
     if (p.status !== 'EM_APROVACAO') throw new BadRequestException('Esta postagem não está aguardando aprovação.')
     const c = await this.clean(user.tenantId, this.stored(p))
+    // Sem o material ainda (veio do plano com IA): aprova o texto e volta para o responsável anexar a imagem/vídeo.
+    if (!c.mediaIds.length) {
+      await this.prisma.socialPost.update({ where: { id }, data: { status: 'RASCUNHO', preApproved: true, approvedById: user.id, approvedByName: user.name.slice(0, 120), approvedAt: new Date(), reviewNote: null, history: pushHistory(p.history, { at: new Date().toISOString(), by: user.name, what: 'aprovou o texto' }) as unknown as Prisma.InputJsonValue } })
+      await this.audit.byUser(user, ctx, 'postagens.texto_aprovado', 'social_post', id, { titulo: p.title })
+      const after = await this.prisma.socialPost.findUnique({ where: { id } })
+      if (after?.assigneeId && after.assigneeId !== user.id) this.notify('ALTERADA', [after], user.name, ['texto aprovado'])
+      return { ok: true, message: 'Texto aprovado. Quando o responsável anexar a imagem ou o vídeo e mandar, ela fica agendada direto.' }
+    }
     const missing = missingForApproval(c, await this.mediaInfo(user.tenantId, c.mediaIds))
     if (missing.length) throw new BadRequestException(`Não dá para aprovar: ${missing.join(' ')}`)
     const conn = await this.integrations(user.tenantId)
@@ -757,24 +779,57 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     // Com base no que deu resultado: a análise dos posts dos últimos 90 dias vai junto no pedido.
     const results = await this.results(user.tenantId)
     input.results = results.text
-    // Os últimos posts e o que já está agendado: a IA sugere assuntos diferentes, seguindo os que deram resultado.
-    const [published, planned] = await Promise.all([
-      this.prisma.mktSocialPost.findMany({ where: { tenantId: user.tenantId, publishedAt: { gte: new Date(Date.now() - 120 * 86_400_000) } }, orderBy: { publishedAt: 'desc' }, take: 30, select: { publishedAt: true, format: true, caption: true, likes: true, comments: true, shares: true, saves: true } }),
-      this.prisma.socialPost.findMany({ where: { tenantId: user.tenantId, status: { not: 'ERRO' }, scheduledAt: { gte: new Date(Date.now() - 30 * 86_400_000) } }, orderBy: { scheduledAt: 'asc' }, take: 40, select: { scheduledAt: true, title: true } }),
-    ])
-    input.recent = recentPostsText(
-      published.map((p) => ({ date: p.publishedAt.toISOString().slice(0, 10), format: p.format, caption: p.caption ?? '', interactions: p.likes === null && p.comments === null ? null : (p.likes ?? 0) + (p.comments ?? 0) + (p.shares ?? 0) + (p.saves ?? 0) })),
-      planned.map((p) => ({ date: p.scheduledAt!.toISOString().slice(0, 10), title: p.title })),
-    )
+    input.recent = await this.recentText(user.tenantId)
     const raw = await this.ai.complete(user.tenantId, await this.system(user.tenantId), planPrompt(input), 16000)
     const items = parsePlan(raw, input)
     if (!items.length) throw new BadRequestException('A IA não devolveu um calendário válido. Tente de novo (ou diminua o período).')
     return { items, basedOn: results.findings }
   }
 
-  /** Cria os rascunhos do calendário sugerido (sem mídia: escolha as imagens em cada um). */
-  async createDrafts(user: AuthUser, d: { items: { date: string; time: string; format: string; title: string; caption: string; imageIdea?: string; briefing?: string }[]; accountIds: string[]; assigneeId?: string | null }, ctx: RequestCtx) {
+  /**
+   * Refaz uma postagem do plano conforme a instrução escrita (e o texto editado), com os dados da empresa e os posts
+   * recentes. Mantém a data, o horário e o tipo de material.
+   */
+  async aiRedo(user: AuthUser, d: { item: Partial<PlanItem>; instruction?: string; accountIds?: string[] }) {
     this.assertCan(user, 'create')
+    const it = d.item ?? {}
+    const material = (PLAN_MATERIALS as readonly string[]).includes(it.material ?? '') ? (it.material as PlanMaterial) : (FORMATS as readonly string[]).includes(it.format ?? '') ? (it.format as PlanMaterial) : 'FEED'
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(it.date ?? '') || !/^([01]\d|2[0-3]):[0-5]\d$/.test(it.time ?? '')) throw new BadRequestException('Postagem sem data ou horário.')
+    const instruction = (d.instruction ?? '').trim().slice(0, 800)
+    const networks = networksOf(d.accountIds ?? [], await this.accounts(user.tenantId))
+    const [results, recent] = await Promise.all([this.results(user.tenantId), this.recentText(user.tenantId)])
+    const input: PlanInput = { from: it.date!, to: it.date!, perWeek: 1, themes: '', networks: networks.length ? networks : ['instagram', 'facebook'], formats: [material], times: [it.time!], results: results.text, recent }
+    const prompt = redoPrompt({ title: (it.title ?? '').slice(0, 120), caption: (it.caption ?? '').slice(0, 2500), briefing: (it.briefing ?? '').slice(0, 6000), material }, instruction, input)
+    const raw = await this.ai.complete(user.tenantId, await this.system(user.tenantId), prompt, 4000)
+    const item = parsePlan(raw, input)[0]
+    if (!item) throw new BadRequestException('A IA não devolveu a postagem refeita. Tente de novo ou mude a instrução.')
+    return { item: { ...item, date: it.date!, time: it.time! } }
+  }
+
+  /** Os últimos posts publicados e o que já está agendado (a IA sugere assuntos diferentes, seguindo os que deram resultado). */
+  private async recentText(tenantId: string) {
+    const [published, planned] = await Promise.all([
+      this.prisma.mktSocialPost.findMany({ where: { tenantId, publishedAt: { gte: new Date(Date.now() - 120 * 86_400_000) } }, orderBy: { publishedAt: 'desc' }, take: 30, select: { publishedAt: true, format: true, caption: true, likes: true, comments: true, shares: true, saves: true } }),
+      this.prisma.socialPost.findMany({ where: { tenantId, status: { not: 'ERRO' }, scheduledAt: { gte: new Date(Date.now() - 30 * 86_400_000) } }, orderBy: { scheduledAt: 'asc' }, take: 40, select: { scheduledAt: true, title: true } }),
+    ])
+    return recentPostsText(
+      published.map((p) => ({ date: p.publishedAt.toISOString().slice(0, 10), format: p.format, caption: p.caption ?? '', interactions: p.likes === null && p.comments === null ? null : (p.likes ?? 0) + (p.comments ?? 0) + (p.shares ?? 0) + (p.saves ?? 0) })),
+      planned.map((p) => ({ date: p.scheduledAt!.toISOString().slice(0, 10), title: p.title })),
+    )
+  }
+
+  /** Cria os rascunhos do calendário sugerido (sem mídia: escolha as imagens em cada um). */
+  async createDrafts(user: AuthUser, d: { items: { date: string; time: string; format: string; title: string; caption: string; imageIdea?: string; briefing?: string }[]; accountIds: string[]; assigneeId?: string | null; mode?: 'RASCUNHO' | 'APROVACAO' | 'APROVADO' }, ctx: RequestCtx) {
+    this.assertCan(user, 'create')
+    // Rascunho, mandar o texto para aprovação, ou já aprovar o texto (quem pode aprovar): com o material, sai agendada.
+    const mode = d.mode === 'APROVADO' || d.mode === 'APROVACAO' ? d.mode : 'RASCUNHO'
+    if (mode === 'APROVADO') this.assertCan(user, 'edit')
+    const stage =
+      mode === 'APROVADO'
+        ? { preApproved: true, approvedById: user.id, approvedByName: user.name.slice(0, 120), approvedAt: new Date() }
+        : mode === 'APROVACAO'
+          ? { status: 'EM_APROVACAO', submittedAt: new Date() }
+          : {}
     const list = (d.items ?? []).slice(0, 40)
     const assignee = await this.assigneeOf(user.tenantId, d.assigneeId)
     const created: Prisma.SocialPostGetPayload<object>[] = []
@@ -782,13 +837,14 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     for (const it of list) {
       const at = Date.parse(`${it.date}T${it.time}:00-03:00`)
       const c = await this.clean(user.tenantId, { title: it.title, caption: it.caption, format: it.format, accountIds: d.accountIds, scheduledAt: Number.isFinite(at) ? new Date(at).toISOString() : null })
-      const made = await this.prisma.socialPost.create({ data: { tenantId: user.tenantId, ...c, briefing: (it.briefing ?? '').trim().slice(0, 6000) || (it.imageIdea ? `Imagem: ${it.imageIdea.slice(0, 900)}` : null), ...assignee, history: pushHistory([], { at: new Date().toISOString(), by: user.name, what: 'criou pelo plano com IA' }) as unknown as Prisma.InputJsonValue, publicToken: randomBytes(24).toString('base64url'), createdById: user.id, createdByName: user.name.slice(0, 120) } })
+      const made = await this.prisma.socialPost.create({ data: { tenantId: user.tenantId, ...c, briefing: (it.briefing ?? '').trim().slice(0, 6000) || (it.imageIdea ? `Imagem: ${it.imageIdea.slice(0, 900)}` : null), ...assignee, ...stage, history: pushHistory([], { at: new Date().toISOString(), by: user.name, what: mode === 'APROVADO' ? 'criou pelo plano com IA e aprovou o texto' : mode === 'APROVACAO' ? 'criou pelo plano com IA e mandou o texto para aprovação' : 'criou pelo plano com IA' }) as unknown as Prisma.InputJsonValue, publicToken: randomBytes(24).toString('base64url'), createdById: user.id, createdByName: user.name.slice(0, 120) } })
       created.push(made)
       n++
     }
     await this.audit.byUser(user, ctx, 'postagens.calendario_ia', 'social_post', undefined, { rascunhos: n })
     if (assignee.assigneeId && assignee.assigneeId !== user.id && created.length) this.notify('ATRIBUIDA', created, user.name)
-    return { ok: true, created: n, message: `${n} rascunho(s) criado(s) no calendário${assignee.assigneeName ? ` para ${assignee.assigneeName}` : ''}. Escolha a imagem de cada um e mande para aprovação.` }
+    const next = mode === 'APROVADO' ? 'Texto já aprovado: com a imagem ou o vídeo anexado, cada uma fica agendada direto.' : mode === 'APROVACAO' ? 'O texto foi para aprovação; depois, é só anexar a imagem ou o vídeo.' : 'Escolha a imagem de cada uma e mande para aprovação.'
+    return { ok: true, created: n, message: `${n} postagem(ns) criada(s) no calendário${assignee.assigneeName ? ` para ${assignee.assigneeName}` : ''}. ${next}` }
   }
 
   // ---------- Responsável e avisos por e-mail ----------
