@@ -22,6 +22,7 @@ class ItemsQueryDto {
   @IsOptional() @IsUUID() loja?: string
   @IsOptional() @Transform(bool) @IsBoolean() acompanhados?: boolean
   @IsOptional() @Transform(bool) @IsBoolean() comparados?: boolean
+  @IsOptional() @Transform(bool) @IsBoolean() estoque?: boolean
   @IsOptional() @Transform(({ value }) => Number(value)) @IsInt() @Min(1) @Max(500) pagina?: number
 }
 
@@ -84,8 +85,8 @@ export class EcommerceConcorrentesController {
   @HttpCode(200)
   @RequirePermission('concorrentes_ecommerce', 'edit')
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
-  refresh(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.svc.refresh(user.tenantId, id)
+  refresh(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @ReqContext() ctx: RequestCtx) {
+    return this.svc.refresh(user, id, ctx)
   }
 
   @Delete(':id')

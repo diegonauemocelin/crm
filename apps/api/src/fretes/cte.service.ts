@@ -20,6 +20,7 @@ import { decrypt } from '../common/crypto'
 import { CotacaoService, DROP_OFF_CODE, dropOffOf, type QuoteResult } from './cotacao.service'
 import { IntegracoesService } from './integracoes.service'
 import { confrontNfeCte, DEFAULT_NFE_TOLERANCE } from './confronto'
+import { type ReformTotals, reformCharged } from '../fiscal/reforma'
 import { autoCarrierFromCte, companyRoles, type CteData, internalRateFrom, parseCteCancel, parseCteXml, type RateLearning } from './cte'
 import { money } from './formula'
 
@@ -337,6 +338,7 @@ export class CteService implements OnApplicationBootstrap {
           volumes: cte.volumes,
           components: cte.components as unknown as Prisma.InputJsonValue,
           icms: cte.icms as unknown as Prisma.InputJsonValue,
+          ...(cte.reform ? { reform: cte.reform as unknown as Prisma.InputJsonValue } : {}),
           nfeKeys: cte.nfeKeys,
           protocol: cte.protocol,
           protocolStatus: cte.protocolStatus,
@@ -519,9 +521,17 @@ export class CteService implements OnApplicationBootstrap {
       await this.prisma.freightCte.update({ where: { id }, data: { recStatus: 'SEM_REFERENCIA', recTypes: [], recSource: null, expectedTotal: null, difference: null, recDetail: { reason: why, tables: tableReasons ?? [] } as Prisma.InputJsonValue, recAt: new Date() } })
       return
     }
-    const comps = (c.components as unknown as { name: string; value: number }[]) ?? []
+    let comps = (c.components as unknown as { name: string; value: number }[]) ?? []
     const icms = c.icms as unknown as { rate: number | null; value: number | null } | null
-    const r = reconcile(expected, { total: Number(c.total), components: comps, icms, weight: n(c.weight) }, tol)
+    // Reforma tributária: CT-e de 2027 em diante com CBS/IBS por fora do serviço (vTotDFe > vTPrest) entra com os
+    // tributos como componentes cobrados, comparados com a CBS/IBS que a tabela calcula na data do CT-e.
+    let chargedTotal = Number(c.total)
+    const rf = reformCharged(c.reform as unknown as ReformTotals | null, chargedTotal, c.issuedAt)
+    if (rf) {
+      comps = [...comps, ...(rf.cbs ? [{ name: 'CBS', value: rf.cbs }] : []), ...(rf.ibs ? [{ name: 'IBS', value: rf.ibs }] : []), ...(rf.is ? [{ name: 'IS', value: rf.is }] : [])]
+      chargedTotal = Math.round((chargedTotal + rf.extra) * 100) / 100
+    }
+    const r = reconcile(expected, { total: chargedTotal, components: comps, icms, weight: n(c.weight) }, tol)
     await this.prisma.freightCte.update({
       where: { id },
       data: {

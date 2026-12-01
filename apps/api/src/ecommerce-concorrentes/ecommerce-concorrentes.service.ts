@@ -46,6 +46,27 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
   onApplicationBootstrap() {
     this.timer = setInterval(() => void this.tick(), 60 * 60_000)
     this.timer.unref()
+    // Códigos guardados com a regra antiga (modelo de máquina casava peças diferentes): recalcula ao subir.
+    setTimeout(() => void this.recomputeCodes().catch((e: unknown) => this.logger.warn(`Recalcular códigos: ${(e as Error).message}`)), 30_000).unref()
+  }
+
+  /** Recalcula os códigos dos produtos dos concorrentes pela regra atual (só os que mudaram são gravados). */
+  private async recomputeCodes() {
+    let cursor: string | undefined
+    let changed = 0
+    for (;;) {
+      const rows = await this.prisma.ecomCompetitorItem.findMany({ take: 1000, ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}), orderBy: { id: 'asc' }, select: { id: true, name: true, sku: true, codes: true } })
+      if (!rows.length) break
+      for (const r of rows) {
+        const codes = rivalCodes(r.name, r.sku)
+        if (codes.join('|') !== r.codes.join('|')) {
+          await this.prisma.ecomCompetitorItem.update({ where: { id: r.id }, data: { codes } })
+          changed++
+        }
+      }
+      cursor = rows[rows.length - 1]!.id
+    }
+    if (changed) this.logger.log(`Concorrentes do e-commerce: códigos recalculados em ${changed} produto(s).`)
   }
 
   onModuleDestroy() {
@@ -109,12 +130,14 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
         if (woo?.status === 200 && /json/.test(woo.type) && woo.text.trim().startsWith('[')) platform = 'WOOCOMMERCE'
       }
     }
-    const title = /<title>([^<]{1,120})<\/title>/i.exec(home.text)?.[1]?.split(/[|\-–]/)[0]?.trim()
-    const name = title || new URL(site).hostname.replace(/^www\./, '')
+    // Nome pelo título da página; na página de bloqueio ("Attention Required!", "ERROR…") fica o domínio.
+    const title = platform === 'BLOQUEADO' ? null : /<title>([^<]{1,120})<\/title>/i.exec(home.text)?.[1]?.split(/[|\-–]/)[0]?.trim()
+    const host = new URL(site).hostname.replace(/^www\./, '')
+    const name = title && !/error|attention required|forbidden|access denied|just a moment/i.test(title) ? title : host
     const c = await this.prisma.ecomCompetitor.upsert({
       where: { tenantId_site: { tenantId: user.tenantId, site } },
-      create: { tenantId: user.tenantId, site, name, platform, platformName: platform === 'WOOCOMMERCE' ? 'WooCommerce' : platformName(home.text) },
-      update: { platform, platformName: platform === 'WOOCOMMERCE' ? 'WooCommerce' : platformName(home.text) },
+      create: { tenantId: user.tenantId, site, name, platform, platformName: platform === 'WOOCOMMERCE' ? 'WooCommerce' : platformName(home.text), ...(platform === 'BLOQUEADO' ? { lastError: `O site bloqueou a leitura (resposta ${home.status}${/cloudflare/i.test(home.text) ? ', Cloudflare' : /cloudfront/i.test(home.text) ? ', CloudFront' : ''}).` } : {}) },
+      update: { platform, platformName: platform === 'WOOCOMMERCE' ? 'WooCommerce' : platformName(home.text), ...(platform === 'BLOQUEADO' ? { lastError: `O site bloqueou a leitura (resposta ${home.status}${/cloudflare/i.test(home.text) ? ', Cloudflare' : /cloudfront/i.test(home.text) ? ', CloudFront' : ''}).` } : { lastError: null }), name },
     })
     await this.audit.byUser(user, ctx, 'concorrente_ecommerce.incluido', 'ecom_competitor', c.id, { site, plataforma: platform })
     if (platform !== 'BLOQUEADO') void this.sync(c.id, true)
@@ -128,17 +151,21 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
     return { ok: true }
   }
 
-  async refresh(tenantId: string, id: string) {
-    const c = await this.prisma.ecomCompetitor.findFirst({ where: { id, tenantId } })
+  async refresh(user: AuthUser, id: string, ctx: RequestCtx) {
+    const c = await this.prisma.ecomCompetitor.findFirst({ where: { id, tenantId: user.tenantId } })
     if (!c) throw new NotFoundException()
-    if (c.platform === 'BLOQUEADO') throw new BadRequestException('Este site bloqueia a leitura automática.')
+    // Bloqueado: tenta de novo do zero (o site pode ter liberado); a resposta diz se continua bloqueado.
+    if (c.platform === 'BLOQUEADO') {
+      const again = await this.add(user, c.site, ctx)
+      return { started: again.platform !== 'BLOQUEADO', platform: again.platform }
+    }
     void this.sync(c.id, true)
-    return { started: true }
+    return { started: true, platform: c.platform }
   }
 
   /** Códigos dos produtos da loja (Magazord) → produto, para a comparação. */
-  private async ownIndex(tenantId: string) {
-    const own = await this.prisma.storeProduct.findMany({ where: { tenantId, active: true }, select: { externalId: true, code: true, name: true, price: true, url: true } })
+  private async ownIndex(tenantId: string, onlyInStock = false) {
+    const own = await this.prisma.storeProduct.findMany({ where: { tenantId, active: true, ...(onlyInStock ? { stock: { gt: 0 } } : {}) }, select: { externalId: true, code: true, name: true, price: true, url: true, stock: true } })
     const byCode = new Map<string, (typeof own)[number]>()
     const bySku = new Map<string, (typeof own)[number]>()
     for (const p of own) {
@@ -149,12 +176,14 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
   }
 
   /** Produtos dos concorrentes, com o produto da loja de mesmo código e a diferença de preço. */
-  async items(tenantId: string, q: { busca?: string; loja?: string; acompanhados?: boolean; comparados?: boolean; pagina?: number }) {
+  async items(tenantId: string, q: { busca?: string; loja?: string; acompanhados?: boolean; comparados?: boolean; estoque?: boolean; pagina?: number }) {
     const busca = (q.busca ?? '').trim().slice(0, 80)
     const key = codeKey(busca)
-    const idx = await this.ownIndex(tenantId)
+    // Com estoque: o concorrente com preço e em estoque, e a comparação só com os produtos da loja em estoque.
+    const idx = await this.ownIndex(tenantId, !!q.estoque)
     const where: Prisma.EcomCompetitorItemWhereInput = {
       tenantId,
+      ...(q.estoque ? { price: { not: null }, NOT: { inStock: false } } : {}),
       ...(q.loja ? { competitorId: q.loja } : {}),
       ...(q.acompanhados ? { followed: true } : {}),
       ...(q.comparados ? { OR: [{ codes: { hasSome: idx.codes.slice(0, 20_000) } }, { linkedSku: { not: null } }] } : {}),
@@ -170,7 +199,7 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
       total,
       page,
       items: rows.map((r) => {
-        const own = (r.linkedSku ? idx.bySku.get(r.linkedSku) : undefined) ?? r.codes.map((c) => idx.byCode.get(c)).find(Boolean) ?? null
+        const own = (r.linkedSku ? idx.bySku.get(r.linkedSku) : undefined) ?? rivalCodes(r.name, r.sku).map((c) => idx.byCode.get(c)).find(Boolean) ?? null
         const ownPrice = own ? n(own.price) : null
         const price = n(r.price)
         return {
@@ -188,7 +217,7 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
           syncedAt: r.syncedAt,
           store: r.competitor.name,
           competitorId: r.competitorId,
-          own: own ? { sku: own.externalId, name: own.name, price: ownPrice, url: own.url } : null,
+          own: own ? { sku: own.externalId, name: own.name, price: ownPrice, url: own.url, stock: own.stock } : null,
           diff: own && ownPrice && price ? Math.round(((price - ownPrice) / ownPrice) * 1000) / 1000 : null,
         }
       }),

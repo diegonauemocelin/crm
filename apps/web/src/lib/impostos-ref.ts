@@ -9,6 +9,7 @@
  */
 
 export const ICMS_REF_DATE = '2026'
+const r2 = (n: number) => Math.round(n * 100) / 100
 
 /** Alíquota interna modal (%) e adicional do fundo de combate à pobreza (%), por UF. */
 export const ICMS_INTERNO: Record<string, { rate: number; fcp?: number }> = {
@@ -29,7 +30,21 @@ export function interstateRate(origin: string, dest: string) {
 export type TaxRegime = 'PRESUMIDO' | 'REAL' | 'SIMPLES'
 export const PIS_COFINS: Record<Exclude<TaxRegime, 'SIMPLES'>, number> = { PRESUMIDO: 3.65, REAL: 9.25 }
 
-const r2 = (n: number) => Math.round(n * 100) / 100
+/**
+ * Reforma tributária (LC 214/2025), a mesma tabela do servidor (apps/api/src/fiscal/reforma.ts): a partir de
+ * 01/01/2027 o PIS/COFINS acaba e entram a CBS e o IBS. CBS null = alíquota do período ainda não publicada.
+ */
+export const REFORMA_INICIO = '2027-01-01'
+const ALIQUOTAS_REFORMA = [{ from: '2027-01-01', to: '2028-12-31', cbs: null as number | null, ibs: 0.1 }]
+const todayBr = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10)
+
+/** Tributo federal sobre a venda no dia: PIS/COFINS até 2026; CBS + IBS a partir de 2027 (CBS estimada pelo PIS/COFINS enquanto não publicada). */
+export function federalTax(regime: Exclude<TaxRegime, 'SIMPLES'>, day = todayBr()) {
+  if (day < REFORMA_INICIO) return { label: 'PIS/COFINS', pct: PIS_COFINS[regime], estimated: false }
+  const a = ALIQUOTAS_REFORMA.find((x) => day >= x.from && (!x.to || day <= x.to))
+  if (!a || a.cbs === null) return { label: 'CBS/IBS (CBS estimada pelo antigo PIS/COFINS até a alíquota oficial sair)', pct: r2(PIS_COFINS[regime] + (a?.ibs ?? 0)), estimated: true }
+  return { label: 'CBS/IBS', pct: r2(a.cbs + a.ibs), estimated: false }
+}
 
 export interface TaxEstimate {
   uf: string
@@ -49,7 +64,7 @@ export function taxForSale(origin: string, dest: string, regime: TaxRegime, simp
   const same = origin === dest
   const inter = same ? internal : interstateRate(origin, dest)
   const difal = same ? 0 : Math.max(0, internal - inter)
-  const pc = PIS_COFINS[regime]
+  const pc = federalTax(regime).pct
   return { uf: dest, icmsOrigin: r2(inter), difal: r2(difal), pisCofins: pc, total: r2(inter + difal + pc) }
 }
 
