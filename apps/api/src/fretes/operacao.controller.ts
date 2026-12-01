@@ -315,6 +315,14 @@ export class FretesOperacaoController {
     return this.ctes.list(user, { unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, page: q.pagina, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete })
   }
 
+  @Get('ctes/exportar')
+  async exportCtes(@CurrentUser() user: AuthUser, @Query() q: CteListDto, @Res() res: Response) {
+    const { content } = await this.ctes.exportXlsx(user, { unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete })
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    res.setHeader('Content-Disposition', `attachment; filename="ctes-${new Date().toISOString().slice(0, 10)}.xlsx"`)
+    res.send(content)
+  }
+
   @Get('ctes/diagnostico')
   diagnostico(@CurrentUser() user: AuthUser, @Query() q: DiagDto) {
     return this.ctes.diagnostico(user, { unitId: q.filial, carrierId: q.transportadora, days: q.dias })
