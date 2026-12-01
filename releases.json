@@ -2,6 +2,33 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.0.99",
+      "date": "2026-12-01",
+      "title": "Exportar CT-e em Excel e comparação de concorrentes mais certa",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Fretes › CT-e e Conciliação: botão Exportar Excel, com os filtros da tela, a chave de acesso do CT-e e a situação na SEFAZ (autorizado ou cancelado)."
+        },
+        {
+          "type": "correcao",
+          "text": "Cancelamento de CT-e que chega antes do próprio CT-e fica guardado: o CT-e já entra cancelado quando chegar."
+        },
+        {
+          "type": "melhoria",
+          "text": "Concorrentes do e-commerce: kit é comparado com kit e peça avulsa com peça avulsa, e só peças do mesmo tipo são comparadas."
+        },
+        {
+          "type": "melhoria",
+          "text": "Concorrentes do e-commerce: dá para trocar ou desfazer o seu produto ligado ao do concorrente, pelo SKU ou pelo código."
+        },
+        {
+          "type": "correcao",
+          "text": "Concorrentes do e-commerce: nomes longos não passam mais por cima das outras colunas."
+        }
+      ]
+    },
+    {
       "version": "3.0.98",
       "date": "2026-12-01",
       "title": "Reforma tributária, concorrentes e histórico de cotações",
