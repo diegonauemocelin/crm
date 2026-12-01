@@ -183,19 +183,37 @@ export function parseWooProducts(json: unknown): WooProduct[] {
 /** Códigos de referência de um anúncio do concorrente: o SKU (quando parece código) e os códigos do nome. */
 export function rivalCodes(name: string | null, sku: string | null) {
   const out = new Set<string>()
-  for (const c of [...extractCodes(name), ...extractCodes(sku)]) {
+  const lead = leadCode(name)
+  if (lead) out.add(lead)
+  if (sku && strongCode(codeKey(sku))) out.add(codeKey(sku))
+  for (const c of extractCodes(name)) {
     const k = codeKey(c)
-    if (k.length >= 4 && /\d/.test(k)) out.add(k)
+    if (strongCode(k)) out.add(k)
   }
   return [...out].slice(0, 20)
 }
 
-/** Códigos de um produto da loja (Magazord): SKU, código e os códigos do nome ("2277448 - FILTRO" → 2277448). */
+/**
+ * Código de peça "forte": 5 dígitos ou mais (ex.: 11N8-70110, 02/801164, 2277448). Modelo de máquina (EC140, J450,
+ * 210LC7, PC200, 4HK1) tem poucos dígitos e não serve para comparar: casava peças diferentes da mesma máquina.
+ */
+export const strongCode = (k: string) => k.length >= 5 && (k.match(/\d/g)?.length ?? 0) >= 5
+
+/** Código no começo do nome ("TK550CH – Dente John Deere", "2277448 - FILTRO"): é a referência da peça. */
+export function leadCode(name: string | null | undefined) {
+  const m = /^\s*([A-Za-z0-9][A-Za-z0-9./-]{3,30})\s+[-–—]\s+\S/.exec(name ?? '')
+  const k = m ? codeKey(m[1]) : ''
+  return k.length >= 4 && /\d/.test(k) && (k.match(/\d/g)?.length ?? 0) >= 3 ? k : null
+}
+
+/** Códigos de um produto da loja: o código no começo do nome e os códigos fortes do nome, do SKU e do código. */
 export function ownCodes(p: { externalId: string; code: string; name: string }) {
   const out = new Set<string>()
+  const lead = leadCode(p.name)
+  if (lead) out.add(lead)
   for (const c of [p.externalId, p.code, ...extractCodes(p.name)]) {
     const k = codeKey(c)
-    if (k.length >= 4 && /\d/.test(k)) out.add(k)
+    if (strongCode(k)) out.add(k)
   }
   return [...out]
 }

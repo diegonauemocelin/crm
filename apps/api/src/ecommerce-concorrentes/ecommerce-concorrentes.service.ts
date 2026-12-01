@@ -46,6 +46,27 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
   onApplicationBootstrap() {
     this.timer = setInterval(() => void this.tick(), 60 * 60_000)
     this.timer.unref()
+    // Códigos guardados com a regra antiga (modelo de máquina casava peças diferentes): recalcula ao subir.
+    setTimeout(() => void this.recomputeCodes().catch((e: unknown) => this.logger.warn(`Recalcular códigos: ${(e as Error).message}`)), 30_000).unref()
+  }
+
+  /** Recalcula os códigos dos produtos dos concorrentes pela regra atual (só os que mudaram são gravados). */
+  private async recomputeCodes() {
+    let cursor: string | undefined
+    let changed = 0
+    for (;;) {
+      const rows = await this.prisma.ecomCompetitorItem.findMany({ take: 1000, ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}), orderBy: { id: 'asc' }, select: { id: true, name: true, sku: true, codes: true } })
+      if (!rows.length) break
+      for (const r of rows) {
+        const codes = rivalCodes(r.name, r.sku)
+        if (codes.join('|') !== r.codes.join('|')) {
+          await this.prisma.ecomCompetitorItem.update({ where: { id: r.id }, data: { codes } })
+          changed++
+        }
+      }
+      cursor = rows[rows.length - 1]!.id
+    }
+    if (changed) this.logger.log(`Concorrentes do e-commerce: códigos recalculados em ${changed} produto(s).`)
   }
 
   onModuleDestroy() {
@@ -143,8 +164,8 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
   }
 
   /** Códigos dos produtos da loja (Magazord) → produto, para a comparação. */
-  private async ownIndex(tenantId: string) {
-    const own = await this.prisma.storeProduct.findMany({ where: { tenantId, active: true }, select: { externalId: true, code: true, name: true, price: true, url: true } })
+  private async ownIndex(tenantId: string, onlyInStock = false) {
+    const own = await this.prisma.storeProduct.findMany({ where: { tenantId, active: true, ...(onlyInStock ? { stock: { gt: 0 } } : {}) }, select: { externalId: true, code: true, name: true, price: true, url: true, stock: true } })
     const byCode = new Map<string, (typeof own)[number]>()
     const bySku = new Map<string, (typeof own)[number]>()
     for (const p of own) {
@@ -155,12 +176,14 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
   }
 
   /** Produtos dos concorrentes, com o produto da loja de mesmo código e a diferença de preço. */
-  async items(tenantId: string, q: { busca?: string; loja?: string; acompanhados?: boolean; comparados?: boolean; pagina?: number }) {
+  async items(tenantId: string, q: { busca?: string; loja?: string; acompanhados?: boolean; comparados?: boolean; estoque?: boolean; pagina?: number }) {
     const busca = (q.busca ?? '').trim().slice(0, 80)
     const key = codeKey(busca)
-    const idx = await this.ownIndex(tenantId)
+    // Com estoque: o concorrente com preço e em estoque, e a comparação só com os produtos da loja em estoque.
+    const idx = await this.ownIndex(tenantId, !!q.estoque)
     const where: Prisma.EcomCompetitorItemWhereInput = {
       tenantId,
+      ...(q.estoque ? { price: { not: null }, NOT: { inStock: false } } : {}),
       ...(q.loja ? { competitorId: q.loja } : {}),
       ...(q.acompanhados ? { followed: true } : {}),
       ...(q.comparados ? { OR: [{ codes: { hasSome: idx.codes.slice(0, 20_000) } }, { linkedSku: { not: null } }] } : {}),
@@ -176,7 +199,7 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
       total,
       page,
       items: rows.map((r) => {
-        const own = (r.linkedSku ? idx.bySku.get(r.linkedSku) : undefined) ?? r.codes.map((c) => idx.byCode.get(c)).find(Boolean) ?? null
+        const own = (r.linkedSku ? idx.bySku.get(r.linkedSku) : undefined) ?? rivalCodes(r.name, r.sku).map((c) => idx.byCode.get(c)).find(Boolean) ?? null
         const ownPrice = own ? n(own.price) : null
         const price = n(r.price)
         return {
@@ -194,7 +217,7 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
           syncedAt: r.syncedAt,
           store: r.competitor.name,
           competitorId: r.competitorId,
-          own: own ? { sku: own.externalId, name: own.name, price: ownPrice, url: own.url } : null,
+          own: own ? { sku: own.externalId, name: own.name, price: ownPrice, url: own.url, stock: own.stock } : null,
           diff: own && ownPrice && price ? Math.round(((price - ownPrice) / ownPrice) * 1000) / 1000 : null,
         }
       }),

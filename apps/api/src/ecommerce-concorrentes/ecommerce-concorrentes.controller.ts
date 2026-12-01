@@ -22,6 +22,7 @@ class ItemsQueryDto {
   @IsOptional() @IsUUID() loja?: string
   @IsOptional() @Transform(bool) @IsBoolean() acompanhados?: boolean
   @IsOptional() @Transform(bool) @IsBoolean() comparados?: boolean
+  @IsOptional() @Transform(bool) @IsBoolean() estoque?: boolean
   @IsOptional() @Transform(({ value }) => Number(value)) @IsInt() @Min(1) @Max(500) pagina?: number
 }
 
