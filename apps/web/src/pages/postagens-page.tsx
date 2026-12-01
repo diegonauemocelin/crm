@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircleIcon, CalendarDaysIcon, CalendarRangeIcon, CheckIcon, ClapperboardIcon, ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PlusIcon, PlugZapIcon, PrinterIcon, SendIcon, SparklesIcon, Trash2Icon, UndoIcon } from 'lucide-react'
+import { AlertCircleIcon, CalendarDaysIcon, CalendarRangeIcon, CheckIcon, ClapperboardIcon, PencilIcon, ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PlusIcon, PlugZapIcon, PrinterIcon, SendIcon, SparklesIcon, Trash2Icon, UndoIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -41,6 +41,7 @@ interface Post {
   results: Record<string, { id?: string; permalink?: string | null; error?: string; network?: Network; name?: string }> | null
   error: string | null
   reviewNote: string | null
+  preApproved?: boolean
   briefing: string | null
   assigneeId: string | null
   assigneeName: string | null
@@ -364,11 +365,17 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
     return r
   }
   const act = useMutation({
-    mutationFn: async (a: 'salvar' | 'enviar' | 'aprovar' | 'publicar') => {
+    mutationFn: async (a: 'salvar' | 'enviar' | 'aprovar' | 'direto' | 'publicar') => {
       const saved = locked ? null : await save()
       const target = saved?.id ?? postId
       if (a === 'salvar') return (saved as { message?: string } | null)?.message ?? 'Salvo.'
       if (a === 'enviar') return (await api.post<{ message: string }>(`/postagens/${target}/enviar-aprovacao`)).message
+      // Quem produz e pode aprovar: envia e aprova num clique (texto já aprovado: o envio já agenda).
+      if (a === 'direto') {
+        const sent = await api.post<{ message: string }>(`/postagens/${target}/enviar-aprovacao`)
+        if (post?.preApproved) return sent.message
+        return (await api.post<{ message: string }>(`/postagens/${target}/aprovar`)).message
+      }
       if (a === 'aprovar') return (await api.post<{ message: string }>(`/postagens/${target}/aprovar`)).message
       return (await api.post<{ message: string }>(`/postagens/${target}/publicar`)).message
     },
@@ -569,14 +576,19 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
                   Salvar
                 </Button>
               )}
-              {!locked && (status === 'RASCUNHO' || status === 'ERRO') && !post?.approvedAt && (
-                <Button onClick={() => act.mutate('enviar')} disabled={busy}>
-                  {act.isPending ? <Loader2Icon className="animate-spin" /> : <SendIcon />} Enviar para aprovação
+              {!locked && (status === 'RASCUNHO' || status === 'ERRO') && (!post?.approvedAt || post.preApproved) && (can('postagens', 'edit') || post?.preApproved) && (
+                <Button onClick={() => act.mutate('direto')} disabled={busy} title={post?.preApproved ? `Texto aprovado por ${post.approvedByName ?? '—'}: com o material, fica agendada direto.` : 'Você pode aprovar: confere, aprova e agenda num clique.'}>
+                  {act.isPending ? <Loader2Icon className="animate-spin" /> : <CheckIcon />} {post?.preApproved ? 'Agendar (texto já aprovado)' : f.scheduledAt ? 'Aprovar e agendar' : 'Aprovar e publicar'}
+                </Button>
+              )}
+              {!locked && (status === 'RASCUNHO' || status === 'ERRO') && (!post?.approvedAt || post.preApproved) && !post?.preApproved && (
+                <Button variant={can('postagens', 'edit') ? 'outline' : 'default'} onClick={() => act.mutate('enviar')} disabled={busy} title={can('postagens', 'edit') ? 'Para o líder aprovar antes' : undefined}>
+                  {act.isPending && !can('postagens', 'edit') ? <Loader2Icon className="animate-spin" /> : <SendIcon />} {can('postagens', 'edit') ? 'Mandar para o líder aprovar' : 'Enviar para aprovação'}
                 </Button>
               )}
               {can('postagens', 'edit') && status === 'EM_APROVACAO' && (
                 <Button onClick={() => act.mutate('aprovar')} disabled={busy}>
-                  <CheckIcon /> Aprovar {f.scheduledAt ? 'e agendar' : 'e publicar'}
+                  <CheckIcon /> {f.mediaIds.length ? `Aprovar ${f.scheduledAt ? 'e agendar' : 'e publicar'}` : 'Aprovar o texto'}
                 </Button>
               )}
               {can('postagens', 'edit') && (status === 'APROVADO' || (status === 'ERRO' && !!post?.approvedAt)) && (
@@ -660,6 +672,9 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
   end.setDate(end.getDate() + 27)
   const [d, setD] = useState({ from: dayKey(start), to: dayKey(end), perWeek: 3, themes: '', accountIds: accounts.map((a) => a.id), formats: ['FEED', 'STORIES'] as Material[], times: '09:00, 12:00, 18:00' })
   const [assigneeId, setAssigneeId] = useState('')
+  const { can: canDo } = useAuth()
+  // Equipe pequena: quem produz costuma aprovar; o líder aprova só em alguns casos.
+  const [mode, setMode] = useState<'APROVADO' | 'APROVACAO' | 'RASCUNHO'>(() => (canDo('postagens', 'edit') ? 'APROVADO' : 'RASCUNHO'))
   useEffect(() => {
     if (open) setD((x) => ({ ...x, accountIds: x.accountIds.length ? x.accountIds : accounts.map((a) => a.id) }))
   }, [open, accounts])
@@ -678,7 +693,7 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
     onError: (err) => toast.error(errorMessage(err), { duration: 10_000 }),
   })
   const create = useMutation({
-    mutationFn: () => api.post<{ message: string }>('/postagens/ia/rascunhos', { items: items.filter((i) => i.on).map(({ on: _on, script: _s, slides: _l, material: _m, ...i }) => i), accountIds: d.accountIds, assigneeId: assigneeId || null }),
+    mutationFn: () => api.post<{ message: string }>('/postagens/ia/rascunhos', { items: items.filter((i) => i.on).map(({ on: _on, script: _s, slides: _l, material: _m, ...i }) => i), accountIds: d.accountIds, assigneeId: assigneeId || null, mode }),
     onSuccess: (r) => {
       toast.success(r.message)
       void qc.invalidateQueries({ queryKey: ['postagens'] })
@@ -757,35 +772,22 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
               </Label>
               <AssigneeSelect id="pl-resp" value={assigneeId} onChange={setAssigneeId} />
               <span className="text-xs text-muted-foreground">Recebe um e-mail com as postagens criadas e os lembretes do prazo.</span>
+              <Label htmlFor="pl-mode" className="shrink-0 sm:ml-auto">
+                Ao criar
+              </Label>
+              <Select value={mode} onValueChange={(v) => setMode(v as typeof mode)}>
+                <SelectTrigger id="pl-mode" className="w-full sm:w-72">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {canDo('postagens', 'edit') && <SelectItem value="APROVADO">Já aprovar o texto (com o material, agenda direto)</SelectItem>}
+                  <SelectItem value="APROVACAO">Mandar o texto para o líder aprovar</SelectItem>
+                  <SelectItem value="RASCUNHO">Só rascunho</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {items.map((it, i) => (
-              <label key={i} className="flex gap-3 rounded-md border p-2 text-sm">
-                <Checkbox checked={it.on} onCheckedChange={(v) => setItems(items.map((x, j) => (j === i ? { ...x, on: !!v } : x)))} className="mt-1" />
-                <span className="min-w-0 space-y-1">
-                  <span className="block font-medium">
-                    {new Date(`${it.date}T12:00`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} {it.time} · {MATERIAL[it.material ?? it.format]} · {it.title}
-                  </span>
-                  <span className="line-clamp-3 block whitespace-pre-wrap text-muted-foreground">{it.caption}</span>
-                  {it.imageIdea && <span className="block text-xs text-muted-foreground">{it.material === 'REELS' ? 'Cenas' : 'Imagem'}: {it.imageIdea}</span>}
-                  {!!it.slides?.length && (
-                    <span className="block text-xs text-muted-foreground">
-                      Lâminas: {it.slides.map((t, k) => `${k + 1}. ${t}`).join(' · ')}
-                    </span>
-                  )}
-                  {it.script && (
-                    <details className="text-xs text-muted-foreground" onClick={(e) => e.stopPropagation()}>
-                      <summary className="cursor-pointer">Roteiro ({it.script.lines.length} falas)</summary>
-                      {it.script.hook && <span className="block">Gancho: {it.script.hook}</span>}
-                      {it.script.lines.map((l, k) => (
-                        <span key={k} className="block">
-                          {k + 1}. {l.say}
-                          {l.screen ? ` [tela: ${l.screen}]` : ''}
-                        </span>
-                      ))}
-                    </details>
-                  )}
-                </span>
-              </label>
+              <PlanItemCard key={i} item={it} accountIds={d.accountIds} onChange={(n) => setItems(items.map((x, j) => (j === i ? { ...n, on: x.on } : x)))} onToggle={(on) => setItems(items.map((x, j) => (j === i ? { ...x, on } : x)))} />
             ))}
           </div>
         )}
@@ -793,13 +795,13 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
           {items.length ? (
             <>
               <Button variant="outline" onClick={() => setItems([])}>
-                Refazer
+                Novo plano
               </Button>
               <Button variant="outline" onClick={() => printPlan(items.filter((i) => i.on), d.from, d.to)} disabled={!items.some((i) => i.on)}>
                 <PrinterIcon /> Imprimir plano
               </Button>
               <Button onClick={() => create.mutate()} disabled={create.isPending || !items.some((i) => i.on)}>
-                {create.isPending ? <Loader2Icon className="animate-spin" /> : <CheckIcon />} Criar {items.filter((i) => i.on).length} rascunho(s)
+                {create.isPending ? <Loader2Icon className="animate-spin" /> : <CheckIcon />} {mode === 'APROVADO' ? 'Aprovar e criar' : mode === 'APROVACAO' ? 'Criar e mandar para aprovação' : 'Criar'} {items.filter((i) => i.on).length} postage{items.filter((i) => i.on).length === 1 ? 'm' : 'ns'}
               </Button>
             </>
           ) : (
@@ -810,6 +812,79 @@ function PlanDialog({ open, week, onClose, accounts }: { open: boolean; week: bo
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Uma postagem sugerida no plano: marcar, editar o texto e refazer com a IA conforme a instrução escrita. */
+function PlanItemCard({ item: it, accountIds, onChange, onToggle }: { item: PlanItem & { on: boolean }; accountIds: string[]; onChange: (n: PlanItem) => void; onToggle: (on: boolean) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [instruction, setInstruction] = useState('')
+  const redo = useMutation({
+    mutationFn: () => api.post<{ item: PlanItem }>('/postagens/ia/refazer', { item: { date: it.date, time: it.time, format: it.format, material: it.material, title: it.title, caption: it.caption, briefing: it.briefing ?? '' }, instruction, accountIds }),
+    onSuccess: (r) => {
+      onChange(r.item)
+      setAsking(false)
+      setInstruction('')
+      toast.success('Postagem refeita pela IA. Confira antes de criar.')
+    },
+    onError: (err) => toast.error(errorMessage(err), { duration: 10_000 }),
+  })
+  const day = new Date(`${it.date}T12:00`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })
+  return (
+    <div className={cn('rounded-lg border p-3 text-sm transition-colors', it.on ? 'bg-card' : 'bg-muted/40 opacity-70')}>
+      <div className="flex items-start gap-3">
+        <Checkbox checked={it.on} onCheckedChange={(v) => onToggle(!!v)} className="mt-0.5" aria-label="Usar esta postagem" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium tabular-nums text-muted-foreground">
+              {day} · {it.time}
+            </span>
+            <Badge variant="secondary">{MATERIAL[it.material ?? it.format]}</Badge>
+            {!editing && <span className="font-medium">{it.title}</span>}
+            <span className="ml-auto flex gap-1">
+              <Button type="button" size="sm" variant={editing ? 'secondary' : 'ghost'} onClick={() => setEditing((v) => !v)}>
+                {editing ? <CheckIcon /> : <PencilIcon />} {editing ? 'Pronto' : 'Editar'}
+              </Button>
+              <Button type="button" size="sm" variant={asking ? 'secondary' : 'ghost'} onClick={() => setAsking((v) => !v)} disabled={redo.isPending}>
+                {redo.isPending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />} Refazer com IA
+              </Button>
+            </span>
+          </div>
+          {editing ? (
+            <div className="space-y-2">
+              <Input value={it.title} maxLength={120} onChange={(e) => onChange({ ...it, title: e.target.value })} aria-label="Título" />
+              <Textarea rows={6} maxLength={2500} value={it.caption} onChange={(e) => onChange({ ...it, caption: e.target.value })} aria-label="Legenda" />
+              <Textarea rows={Math.min(14, (it.briefing ?? '').split('\n').length + 1)} maxLength={6000} value={it.briefing ?? ''} onChange={(e) => onChange({ ...it, briefing: e.target.value })} aria-label="Briefing do material" placeholder="Briefing: imagem, roteiro ou lâminas" />
+            </div>
+          ) : (
+            <>
+              <p className="line-clamp-4 whitespace-pre-wrap text-muted-foreground">{it.caption}</p>
+              {it.briefing && (
+                <details className="rounded-md bg-muted/50 px-2 py-1.5 text-xs text-muted-foreground">
+                  <summary className="cursor-pointer font-medium text-foreground">Briefing do material</summary>
+                  <p className="mt-1 whitespace-pre-wrap">{it.briefing}</p>
+                </details>
+              )}
+            </>
+          )}
+          {asking && (
+            <form
+              className="flex flex-col gap-2 rounded-md border border-dashed p-2 sm:flex-row"
+              onSubmit={(e) => {
+                e.preventDefault()
+                redo.mutate()
+              }}
+            >
+              <Input autoFocus value={instruction} maxLength={800} onChange={(e) => setInstruction(e.target.value)} placeholder="O que mudar? Ex.: falar do filtro de ar da JCB 3CX, tom mais direto, chamar no WhatsApp" className="flex-1" />
+              <Button type="submit" size="sm" disabled={redo.isPending}>
+                {redo.isPending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />} Refazer
+              </Button>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
   )
 }
 

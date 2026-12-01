@@ -14,6 +14,8 @@ import { UF_LIST } from '../atendimento/br'
 import type { LeadFilters } from '../leads/leads.service'
 import { EMAIL_IMAGE_LIMIT, IMAGE_UPLOAD_LIMIT } from '../files/files.service'
 import { EmailService, PIXEL } from './email.service'
+import { EmailPlanService } from './plano-ia.service'
+import { EMAIL_GOALS } from './plano-ia'
 
 const STAGES = ['LEAD', 'QUALIFICADO', 'OPORTUNIDADE', 'CLIENTE'] as const
 const UUID_OR_NONE = /^([0-9a-f-]{36}|none)$/
@@ -48,6 +50,37 @@ class SegmentDto {
 class DuplicateDto {
   /** Destino da cópia: campanha ou modelo de fluxo; vazio = o mesmo do original. */
   @ApiPropertyOptional() @IsOptional() @IsIn(['CAMPANHA', 'MODELO']) kind?: 'CAMPANHA' | 'MODELO'
+}
+
+class EmailPlanDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) from!: string
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) to!: string
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(7) perWeek?: number
+  @IsOptional() @IsString() @MaxLength(800) themes?: string
+  @IsOptional() @IsArray() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { each: true }) times?: string[]
+}
+
+class EmailPlanItemDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) date!: string
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) time!: string
+  @IsIn(EMAIL_GOALS) goal!: string
+  @IsString() @MaxLength(200) subject!: string
+  @IsString() @MaxLength(200) preheader!: string
+  @IsString() @MaxLength(200) headline!: string
+  @IsString() @MaxLength(2000) body!: string
+  @IsString() @MaxLength(60) cta!: string
+  @IsArray() @IsString({ each: true }) @MaxLength(60, { each: true }) skus!: string[]
+  @IsString() @MaxLength(300) audience!: string
+  @IsString() @MaxLength(400) reason!: string
+}
+
+class EmailRedoDto {
+  @ValidateNested() @Type(() => EmailPlanItemDto) item!: EmailPlanItemDto
+  @IsOptional() @IsString() @MaxLength(800) instruction?: string
+}
+
+class EmailDraftsDto {
+  @IsArray() @ValidateNested({ each: true }) @Type(() => EmailPlanItemDto) items!: EmailPlanItemDto[]
 }
 
 class CampaignDto {
@@ -132,6 +165,7 @@ export class EmailController {
     private readonly email: EmailService,
     private readonly ai: EmailAiService,
     private readonly dash: EmailDashboardService,
+    private readonly plan: EmailPlanService,
   ) {}
 
   /** Dashboard: funil, vendas de quem clicou, campanhas, fluxos e saúde da base. */
@@ -157,6 +191,31 @@ export class EmailController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   aiTest(@CurrentUser() user: AuthUser) {
     return this.ai.test(user)
+  }
+
+  @Get('ia/plano/dados')
+  planSignals(@CurrentUser() user: AuthUser) {
+    return this.plan.signals(user)
+  }
+
+  @Post('ia/plano')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  planEmails(@CurrentUser() user: AuthUser, @Body() dto: EmailPlanDto) {
+    return this.plan.plan(user, dto)
+  }
+
+  @Post('ia/plano/refazer')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  planRedo(@CurrentUser() user: AuthUser, @Body() dto: EmailRedoDto) {
+    return this.plan.redo(user, dto as never)
+  }
+
+  @Post('ia/plano/rascunhos')
+  @HttpCode(200)
+  planDrafts(@CurrentUser() user: AuthUser, @Body() dto: EmailDraftsDto, @ReqContext() ctx: RequestCtx) {
+    return this.plan.createDrafts(user, dto as never, ctx)
   }
 
   @Post('ia/gerar')
