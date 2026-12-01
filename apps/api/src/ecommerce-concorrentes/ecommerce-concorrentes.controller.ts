@@ -84,8 +84,8 @@ export class EcommerceConcorrentesController {
   @HttpCode(200)
   @RequirePermission('concorrentes_ecommerce', 'edit')
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
-  refresh(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.svc.refresh(user.tenantId, id)
+  refresh(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @ReqContext() ctx: RequestCtx) {
+    return this.svc.refresh(user, id, ctx)
   }
 
   @Delete(':id')

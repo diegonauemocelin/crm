@@ -82,7 +82,15 @@ function Concorrentes() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
-  const sync = useMutation({ mutationFn: (id: string) => api.post(`/ecommerce/concorrentes/${id}/atualizar`, {}), onSuccess: () => (void refresh(), toast.success('Lendo o site de novo.')), onError: (e) => toast.error(errorMessage(e)) })
+  const sync = useMutation({
+    mutationFn: (id: string) => api.post<{ started: boolean; platform: Site['platform'] }>(`/ecommerce/concorrentes/${id}/atualizar`, {}),
+    onSuccess: (r) => {
+      void refresh()
+      if (r.platform === 'BLOQUEADO') toast.error('O site continua bloqueando a leitura automática.')
+      else toast.success('Lendo o site de novo.')
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
   const remove = useMutation({ mutationFn: (id: string) => api.delete(`/ecommerce/concorrentes/${id}`), onSuccess: () => void refresh(), onError: (e) => toast.error(errorMessage(e)) })
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -131,8 +139,8 @@ function Concorrentes() {
                       <ExternalLinkIcon aria-hidden />
                     </a>
                   </Button>
-                  {edit && c.platform !== 'BLOQUEADO' && (
-                    <Button size="icon" variant="ghost" aria-label="Ler de novo" disabled={c.syncing || sync.isPending} onClick={() => sync.mutate(c.id)}>
+                  {edit && (
+                    <Button size="icon" variant="ghost" aria-label={c.platform === 'BLOQUEADO' ? 'Tentar de novo' : 'Ler de novo'} disabled={c.syncing || sync.isPending} onClick={() => sync.mutate(c.id)}>
                       <RefreshCwIcon className={cn(c.syncing && 'animate-spin')} aria-hidden />
                     </Button>
                   )}

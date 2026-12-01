@@ -109,12 +109,14 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
         if (woo?.status === 200 && /json/.test(woo.type) && woo.text.trim().startsWith('[')) platform = 'WOOCOMMERCE'
       }
     }
-    const title = /<title>([^<]{1,120})<\/title>/i.exec(home.text)?.[1]?.split(/[|\-–]/)[0]?.trim()
-    const name = title || new URL(site).hostname.replace(/^www\./, '')
+    // Nome pelo título da página; na página de bloqueio ("Attention Required!", "ERROR…") fica o domínio.
+    const title = platform === 'BLOQUEADO' ? null : /<title>([^<]{1,120})<\/title>/i.exec(home.text)?.[1]?.split(/[|\-–]/)[0]?.trim()
+    const host = new URL(site).hostname.replace(/^www\./, '')
+    const name = title && !/error|attention required|forbidden|access denied|just a moment/i.test(title) ? title : host
     const c = await this.prisma.ecomCompetitor.upsert({
       where: { tenantId_site: { tenantId: user.tenantId, site } },
-      create: { tenantId: user.tenantId, site, name, platform, platformName: platform === 'WOOCOMMERCE' ? 'WooCommerce' : platformName(home.text) },
-      update: { platform, platformName: platform === 'WOOCOMMERCE' ? 'WooCommerce' : platformName(home.text) },
+      create: { tenantId: user.tenantId, site, name, platform, platformName: platform === 'WOOCOMMERCE' ? 'WooCommerce' : platformName(home.text), ...(platform === 'BLOQUEADO' ? { lastError: `O site bloqueou a leitura (resposta ${home.status}${/cloudflare/i.test(home.text) ? ', Cloudflare' : /cloudfront/i.test(home.text) ? ', CloudFront' : ''}).` } : {}) },
+      update: { platform, platformName: platform === 'WOOCOMMERCE' ? 'WooCommerce' : platformName(home.text), ...(platform === 'BLOQUEADO' ? { lastError: `O site bloqueou a leitura (resposta ${home.status}${/cloudflare/i.test(home.text) ? ', Cloudflare' : /cloudfront/i.test(home.text) ? ', CloudFront' : ''}).` } : { lastError: null }), name },
     })
     await this.audit.byUser(user, ctx, 'concorrente_ecommerce.incluido', 'ecom_competitor', c.id, { site, plataforma: platform })
     if (platform !== 'BLOQUEADO') void this.sync(c.id, true)
@@ -128,12 +130,16 @@ export class EcommerceConcorrentesService implements OnApplicationBootstrap, OnM
     return { ok: true }
   }
 
-  async refresh(tenantId: string, id: string) {
-    const c = await this.prisma.ecomCompetitor.findFirst({ where: { id, tenantId } })
+  async refresh(user: AuthUser, id: string, ctx: RequestCtx) {
+    const c = await this.prisma.ecomCompetitor.findFirst({ where: { id, tenantId: user.tenantId } })
     if (!c) throw new NotFoundException()
-    if (c.platform === 'BLOQUEADO') throw new BadRequestException('Este site bloqueia a leitura automática.')
+    // Bloqueado: tenta de novo do zero (o site pode ter liberado); a resposta diz se continua bloqueado.
+    if (c.platform === 'BLOQUEADO') {
+      const again = await this.add(user, c.site, ctx)
+      return { started: again.platform !== 'BLOQUEADO', platform: again.platform }
+    }
     void this.sync(c.id, true)
-    return { started: true }
+    return { started: true, platform: c.platform }
   }
 
   /** Códigos dos produtos da loja (Magazord) → produto, para a comparação. */
