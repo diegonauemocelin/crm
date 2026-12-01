@@ -1,6 +1,7 @@
 // Leitura do XML do CT-e (modelo 57): dados da prestação, componentes e ICMS. Serve para aprender a alíquota interna de
 // cada UF e, na fase de conciliação, para comparar com a cotação. Não valida assinatura nem situação na SEFAZ: um XML
 // lido aqui não é tratado como documento fiscal válido. Sem banco e sem rede (test/fretes-cte.spec.ts).
+import { cteReformTotals, type ReformTotals } from '../fiscal/reforma'
 
 export interface CteData {
   key: string | null
@@ -40,6 +41,8 @@ export interface CteData {
   total: number | null
   components: { name: string; value: number }[]
   icms: { cst: string | null; rate: number | null; base: number | null; value: number | null; baseReduction: number | null; group: string | null }
+  /** Reforma tributária (CT-e do leiaute novo): IBS, CBS e o total do documento (vTotDFe). null no leiaute antigo. */
+  reform?: ReformTotals | null
 }
 
 const tag = (xml: string, name: string) => {
@@ -122,6 +125,7 @@ export function parseCteXml(raw: string): CteData {
       value: num(tag(icmsBlock, 'vICMS')),
       baseReduction: num(tag(icmsBlock, 'pRedBC')),
     },
+    reform: cteReformTotals(imp),
   }
 }
 

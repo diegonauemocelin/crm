@@ -162,6 +162,11 @@ export interface CalcSettings {
   useCubage: boolean
   /** Isenção de cubagem: envio com até este volume (m³) paga pelo peso real (ex.: 0,30 na São Miguel). */
   cubageExemptM3?: number | null
+  /**
+   * Reforma tributária a partir de 01/01/2027: AUTO (padrão) soma CBS e IBS por fora, pelas alíquotas oficiais do dia;
+   * INCLUSO quando a transportadora já embute os tributos novos nos valores da tabela.
+   */
+  reformMode?: 'AUTO' | 'INCLUSO'
 }
 
 export const DEFAULT_SETTINGS: CalcSettings = { icmsMode: 'SOMADO', icmsRate: null, icmsRateIntra: null, cubageFactor: 300, useCubage: true, cubageExemptM3: null }

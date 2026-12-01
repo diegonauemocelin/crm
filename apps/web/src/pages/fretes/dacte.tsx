@@ -90,6 +90,9 @@ function Dacte({ xml }: { xml: Document }) {
   const quants = all(infCarga, 'infQ')
   const icms = first(first(inf, 'imp'), 'ICMS')
   const icmsGroup = icms?.firstElementChild ?? null
+  // Reforma tributária (CT-e do leiaute novo): grupo IBSCBS e o total do documento (vTotDFe).
+  const ibscbs = first(first(inf, 'imp'), 'IBSCBS')
+  const totDFe = txt(first(inf, 'imp'), 'vTotDFe')
   const nfes = all(inf, 'infNFe').map((n) => txt(n, 'chave'))
   const others = all(inf, 'infOutros').map((o) => [txt(o, 'descOutros') || 'Outros', txt(o, 'nDoc'), money(txt(o, 'vDocFisc'))].filter(Boolean).join(' · '))
   const obs = txt(first(inf, 'compl'), 'xObs')
@@ -214,6 +217,20 @@ function Dacte({ xml }: { xml: Document }) {
           {txt(icmsGroup, 'pRedBC') && <span>Redução da base: {txt(icmsGroup, 'pRedBC')}%</span>}
         </div>
       </div>
+      {(ibscbs || totDFe) && (
+        <div className="dacte-box">
+          <div className="dacte-label">Total do IBS / CBS / IS</div>
+          <div className="dacte-row3">
+            <span>CST / cClassTrib: {[txt(ibscbs, 'CST'), txt(ibscbs, 'cClassTrib')].filter(Boolean).join(' / ') || '—'}</span>
+            <span>Base de cálculo: R$ {money(txt(ibscbs, 'vBC'))}</span>
+            <span>Valor da CBS: R$ {money(txt(first(ibscbs, 'gCBS'), 'vCBS'))}</span>
+            <span>Valor do IBS UF: R$ {money(txt(first(ibscbs, 'gIBSUF'), 'vIBSUF'))}</span>
+            <span>Valor do IBS município: R$ {money(txt(first(ibscbs, 'gIBSMun'), 'vIBSMun'))}</span>
+            <span>Valor do IBS: R$ {money(txt(ibscbs, 'vIBS'))}</span>
+            {totDFe && <span>Valor total do documento: R$ {money(totDFe)}</span>}
+          </div>
+        </div>
+      )}
       <div className="dacte-box">
         <div className="dacte-label">Documentos originários</div>
         {nfes.length || others.length ? (

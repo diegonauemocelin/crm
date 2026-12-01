@@ -42,7 +42,7 @@ interface Item {
   followed: boolean
   linked: boolean
   store: string
-  own: { sku: string; name: string; price: number | null; url: string | null } | null
+  own: { sku: string; name: string; price: number | null; url: string | null; stock: number | null } | null
   diff: number | null
 }
 
@@ -82,7 +82,15 @@ function Concorrentes() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
-  const sync = useMutation({ mutationFn: (id: string) => api.post(`/ecommerce/concorrentes/${id}/atualizar`, {}), onSuccess: () => (void refresh(), toast.success('Lendo o site de novo.')), onError: (e) => toast.error(errorMessage(e)) })
+  const sync = useMutation({
+    mutationFn: (id: string) => api.post<{ started: boolean; platform: Site['platform'] }>(`/ecommerce/concorrentes/${id}/atualizar`, {}),
+    onSuccess: (r) => {
+      void refresh()
+      if (r.platform === 'BLOQUEADO') toast.error('O site continua bloqueando a leitura automática.')
+      else toast.success('Lendo o site de novo.')
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
   const remove = useMutation({ mutationFn: (id: string) => api.delete(`/ecommerce/concorrentes/${id}`), onSuccess: () => void refresh(), onError: (e) => toast.error(errorMessage(e)) })
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -131,8 +139,8 @@ function Concorrentes() {
                       <ExternalLinkIcon aria-hidden />
                     </a>
                   </Button>
-                  {edit && c.platform !== 'BLOQUEADO' && (
-                    <Button size="icon" variant="ghost" aria-label="Ler de novo" disabled={c.syncing || sync.isPending} onClick={() => sync.mutate(c.id)}>
+                  {edit && (
+                    <Button size="icon" variant="ghost" aria-label={c.platform === 'BLOQUEADO' ? 'Tentar de novo' : 'Ler de novo'} disabled={c.syncing || sync.isPending} onClick={() => sync.mutate(c.id)}>
                       <RefreshCwIcon className={cn(c.syncing && 'animate-spin')} aria-hidden />
                     </Button>
                   )}
@@ -175,6 +183,7 @@ function Produtos({ sites, edit }: { sites: Site[]; edit: boolean }) {
   const [loja, setLoja] = useState('')
   const [onlyFollowed, setOnlyFollowed] = useState(false)
   const [onlyMatched, setOnlyMatched] = useState(true)
+  const [inStock, setInStock] = useState(true)
   const [page, setPage] = useState(1)
   const [links, setLinks] = useState('')
   const [linking, setLinking] = useState<{ id: string; sku: string } | null>(null)
@@ -183,6 +192,7 @@ function Produtos({ sites, edit }: { sites: Site[]; edit: boolean }) {
   if (loja) qs.set('loja', loja)
   if (onlyFollowed) qs.set('acompanhados', 'true')
   if (onlyMatched) qs.set('comparados', 'true')
+  if (inStock) qs.set('estoque', 'true')
   const list = useQuery({ queryKey: ['concorrentes-ecommerce', 'produtos', qs.toString()], queryFn: () => api.get<{ total: number; items: Item[] }>(`/ecommerce/concorrentes/produtos?${qs}`) })
   const invalidate = () => qc.invalidateQueries({ queryKey: ['concorrentes-ecommerce'] })
   const paste = useMutation({
@@ -233,6 +243,9 @@ function Produtos({ sites, edit }: { sites: Site[]; edit: boolean }) {
             <Switch checked={onlyMatched} onCheckedChange={(v) => (setOnlyMatched(v), setPage(1))} /> Só os que batem com os meus
           </label>
           <label className="flex items-center gap-2 text-sm">
+            <Switch checked={inStock} onCheckedChange={(v) => (setInStock(v), setPage(1))} /> Só com estoque (dele e meu)
+          </label>
+          <label className="flex items-center gap-2 text-sm">
             <Switch checked={onlyFollowed} onCheckedChange={(v) => (setOnlyFollowed(v), setPage(1))} /> Só os acompanhados
           </label>
           <span className="ml-auto text-sm text-muted-foreground">{(list.data?.total ?? 0).toLocaleString('pt-BR')} produto(s)</span>
@@ -275,6 +288,7 @@ function Produtos({ sites, edit }: { sites: Site[]; edit: boolean }) {
                           <span className="line-clamp-2">{it.own.name}</span>
                           <span className="text-xs text-muted-foreground">
                             SKU {it.own.sku}
+                            {it.own.stock != null ? ` · estoque ${it.own.stock}` : ''}
                             {it.linked ? ' · ligado à mão' : ''}
                           </span>
                         </>

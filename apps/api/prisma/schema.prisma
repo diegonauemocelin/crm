@@ -3275,6 +3275,8 @@ model FreightCte {
   volumes       Int?
   components    Json      @default("[]")
   icms          Json?
+  /// Reforma tributária (CT-e do leiaute novo): IBS, CBS, IS e o total do documento (vTotDFe).
+  reform         Json?
   nfeKeys       String[]  @default([])
   /// NAO_VERIFICADO | CANCELADO (evento de cancelamento importado). Conferência na SEFAZ entra com a integração.
   fiscalStatus  String    @default("NAO_VERIFICADO")

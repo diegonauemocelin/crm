@@ -619,7 +619,7 @@ export class CotacaoService {
     const fees = opts.fees ?? []
     if (fees.length) base.recipientFees = fees
     const sameState = !!p.unit.state && !!p.destUf && p.unit.state === p.destUf
-    const res = calculate(componentsOf(v.components), settings, match, { cargoValue: d.cargoValue, totalValue: d.totalValue, personType: d.personType, measures: m, noInvoice: !!d.noInvoice, sameState, extraComponents: fees, originUf: p.unit.state, destUf: p.destUf, internalRates: p.internalRates, ...(opts.icmsRate !== undefined ? { forceIcmsRate: opts.icmsRate } : {}) })
+    const res = calculate(componentsOf(v.components), settings, match, { cargoValue: d.cargoValue, totalValue: d.totalValue, personType: d.personType, measures: m, noInvoice: !!d.noInvoice, sameState, extraComponents: fees, originUf: p.unit.state, destUf: p.destUf, internalRates: p.internalRates, quoteDate: p.quoteDate.toISOString().slice(0, 10), ...(opts.icmsRate !== undefined ? { forceIcmsRate: opts.icmsRate } : {}) })
     base.weights = res.weights
     base.components = res.components
     base.warnings.push(...res.warnings)
@@ -1233,6 +1233,8 @@ export class CotacaoService {
           { reference: { contains: term, mode: 'insensitive' } },
           { customerName: { contains: term, mode: 'insensitive' } },
           { destCity: { contains: term, mode: 'insensitive' } },
+          // CPF/CNPJ do cliente (com ou sem pontos) e o número do orçamento ou pré-nota da Tcar.
+          ...(digits.length >= 5 ? [{ customerDoc: { contains: digits } }, { erpDocNumber: { contains: digits } }] : []),
           ...(digits.length >= 5 ? [{ destZip: { startsWith: digits.slice(0, 8) } }] : []),
           ...(/^\d{1,9}$/.test(term) ? [{ code: Number(term) }] : []),
         ],

@@ -61,6 +61,13 @@ interface SkuProduct {
   warning: string | null
 }
 
+/** CPF/CNPJ com pontos para leitura. */
+const fmtDocBr = (d: string) => {
+  const x = d.replace(/\D/g, '')
+  if (x.length === 11) return x.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4')
+  if (x.length === 14) return x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+  return d
+}
 const numText = (v: number | null) => (v === null ? '' : String(v).replace('.', ','))
 const emptyVolume = (): VolumeRow => ({ quantity: '1', weight: '', length: '', width: '', height: '' })
 
@@ -257,13 +264,13 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
 function QuotedItems({ quote }: { quote: Quote }) {
   const vols = quote.volumes.filter((v) => v.quantity > 0)
   const erp = quote.erpData?.items ?? []
-  if (!vols.length && !erp.length && !quote.customerName) return null
+  if (!vols.length && !erp.length && !quote.customerName && !quote.customerDoc) return null
   const dims = (v: Quote['volumes'][number]) => (v.length || v.width || v.height ? `${fmtNum(v.length)}×${fmtNum(v.width)}×${fmtNum(v.height)} cm` : null)
   return (
     <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
-      {(quote.customerName || quote.erpDocNumber) && (
+      {(quote.customerName || quote.customerDoc || quote.erpDocNumber) && (
         <p>
-          {[quote.customerName, quote.customerDoc, quote.erpDocNumber && `${quote.erpDocType === 'PRE_NOTA' ? 'Pré-nota' : 'Orçamento'} ${quote.erpDocNumber}`].filter(Boolean).join(' · ')}
+          {[quote.customerName && `Cliente: ${quote.customerName}`, quote.customerDoc && fmtDocBr(quote.customerDoc), quote.erpDocNumber && `${quote.erpDocType === 'PRE_NOTA' ? 'Pré-nota' : 'Orçamento'} ${quote.erpDocNumber}`].filter(Boolean).join(' · ')}
         </p>
       )}
       {vols.length > 0 && (
@@ -1909,7 +1916,7 @@ function QuoteList() {
       >
         <div className="relative min-w-60 flex-1">
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input className="pl-8" placeholder="Nº, pedido, cliente, cidade ou CEP" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input className="pl-8" placeholder="Nº, pedido, orçamento, cliente, CPF/CNPJ, cidade ou CEP" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <Select value={status} onValueChange={(v) => (setStatus(v), setPage(1))}>
           <SelectTrigger className="w-52" aria-label="Situação">
@@ -1998,7 +2005,11 @@ function QuoteList() {
                     {r.destCity ?? formatCep(r.destZip)}
                     {r.destUf ? `/${r.destUf}` : ''}
                   </TableCell>
-                  <TableCell className="hidden text-sm lg:table-cell">{[r.reference, r.customerName].filter(Boolean).join(' · ') || '—'}</TableCell>
+                  <TableCell className="hidden text-sm lg:table-cell">
+                    {[r.reference, r.erpDocNumber && `${r.erpDocType === 'PRE_NOTA' ? 'Pré-nota' : 'Orçamento'} ${r.erpDocNumber}`].filter(Boolean).join(' · ')}
+                    {(r.customerName || r.customerDoc) && <span className="block">{[r.customerName, r.customerDoc && fmtDocBr(r.customerDoc)].filter(Boolean).join(' · ')}</span>}
+                    {!r.reference && !r.erpDocNumber && !r.customerName && !r.customerDoc && '—'}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {money(r.bestTotal)}
                     <span className="block text-xs text-muted-foreground">{r.options} opção(ões)</span>
@@ -2085,7 +2096,7 @@ function QuoteDetail() {
     <div className="space-y-4">
       <PageHeader
         title={`Cotação de frete nº ${d.code}`}
-        description={`${d.unitName ?? ''} · ${dateTime(d.createdAt)}${d.erpDocNumber ? ` · ${d.erpDocType === 'PRE_NOTA' ? 'Pré-nota' : 'Orçamento'} ${d.erpDocNumber}` : ''}${d.reference ? ` · Ref.: ${d.reference}` : ''}${d.customerName ? ` · ${d.customerName}` : ''}`}
+        description={`${d.unitName ?? ''} · ${dateTime(d.createdAt)}${d.erpDocNumber ? ` · ${d.erpDocType === 'PRE_NOTA' ? 'Pré-nota' : 'Orçamento'} ${d.erpDocNumber}` : ''}${d.reference ? ` · Ref.: ${d.reference}` : ''}${d.customerName ? ` · ${d.customerName}` : ''}${d.customerDoc ? ` · ${fmtDocBr(d.customerDoc)}` : ''}`}
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             <Button variant="outline" onClick={() => reproduce.mutate()} disabled={reproduce.isPending}>

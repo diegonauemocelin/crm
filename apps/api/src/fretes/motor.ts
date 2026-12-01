@@ -1,5 +1,6 @@
 // Motor de cálculo do frete: peso cubado e taxado, escolha da regra (destino e faixa de peso), componentes na ordem de
 // aplicação e ICMS. Sem banco e sem rede (test/fretes-motor.spec.ts). O serviço busca as regras candidatas e grava o resultado.
+import { aliquotasEm, reformaVigente } from '../fiscal/reforma'
 
 import { type CalcSettings, type ComponentDef, componentVar } from './catalogo'
 import { cityKey, interstateIcms } from './cep'
@@ -159,6 +160,8 @@ export interface CalcInput {
   forceIcmsRate?: number | null
   /** Taxas extras deste envio (ex.: destinatário na lista de TDE da transportadora). */
   extraComponents?: ComponentDef[]
+  /** Data da cotação (ou do CT-e): define se a reforma tributária (CBS/IBS, a partir de 2027) já vale. */
+  quoteDate?: string | Date | null
 }
 
 export interface CalcResult {
@@ -251,7 +254,25 @@ export function calculate(components: ComponentDef[], settings: CalcSettings, ma
       if (icmsRate.source) warnings.push(`ICMS ${rate}% (${icmsRate.source}).`)
     }
   }
-  const total = settings.icmsMode === 'SOMADO' ? money(subtotal + icms) : subtotal
+  let total = settings.icmsMode === 'SOMADO' ? money(subtotal + icms) : subtotal
+  // Reforma tributária (LC 214/2025): a partir de 01/01/2027 a CBS e o IBS entram por fora, sobre o frete sem o ICMS,
+  // pelas alíquotas oficiais do dia. Antes disso (e com a tabela marcada "já inclui"), nada muda.
+  if (reformaVigente(input.quoteDate) && settings.reformMode !== 'INCLUSO') {
+    const a = aliquotasEm(input.quoteDate)
+    const add = (code: string, name: string, rate: number | null) => {
+      if (rate === null || !(rate > 0)) return
+      const value = money((subtotal * rate) / 100)
+      out.push({ code, name, cteName: null, value, inTax: false, formula: `$subtotal$ * ${rate} / 100`, skipped: false, missing: [] })
+      total = money(total + value)
+    }
+    if (!a) warnings.push('Reforma tributária: não há alíquotas oficiais de CBS/IBS cadastradas para esta data.')
+    else {
+      if (a.cbs === null) warnings.push(`CBS não calculada: a alíquota deste período ainda não foi publicada (${a.fundamento}).`)
+      add('CBS', 'CBS', a.cbs)
+      add('IBS', 'IBS', a.ibsUf + a.ibsMun)
+      warnings.push(`CBS/IBS da reforma tributária por fora, sobre o frete sem ICMS (${a.fundamento}).`)
+    }
+  }
   if (total <= 0) warnings.push('Frete total zerado: a regra pode estar sem valores para este destino.')
   return { ok: true, error: null, components: out, subtotal, icms: { mode: settings.icmsMode, rate: rate ?? null, base, value: icms }, total, weights: w, variables: vars, warnings }
 }

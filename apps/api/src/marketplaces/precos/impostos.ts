@@ -4,11 +4,13 @@
  * taxa do SKU, depois a do NCM, depois a média geral e, por último, a alíquota manual. Funções puras (sem banco).
  *
  * Impostos somados por item: ICMS próprio (vICMS), FCP (vFCP), ICMS-ST e FCP-ST (vICMSST, vFCPST), DIFAL da venda a
- * consumidor de outro estado (vICMSUFDest e vFCPUFDest), IPI (vIPI), PIS (vPIS) e COFINS (vCOFINS). IBS/CBS da reforma
- * (grupo IBSCBS) ficam de fora em 2026: é o ano de teste, compensado com PIS/COFINS. ICMS desonerado e crédito do
+ * consumidor de outro estado (vICMSUFDest e vFCPUFDest), IPI (vIPI), PIS (vPIS) e COFINS (vCOFINS). Reforma tributária
+ * (LC 214/2025): nota emitida a partir de 01/01/2027 soma CBS, IBS e Imposto Seletivo (grupos IBSCBS e IS) e deixa de
+ * somar PIS/COFINS (extintos); antes disso o grupo IBSCBS é só informativo (2026 é o ano de teste). ICMS desonerado e crédito do
  * Simples (vCredICMSSN) também não entram (não são imposto pago na venda).
  */
 import { unsafeXml } from '../../fretes/nfe'
+import { parseIbsCbs, reformaVigente } from '../../fiscal/reforma'
 
 const num = (s: string | null) => (s === null || s === '' || !Number.isFinite(Number(s)) ? 0 : Number(s))
 const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d
@@ -49,6 +51,7 @@ export function parseNfeTaxes(raw: string): NfeTaxNote {
   const inf = block(xml, 'infNFe')
   if (!inf) throw new Error('O conteúdo não é um XML de NF-e.')
   const items: NfeTaxItem[] = []
+  const reforma = reformaVigente(tag(block(inf, 'ide') ?? '', 'dhEmi'))
   for (const m of inf.matchAll(/<(?:\w+:)?det(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?det>/g)) {
     const det = m[1]!
     const prod = block(det, 'prod') ?? ''
@@ -68,12 +71,17 @@ export function parseNfeTaxes(raw: string): NfeTaxNote {
       num(tag(dest, 'vICMSUFDest')) +
       num(tag(dest, 'vFCPUFDest')) +
       ipi +
-      num(tag(block(imp, 'PIS') ?? '', 'vPIS')) +
-      num(tag(block(imp, 'COFINS') ?? '', 'vCOFINS'))
+      (reforma ? reformTax(imp) : num(tag(block(imp, 'PIS') ?? '', 'vPIS')) + num(tag(block(imp, 'COFINS') ?? '', 'vCOFINS')))
     const ncm = (tag(prod, 'NCM') ?? '').replace(/\D/g, '')
     items.push({ sku: sku.slice(0, 60), ncm: ncm.length === 8 ? ncm : null, value: round(value, 2), tax: round(tax, 2), ipi: round(ipi, 2) })
   }
   return { productsValue: round(items.reduce((s, i) => s + i.value, 0), 2), taxValue: round(items.reduce((s, i) => s + i.tax, 0), 2), items }
+}
+
+/** CBS + IBS + Imposto Seletivo do item (a partir de 2027). */
+function reformTax(imp: string) {
+  const r = parseIbsCbs(imp)
+  return r ? (r.cbs ?? 0) + (r.ibs ?? 0) + (r.is ?? 0) : 0
 }
 
 const plain = (s: string) =>

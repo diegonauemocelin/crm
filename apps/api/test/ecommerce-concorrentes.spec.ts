@@ -37,7 +37,12 @@ describe('preço dos concorrentes do e-commerce: leitura', () => {
   })
 
   it('códigos: do concorrente, da loja e do endereço', () => {
-    expect(rivalCodes('Dente Traseiro Retro 580H 862740', '89209209')).toEqual(expect.arrayContaining(['862740', '89209209', '580H']))
+    expect(rivalCodes('Dente Traseiro Retro 580H 862740', '89209209')).toEqual(expect.arrayContaining(['862740', '89209209']))
+    // Modelo de máquina não é código de peça: EC140, J450, 210LC7 e PC200 ficam de fora.
+    expect(rivalCodes('11ARXE – DENTE VOLVO EC140', '11ARXE')).toEqual([])
+    expect(rivalCodes('1073469 – Trava do Dente Cat J450', 'ES000006658')).toEqual(['1073469', 'ES000006658'])
+    expect(rivalCodes('TK550CH – DENTE JOHN DEERE', null)).toEqual(['TK550CH'])
+    expect(ownCodes({ externalId: '937', code: '937', name: 'UNHA CAT J450 RC CATERPILLAR 988B / 980G' })).toEqual([])
     expect(ownCodes({ externalId: '021839', code: 'X', name: '2277448 - FILTRO AR PRIMARIO' })).toEqual(expect.arrayContaining(['021839', '2277448']))
     expect(urlKey('https://www.gamape.com.br/dente-traseiro-retro-580h-862740-azul')).toContain('862740')
   })
