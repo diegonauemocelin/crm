@@ -2,6 +2,25 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.1",
+      "date": "2026-12-01",
+      "title": "Plano de e-mails com IA e aprovação mais simples nas postagens",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "E-mail marketing › Planejar com IA: a IA lê os resultados das campanhas, os produtos mais vistos no site, os que ficaram em carrinhos abandonados e o estoque, e sugere os e-mails do período (assunto, texto, produtos e botão), que viram campanhas em rascunho."
+        },
+        {
+          "type": "novo",
+          "text": "Planos com IA (postagens e e-mails): editar o texto de cada sugestão e refazer só ela com uma instrução escrita, usando os dados da empresa e as postagens ou campanhas recentes."
+        },
+        {
+          "type": "melhoria",
+          "text": "Postagens: ao criar pelo plano, já aprovar o texto (com o material anexado, agenda direto) ou mandar para o líder aprovar; quem produz e pode aprovar aprova e agenda num clique."
+        }
+      ]
+    },
+    {
       "version": "3.1.0",
       "date": "2026-12-01",
       "title": "Plano de postagens do mês com IA, responsável e avisos por e-mail",
