@@ -2,6 +2,29 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.0",
+      "date": "2026-12-01",
+      "title": "Plano de postagens do mês com IA, responsável e avisos por e-mail",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Postagens › Calendário com IA: a IA olha os últimos posts e sugere assuntos novos (seguindo os que deram mais resultado), com legenda, descrição detalhada da imagem, roteiro completo dos Reels e texto de cada lâmina do carrossel."
+        },
+        {
+          "type": "novo",
+          "text": "Postagens: responsável pelo material. Ele recebe por e-mail as postagens criadas para ele, as alterações feitas por outra pessoa e um lembrete por dia perto do prazo do material (2 dias antes da postagem)."
+        },
+        {
+          "type": "novo",
+          "text": "Postagens: briefing do material (imagem, roteiro ou lâminas) guardado em cada postagem e as últimas alterações (quem mudou o quê e quando)."
+        },
+        {
+          "type": "novo",
+          "text": "Calendário com IA: botão Imprimir plano, para imprimir ou salvar em PDF e passar para quem produz o material."
+        }
+      ]
+    },
+    {
       "version": "3.0.100",
       "date": "2026-12-01",
       "title": "Cotação de frete impressa e totais do CT-e mais claros",
