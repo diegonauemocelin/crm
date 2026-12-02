@@ -33,18 +33,22 @@ export interface QuoteHeaderFromImage {
   uf: string | null
   cep: string | null
   valorTotal: number | null
+  /** CNPJ de quem emitiu o orçamento (a filial que vai enviar), só dígitos. */
+  cnpjEmitente: string | null
+  /** Texto do campo de observações do orçamento (como está). */
+  observacao: string | null
 }
 
 /** Só a leitura do print (sem pesquisa): itens e cabeçalho. As medidas vêm depois (Magazord ou Gemini). */
 export const PARTS_READ_PROMPT = `Você lê orçamentos de uma distribuidora de peças para máquinas pesadas (Brasil).
 
 A imagem é o print de um orçamento. Leia:
-0. O cabeçalho, se aparecer: número do orçamento, vendedor, cliente (nome), CPF/CNPJ do cliente, cidade, UF, CEP e o valor total do orçamento (Total do Orçamento / total da nota).
+0. O cabeçalho, se aparecer: o CNPJ da empresa que emitiu o orçamento (no topo, junto do nome da empresa e do endereço; NÃO é o CPF/CNPJ do cliente) em "cnpjEmitente", número do orçamento, vendedor, cliente (nome), CPF/CNPJ do cliente, cidade, UF, CEP, o valor total do orçamento (Total do Orçamento / total da nota) e o texto do campo de observações do orçamento (ao lado ou abaixo dos dados do cliente, ex.: "***PEDIDO ECOMMERCE 0012612935109*** ***MERCADO LIVRE***") em "observacao", exatamente como está escrito (sem os textos fixos do rodapé, como validade, chave PIX ou avisos de impostos).
 1. Cada item: o código da coluna "Código" (código interno, ex.: 021839) em "codigo"; o código de referência da peça (do fabricante; muitas vezes no início do nome do produto, ex.: "2277448 - FILTRO AR PRIMARIO" tem referência 2277448) em "referencia", exatamente como está escrito; a descrição sem a referência; e a quantidade (coluna Qtde). Sem coluna Código: "codigo": null. Ignore preço, impostos e totais.
 Não pesquise nem invente medidas: deixe comprimento, largura, altura e peso como null.
 
 Responda SOMENTE com um JSON neste formato (números com ponto decimal, sem texto fora do JSON):
-{"cabecalho":{"numero":"126593","vendedor":"101 - E-COMMERCE","cliente":"NOME DO CLIENTE","documento":"303.584.618-98","cidade":"Mogi das Cruzes","uf":"SP","cep":"08717-630","valorTotal":269.70},"itens":[{"codigo":"021839","referencia":"172448-82950","descricao":"UNHA MINI ESCAVADEIRA","quantidade":3,"comprimento":null,"largura":null,"altura":null,"peso":null,"fonte":null,"estimado":true}]}
+{"cabecalho":{"cnpjEmitente":"01.704.079/0001-02","numero":"126593","vendedor":"101 - E-COMMERCE","cliente":"NOME DO CLIENTE","documento":"303.584.618-98","cidade":"Mogi das Cruzes","uf":"SP","cep":"08717-630","valorTotal":269.70,"observacao":"***PEDIDO ECOMMERCE 0012612935109*** ***MERCADO LIVRE***"},"itens":[{"codigo":"021839","referencia":"172448-82950","descricao":"UNHA MINI ESCAVADEIRA","quantidade":3,"comprimento":null,"largura":null,"altura":null,"peso":null,"fonte":null,"estimado":true}]}
 Campos do cabeçalho que não aparecem no print: null.`
 
 /** Medidas pelo conhecimento do Gemini (sem pesquisa), só das peças que não estão (completas) no cadastro da Magazord. */
@@ -146,6 +150,8 @@ export function parseQuoteHeader(raw: string): QuoteHeaderFromImage | null {
     uf: /^[A-Z]{2}$/.test(uf) ? uf : null,
     cep: cep.length === 8 ? cep : null,
     valorTotal: num(h.valorTotal, 100_000_000),
+    cnpjEmitente: digits(h.cnpjEmitente).length === 14 ? digits(h.cnpjEmitente) : null,
+    observacao: text(h.observacao, 1000).replace(/\s+/g, ' ') || null,
   }
   return Object.values(out).some((v) => v !== null) ? out : null
 }

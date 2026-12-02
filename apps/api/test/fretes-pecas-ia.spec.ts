@@ -69,3 +69,12 @@ describe('Magazord: código do orçamento = SKU, referência no nome', () => {
     expect(catalogFor({ referencia: '123', codigo: null }, cat)).toBeUndefined()
   })
 })
+
+describe('cabeçalho do orçamento: CNPJ de quem emitiu e observação', () => {
+  it('lê o CNPJ da filial e a observação', async () => {
+    const { parseQuoteHeader } = await import('../src/fretes/pecas-ia')
+    const h = parseQuoteHeader('{"cabecalho":{"cnpjEmitente":"01.704.079/0001-02","cliente":"BEATRIZ","documento":"356.177.578-06","observacao":"***PEDIDO ECOMMERCE 0012612935109***\\n***MERCADO LIVRE***"},"itens":[]}')
+    expect(h).toMatchObject({ cnpjEmitente: '01704079000102', documento: '35617757806', observacao: '***PEDIDO ECOMMERCE 0012612935109*** ***MERCADO LIVRE***' })
+    expect(parseQuoteHeader('{"cabecalho":{"cnpjEmitente":"123","cliente":"X"}}')).toMatchObject({ cnpjEmitente: null })
+  })
+})

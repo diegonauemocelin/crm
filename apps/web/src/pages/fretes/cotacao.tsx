@@ -78,7 +78,7 @@ type PartAi = { referencia: string; codigo?: string | null; descricao: string; q
  * vêm do cadastro da Magazord pelo SKU e, só para o que não estiver lá, da própria IA pela referência (sem pesquisa). Os itens viram volumes editáveis; "Sugerir caixa" escolhe a embalagem.
  */
 type PartsResult = { header: QuoteHeaderAi | null; items: PartAi[]; sources: string[]; provider?: 'claude' | 'gemini'; warning?: string | null; fromCatalog?: number }
-type QuoteHeaderAi = { numero: string | null; vendedor: string | null; cliente: string | null; documento: string | null; cidade: string | null; uf: string | null; cep: string | null; valorTotal: number | null }
+type QuoteHeaderAi = { numero: string | null; vendedor: string | null; cliente: string | null; documento: string | null; cidade: string | null; uf: string | null; cep: string | null; valorTotal: number | null; cnpjEmitente?: string | null; observacao?: string | null }
 
 function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteHeaderAi | null) => void }) {
   const [open, setOpen] = useState(false)
@@ -215,7 +215,7 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                   </Table>
                   {read.data?.header && (
                     <p className="mt-2 text-xs text-muted-foreground">
-                      Do cabeçalho: {[read.data.header.numero && `orçamento ${read.data.header.numero}`, read.data.header.vendedor && `vendedor ${read.data.header.vendedor}`, read.data.header.cliente, read.data.header.documento, read.data.header.cep && `CEP ${read.data.header.cep}`, read.data.header.valorTotal !== null && money(read.data.header.valorTotal)].filter(Boolean).join(' · ')} (preenche a cotação)
+                      Do cabeçalho: {[read.data.header.cnpjEmitente && `emitido pelo CNPJ ${read.data.header.cnpjEmitente}`, read.data.header.numero && `orçamento ${read.data.header.numero}`, read.data.header.vendedor && `vendedor ${read.data.header.vendedor}`, read.data.header.cliente, read.data.header.documento, read.data.header.cep && `CEP ${read.data.header.cep}`, read.data.header.valorTotal !== null && money(read.data.header.valorTotal)].filter(Boolean).join(' · ')} (preenche a cotação)
                     </p>
                   )}
                   {read.data?.warning && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{read.data.warning}</p>}
@@ -431,7 +431,7 @@ const volNumbers = (v: VolumeRow) => ({ quantity: Number(v.quantity) || 0, weigh
  * Sugere a caixa cadastrada em que os produtos dos volumes cabem e troca os volumes por ela (a cotação passa a usar a
  * medida e o peso da caixa fechada, como a transportadora cobra).
  */
-function BoxSuggestion({ volumes, onUse }: { volumes: VolumeRow[]; onUse: (v: VolumeRow[]) => void }) {
+function BoxSuggestion({ volumes, onUse, autoKey = 0 }: { volumes: VolumeRow[]; onUse: (v: VolumeRow[]) => void; autoKey?: number }) {
   const [result, setResult] = useState<BoxResult | null>(null)
   const items = volumes.map(volNumbers).filter((v) => v.quantity > 0 && !Number.isNaN(v.weight + v.length + v.width + v.height) && (v.length || v.width || v.height))
   const units = items.reduce((t, v) => t + v.quantity, 0)
@@ -440,12 +440,19 @@ function BoxSuggestion({ volumes, onUse }: { volumes: VolumeRow[]; onUse: (v: Vo
     onSuccess: setResult,
     onError: (err) => toast.error(errorMessage(err)),
   })
-  if (units < 2 && !result) return null
+  // Depois de ler o orçamento pelo print: sugere a caixa sozinho (uma ou várias peças).
+  useEffect(() => {
+    if (!autoKey) return
+    const t = setTimeout(() => items.length && suggest.mutate(), 300)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoKey])
+  if (units < 1 && !result) return null
   const products = volumes.filter((v) => v.product).map((v) => `${v.quantity}× ${v.product!.sku}`)
   return (
     <div className="space-y-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted-foreground">Vários itens? O sistema sugere a caixa cadastrada em que tudo cabe, para cotar pelo volume real.</p>
+        <p className="text-muted-foreground">O sistema sugere a caixa cadastrada em que os itens cabem, para cotar pelo volume real.</p>
         <Button type="button" size="sm" variant="outline" disabled={suggest.isPending || !items.length} onClick={() => suggest.mutate()}>
           {suggest.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <PackageIcon aria-hidden />} Sugerir caixa
         </Button>
@@ -690,6 +697,7 @@ function NewQuote() {
   const { can, me } = useAuth()
   const qc = useQueryClient()
   const [unitId, setUnitId] = useState('')
+  const [boxAuto, setBoxAuto] = useState(0)
   const [originZip, setOriginZip] = useState('')
   const [destZip, setDestZip] = useState('')
   // Venda (sai da filial) ou compra (chega do fornecedor): o perfil pode fixar uma das duas.
@@ -1044,6 +1052,20 @@ function NewQuote() {
                         setErpNumber(h.numero)
                       }
                       if (h.vendedor) setSeller(h.vendedor)
+                      // Observação do orçamento vai para as observações da cotação (sem repetir se já estiver lá).
+                      if (h.observacao) setNotes((n) => (n.includes(h.observacao!) ? n : [n.trim(), h.observacao!].filter(Boolean).join('\n').slice(0, 2000)))
+                      // Número do pedido citado na observação (ex.: "PEDIDO ECOMMERCE 0012612935109") vira a referência.
+                      const order = /pedido[^0-9]{0,30}(\d{5,20})/i.exec(h.observacao ?? '')?.[1]
+                      if (order) setReference((r) => r || order)
+                      // Filial que vai enviar: pelo CNPJ de quem emitiu o orçamento.
+                      const emit = (h.cnpjEmitente ?? '').replace(/\D/g, '')
+                      const unit = emit ? ctx?.units.find((u) => u.active && (u.cnpj ?? '').replace(/\D/g, '') === emit) : undefined
+                      if (unit) {
+                        setUnitId(unit.id)
+                        setOriginZip(unit.zip ? maskCep(unit.zip) : '')
+                        toast.info(`Filial de origem: ${unit.name} (CNPJ do orçamento).`)
+                      } else if (emit) toast.warning(`O CNPJ do orçamento (${emit.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}) não é de nenhuma filial cadastrada em Fretes › Filiais: confira a filial de origem.`)
+                      setBoxAuto((n) => n + 1)
                     }}
                   />
                   {can('fretes_tabelas', 'edit') && <BoxesButton />}
@@ -1118,7 +1140,7 @@ function NewQuote() {
                   <option key={b.id} value={b.name}>{`${b.length} × ${b.width} × ${b.height} cm`}</option>
                 ))}
               </datalist>
-              <BoxSuggestion volumes={volumes} onUse={setVolumes} />
+              <BoxSuggestion volumes={volumes} onUse={setVolumes} autoKey={boxAuto} />
               <CarrierTextPanel
                 build={() => {
                   const u = ctx?.units.find((x) => x.id === unitId)
