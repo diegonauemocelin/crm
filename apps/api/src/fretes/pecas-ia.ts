@@ -198,3 +198,64 @@ export function imageMime(buf: Buffer): string | null {
   if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp'
   return null
 }
+
+/** Sugestão de embalagem da IA: peso estimado (com faixa), como embalar e os volumes para cotar. */
+export interface PackingAdvice {
+  /** Peso líquido somado (kg) e o bruto com a embalagem. */
+  netWeight: number | null
+  grossWeight: number | null
+  /** Faixa do peso bruto quando há peças estimadas. */
+  range: [number, number] | null
+  /** Volumes sugeridos para a cotação (caixas cadastradas ou palete). */
+  volumes: { label: string; quantity: number; length: number; width: number; height: number; weight: number }[]
+  /** Como embalar: uma frase por item ou grupo. */
+  steps: string[]
+  /** Alternativa (ex.: em caixas em vez de palete), quando houver. */
+  alternative: string | null
+  /** Aviso sobre a cobrança (peso cubado × real) e o que conferir. */
+  notes: string[]
+}
+
+/** Pedido da sugestão de embalagem: itens com peso/medidas (e de onde vieram) e as caixas cadastradas. */
+export function packingPrompt(items: { descricao: string; referencia: string; quantidade: number; comprimento: number | null; largura: number | null; altura: number | null; peso: number | null; origem: string }[], boxes: { name: string; length: number; width: number; height: number; tare: number; maxWeight: number | null }[]) {
+  return `Você é o responsável pela expedição de uma distribuidora de peças para máquinas pesadas (Brasil).
+
+Sugira como embalar o pedido abaixo para cotar o frete: peso líquido e bruto (com a embalagem), a faixa do peso quando houver peças estimadas, como embalar cada item, e os volumes (quantidade, medidas externas em cm e peso em kg de cada volume).
+Prefira as caixas cadastradas (medidas internas em cm, peso da caixa vazia); use palete (ex.: meio palete 60 x 80 cm, ~5 kg, ou palete 100 x 120 cm, ~20 kg) só para peças pesadas, pontiagudas ou que não caibam bem em caixa. Se houver uma alternativa razoável (ex.: em caixas em vez de palete), descreva em "alternativa".
+Peças com origem ESTIMADO não têm medida confiável: diga isso e dê a faixa. Calcule o peso cubado (C x L x A em cm / 6000 por volume) e diga se a cobrança deve ser pelo peso real ou pelo cubado. Não invente preço, prazo ou transportadora.
+
+Itens (JSON; origem MAGAZORD = cadastro da loja, IA = medida da IA, ESTIMADO = estimativa): ${JSON.stringify(items.slice(0, 60))}
+Caixas cadastradas (JSON): ${JSON.stringify(boxes.slice(0, 30))}
+
+Responda SOMENTE com um JSON (números com ponto decimal):
+{"pesoLiquido":76,"pesoBruto":81,"faixa":[55,115],"volumes":[{"descricao":"Meio palete com as unhas","quantidade":1,"comprimento":80,"largura":60,"altura":40,"peso":81}],"embalagem":["Unhas: deitadas no meio palete, em camadas, com papelão grosso entre elas, cintadas.","Travas: ensacadas numa caixa pequena por cima."],"alternativa":"3 a 4 caixas Nº07 (55 x 42 x 35 cm) com ~20 kg cada.","avisos":["Peso cubado ~50 kg, menor que o real: cobrança pelo peso real.","Pese o volume antes de despachar."]}`
+}
+
+/** Lê a sugestão de embalagem; null se não vier JSON utilizável. */
+export function parsePacking(raw: string): PackingAdvice | null {
+  const m = /\{[\s\S]*\}/.exec(raw.replace(/```(?:json)?/g, ''))
+  if (!m) return null
+  let d: Record<string, unknown>
+  try {
+    d = JSON.parse(m[0]) as Record<string, unknown>
+  } catch {
+    return null
+  }
+  const list = (v: unknown) => (Array.isArray(v) ? v : [])
+  const volumes = list(d.volumes)
+    .map((v: Record<string, unknown>) => ({ label: text(v?.descricao, 120) || 'Volume', quantity: Math.round(num(v?.quantidade, 500) ?? 0), length: num(v?.comprimento, 1000) ?? 0, width: num(v?.largura, 1000) ?? 0, height: num(v?.altura, 1000) ?? 0, weight: num(v?.peso, 30000) ?? 0 }))
+    .filter((v) => v.quantity > 0 && v.length > 0 && v.width > 0 && v.height > 0 && v.weight > 0)
+    .slice(0, 20)
+  const r = list(d.faixa).map((x) => num(x, 100000))
+  const steps = list(d.embalagem).map((s) => text(s, 300)).filter(Boolean).slice(0, 12)
+  if (!volumes.length && !steps.length) return null
+  return {
+    netWeight: num(d.pesoLiquido, 100000),
+    grossWeight: num(d.pesoBruto, 100000),
+    range: r.length === 2 && typeof r[0] === 'number' && typeof r[1] === 'number' && r[0] <= r[1] ? [r[0], r[1]] : null,
+    volumes,
+    steps,
+    alternative: text(d.alternativa, 400) || null,
+    notes: list(d.avisos).map((s) => text(s, 300)).filter(Boolean).slice(0, 6),
+  }
+}

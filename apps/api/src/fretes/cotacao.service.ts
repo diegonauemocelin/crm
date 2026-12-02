@@ -1,5 +1,5 @@
 import { mapLimit } from './limite'
-import { catalogFor, completeMeasures, imageMime, mergePartSources, type PartFromImage, partKeys, PARTS_READ_PROMPT, parsePartsAi, parseQuoteHeader, partsSearchPrompt } from './pecas-ia'
+import { catalogFor, completeMeasures, imageMime, mergePartSources, type PackingAdvice, packingPrompt, type PartFromImage, partKeys, PARTS_READ_PROMPT, parsePacking, parsePartsAi, parseQuoteHeader, partsSearchPrompt } from './pecas-ia'
 import { claudeVision, geminiGrounded } from '../mercado/ia'
 import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
 import { decrypt } from '../common/crypto'
@@ -355,7 +355,18 @@ export class CotacaoService {
       }
     }
     const items = mergePartSources(read, catalog, web)
-    return { header: parseQuoteHeader(r.text), items, sources, model: r.model, provider, warning, fromCatalog: items.filter((i) => i.origem === 'MAGAZORD').length }
+    // 4) Sugestão de embalagem (peso com faixa, caixas cadastradas ou palete, volumes, peso cubado × real).
+    let packing: PackingAdvice | null = null
+    if (items.length && Date.now() < deadline - 20_000) {
+      job.step = `Montando a sugestão de embalagem com as caixas cadastradas…`
+      try {
+        const boxes = (await this.boxes(tenantId)).filter((b) => b.active)
+        packing = parsePacking((await ask(packingPrompt(items.map((i) => ({ descricao: i.descricao, referencia: i.referencia, quantidade: i.quantidade, comprimento: i.comprimento, largura: i.largura, altura: i.altura, peso: i.peso, origem: i.origem ?? 'ESTIMADO' })), boxes))).text)
+      } catch (e) {
+        this.logger.warn(`Sugestão de embalagem: ${(e as Error).message}`)
+      }
+    }
+    return { header: parseQuoteHeader(r.text), items, sources, model: r.model, provider, warning, fromCatalog: items.filter((i) => i.origem === 'MAGAZORD').length, packing }
   }
 
   async boxes(tenantId: string): Promise<FreightBox[]> {

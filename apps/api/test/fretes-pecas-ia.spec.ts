@@ -78,3 +78,14 @@ describe('cabeçalho do orçamento: CNPJ de quem emitiu e observação', () => {
     expect(parseQuoteHeader('{"cabecalho":{"cnpjEmitente":"123","cliente":"X"}}')).toMatchObject({ cnpjEmitente: null })
   })
 })
+
+describe('sugestão de embalagem da IA', () => {
+  it('lê peso com faixa, volumes, como embalar e avisos', async () => {
+    const { packingPrompt, parsePacking } = await import('../src/fretes/pecas-ia')
+    const p = parsePacking('```json\n{"pesoLiquido":76,"pesoBruto":81,"faixa":[55,115],"volumes":[{"descricao":"Meio palete","quantidade":1,"comprimento":80,"largura":60,"altura":40,"peso":81},{"descricao":"sem medida","quantidade":1}],"embalagem":["Unhas no palete"],"alternativa":"3 caixas Nº07","avisos":["Cobrança pelo peso real"]}\n```')
+    expect(p).toMatchObject({ netWeight: 76, grossWeight: 81, range: [55, 115], steps: ['Unhas no palete'], alternative: '3 caixas Nº07', notes: ['Cobrança pelo peso real'] })
+    expect(p!.volumes).toEqual([{ label: 'Meio palete', quantity: 1, length: 80, width: 60, height: 40, weight: 81 }])
+    expect(parsePacking('sem json')).toBeNull()
+    expect(packingPrompt([{ descricao: 'UNHA', referencia: 'XHGET', quantidade: 12, comprimento: null, largura: null, altura: null, peso: 6, origem: 'ESTIMADO' }], [{ name: 'Nº07', length: 55, width: 42, height: 35, tare: 0.8, maxWeight: null }])).toMatch(/Caixas cadastradas \(JSON\): \[\{"name":"Nº07"/)
+  })
+})
