@@ -2915,6 +2915,8 @@ model FreightTableVersion {
   source      String    @default("MANUAL")
   note        String?
   rulesCount  Int       @default(0)
+  /// Cópia das regras em andamento (em segundo plano, em partes): a versão de origem. Vazio = pronta.
+  copyFromId  String?   @db.Uuid
   createdById   String? @db.Uuid
   createdByName String?
   publishedAt   DateTime?

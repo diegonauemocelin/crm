@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common'
 import { AuditService } from '../audit/audit.service'
 import type { RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
@@ -133,12 +133,66 @@ export function validateSettings(s: Partial<CalcSettings>): CalcSettings {
 const RULE_CODE_SET = new Set(RULE_VARIABLES.map((v) => v.code))
 
 /** Tabelas de frete com versões: rascunho editável, publicada imutável, anteriores guardadas para reproduzir cotações. */
+/** Regras copiadas por vez na nova versão (cada parte é um comando curto, sem segurar o banco por minutos). */
+const COPY_CHUNK = 5000
+
 @Injectable()
-export class TabelasService {
+export class TabelasService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(TabelasService.name)
+  private readonly copying = new Set<string>()
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
+
+  /** Cópias de regras interrompidas (o servidor reiniciou no meio): continuam de onde pararam. */
+  onApplicationBootstrap() {
+    setTimeout(() => {
+      void this.prisma.freightTableVersion
+        .findMany({ where: { copyFromId: { not: null } }, select: { id: true } })
+        .then((list) => list.forEach((v) => void this.copyRules(v.id)))
+        .catch((err: unknown) => this.logger.warn(`Cópias de regras pendentes: ${(err as Error).message}`))
+    }, 20_000).unref()
+  }
+
+  /**
+   * Copia as regras da versão de origem para a nova em partes de ~5 mil (pela linha da planilha), cada parte num
+   * comando curto. Antes era um comando só, numa transação de minutos: tabelas grandes (Azul, por CEP) seguravam o banco
+   * e derrubavam o sistema. Continua de onde parou se o servidor reiniciar.
+   */
+  private async copyRules(versionId: string) {
+    if (this.copying.has(versionId)) return
+    this.copying.add(versionId)
+    try {
+      for (;;) {
+        const v = await this.prisma.freightTableVersion.findUnique({ where: { id: versionId }, select: { copyFromId: true } })
+        if (!v?.copyFromId) return
+        const from = v.copyFromId
+        const done = await this.prisma.$queryRaw<{ m: number | null; n: bigint }[]>`SELECT max(line) AS m, count(*) AS n FROM freight_rules WHERE "versionId" = ${versionId}::uuid`
+        const start = done[0]?.m ?? -2147483648
+        const [first] = await this.prisma.$queryRaw<{ line: number }[]>`SELECT min(line) AS line FROM freight_rules WHERE "versionId" = ${from}::uuid AND line > ${start}`
+        const next = await this.prisma.$queryRaw<{ line: number }[]>`SELECT line FROM freight_rules WHERE "versionId" = ${from}::uuid AND line > ${start} ORDER BY line OFFSET ${COPY_CHUNK} LIMIT 1`
+        // Muitas regras na mesma linha (faixas de peso da mesma linha da planilha): copia a linha inteira de uma vez.
+        let end = next[0]?.line ?? null
+        if (end !== null && first?.line !== null && first?.line !== undefined && end === first.line) end = end + 1
+        const copied = first?.line === null || first?.line === undefined ? 0 : end === null
+          ? await this.prisma.$executeRaw`INSERT INTO freight_rules (id, "versionId", line, "cepStart", "cepEnd", uf, city, "cityKey", "weightMin", "weightMax", "deadlineDays", restricted, "values", note)
+              SELECT gen_random_uuid(), ${versionId}::uuid, line, "cepStart", "cepEnd", uf, city, "cityKey", "weightMin", "weightMax", "deadlineDays", restricted, "values", note FROM freight_rules WHERE "versionId" = ${from}::uuid AND line > ${start}`
+          : await this.prisma.$executeRaw`INSERT INTO freight_rules (id, "versionId", line, "cepStart", "cepEnd", uf, city, "cityKey", "weightMin", "weightMax", "deadlineDays", restricted, "values", note)
+              SELECT gen_random_uuid(), ${versionId}::uuid, line, "cepStart", "cepEnd", uf, city, "cityKey", "weightMin", "weightMax", "deadlineDays", restricted, "values", note FROM freight_rules WHERE "versionId" = ${from}::uuid AND line > ${start} AND line < ${end}`
+        const total = Number(done[0]?.n ?? 0) + copied
+        // A versão pode ter sido descartada no meio: updateMany não falha.
+        await this.prisma.freightTableVersion.updateMany({ where: { id: versionId }, data: { rulesCount: total, ...(end === null ? { copyFromId: null } : {}) } })
+        if (end === null) return
+        await new Promise((r) => setTimeout(r, 300))
+      }
+    } catch (err) {
+      this.logger.warn(`Cópia das regras da versão ${versionId}: ${(err as Error).message}`)
+    } finally {
+      this.copying.delete(versionId)
+    }
+  }
 
   private tableView(t: Prisma.FreightTableGetPayload<{ include: { carrier: { select: { id: true; name: true; cnpj: true; active: true } } } }>) {
     return {
@@ -186,11 +240,12 @@ export class TabelasService {
     return v
   }
 
-  private async editableVersion(user: AuthUser, tableId: string, versionId: string) {
+  private async editableVersion(user: AuthUser, tableId: string, versionId: string, allowCopying = false) {
     const t = await this.findTable(user, tableId)
     assertUnitList(user, 'fretes_tabelas', t.unitIds)
     const v = await this.findVersion(user, tableId, versionId)
     if (v.status !== 'RASCUNHO') throw new BadRequestException(`A versão ${v.number} está ${v.status === 'PUBLICADA' ? 'publicada' : 'fechada'} e não muda mais. Crie uma nova versão para alterar.`)
+    if (v.copyFromId && !allowCopying) throw new ConflictException(`Ainda copiando as regras para a versão ${v.number} (${v.rulesCount} até agora). Aguarde terminar: a tela avisa.`)
     return { t, v }
   }
 
@@ -230,9 +285,10 @@ export class TabelasService {
     const versions = await this.prisma.freightTableVersion.findMany({
       where: { tableId: id },
       orderBy: { number: 'desc' },
-      select: { id: true, number: true, status: true, source: true, note: true, rulesCount: true, createdByName: true, createdAt: true, publishedAt: true, publishedByName: true, ctesFrom: true },
+      select: { id: true, number: true, status: true, source: true, note: true, rulesCount: true, createdByName: true, createdAt: true, publishedAt: true, publishedByName: true, ctesFrom: true, copyFromId: true },
     })
-    return { ...this.tableView(t), versions }
+    // Cópia das regras em andamento: o total vem da versão de origem (a tela mostra o progresso).
+    return { ...this.tableView(t), versions: versions.map(({ copyFromId, ...v }) => ({ ...v, copying: copyFromId ? { done: v.rulesCount, total: versions.find((x) => x.id === copyFromId)?.rulesCount ?? null } : null })) }
   }
 
   private async validateTable(user: AuthUser, d: TableInput, current?: { publishedVersionId: string | null }) {
@@ -427,6 +483,8 @@ export class TabelasService {
       source: v.source,
       note: v.note,
       rulesCount: v.rulesCount,
+      // Cópia das regras em andamento: quantas já foram e o total da versão de origem.
+      copying: v.copyFromId ? { done: v.rulesCount, total: (await this.prisma.freightTableVersion.findUnique({ where: { id: v.copyFromId }, select: { rulesCount: true } }))?.rulesCount ?? null } : null,
       components: componentsOf(v.components),
       settings: settingsOf(v.settings),
       ruleVariables: used.map((u) => u.k).sort(),
@@ -464,21 +522,16 @@ export class TabelasService {
           settings: (from?.settings ?? DEFAULT_SETTINGS) as Prisma.InputJsonValue,
           source: opts.source ?? (from ? 'COPIA' : 'MANUAL'),
           note: cleanText(opts.note, 300) || (from ? `Cópia da versão ${from.number}` : null),
-          rulesCount: withRules ? from!.rulesCount : 0,
+          // Regras copiadas depois, em segundo plano e em partes (copyRules).
+          rulesCount: 0,
+          copyFromId: withRules ? from!.id : null,
           createdById: user.id,
           createdByName: user.name,
         },
       })
-      if (withRules) {
-        await tx.$executeRaw`INSERT INTO freight_rules (id, "versionId", line, "cepStart", "cepEnd", uf, city, "cityKey", "weightMin", "weightMax", "deadlineDays", restricted, "values", note)
-          SELECT gen_random_uuid(), ${v.id}::uuid, line, "cepStart", "cepEnd", uf, city, "cityKey", "weightMin", "weightMax", "deadlineDays", restricted, "values", note FROM freight_rules WHERE "versionId" = ${from!.id}::uuid`
-      }
       return v
-    },
-      // Copiar milhares de regras (20 mil levaram 28 s na VPS) passa dos 5 s padrão da transação: até 4 minutos
-      // (abaixo dos 5 minutos do proxy).
-      { timeout: 240_000, maxWait: 30_000 },
-    )
+    })
+    if (withRules) void this.copyRules(v.id)
     await this.audit.byUser(user, ctx, 'frete.versao.criada', 'freight_table', tableId, { versao: v.number, origem: from?.number ?? null, copiouRegras: withRules })
     return this.version(user, tableId, v.id)
   }
@@ -543,10 +596,11 @@ export class TabelasService {
 
   async discard(user: AuthUser, tableId: string, versionId: string, ctx: RequestCtx) {
     assertCan(user, 'fretes_tabelas', 'delete')
-    const { v } = await this.editableVersion(user, tableId, versionId)
+    // Descartar vale também com a cópia das regras em andamento (a cópia para na próxima parte).
+    const { v } = await this.editableVersion(user, tableId, versionId, true)
     await this.prisma.$transaction([
+      this.prisma.freightTableVersion.update({ where: { id: versionId }, data: { status: 'DESCARTADA', rulesCount: 0, copyFromId: null } }),
       this.prisma.freightRule.deleteMany({ where: { versionId } }),
-      this.prisma.freightTableVersion.update({ where: { id: versionId }, data: { status: 'DESCARTADA', rulesCount: 0 } }),
     ])
     await this.audit.byUser(user, ctx, 'frete.versao.descartada', 'freight_table', tableId, { versao: v.number, regras: v.rulesCount })
     return this.get(user, tableId)
