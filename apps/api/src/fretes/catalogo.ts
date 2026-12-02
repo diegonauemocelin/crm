@@ -24,6 +24,7 @@ export const INPUT_VARIABLES: VariableDef[] = [
   { code: 'weight_limit', label: 'Peso-limite da faixa', source: 'ENTRADA', unit: 'kg', help: 'Peso final da faixa usada (ou o inicial, na última faixa "acima de"). Base do excedente.' },
   { code: 'weight_start', label: 'Peso inicial da faixa', source: 'ENTRADA', unit: 'kg' },
   { code: 'deadline', label: 'Prazo da regra', source: 'ENTRADA', unit: 'dias' },
+  { code: 'is_redispatch', label: 'Destino com redespacho', source: 'ENTRADA', unit: '0/1', help: 'Vale 1 quando a cidade de destino está na lista "Redespacho:" da observação da transportadora para o destino. Use como condição da taxa de redespacho.' },
   { code: 'subtotal', label: 'Soma dos componentes anteriores', source: 'ENTRADA', unit: 'R$', help: 'Para taxas sobre o frete: some só o que vem antes na ordem de aplicação.' },
 ]
 

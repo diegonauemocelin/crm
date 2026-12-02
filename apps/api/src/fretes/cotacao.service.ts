@@ -17,7 +17,7 @@ import { cleanText } from '../sugestoes/sugestoes'
 import { allowedUnits, assertCan, assertUnit, unitListWhere } from './acesso'
 import type { Pickup } from './coletas'
 import { cityKey, formatCep, normalizeCep, normalizeUf, ufByCep, validCnpj, validCpf } from './cep'
-import { addBusinessDays, calculate, type CalcResult, matchRule, type Measures, measure, type Volume, weights } from './motor'
+import { addBusinessDays, calculate, isRedispatchCity, type CalcResult, matchRule, type Measures, measure, type Volume, weights } from './motor'
 import { componentsOf, ruleFromRow, settingsOf, todayUtc } from './tabelas.service'
 import type { ComponentDef } from './catalogo'
 import { FEE_LABEL, FEE_ORDER, type FeeCode } from './taxas'
@@ -630,7 +630,7 @@ export class CotacaoService {
     const fees = opts.fees ?? []
     if (fees.length) base.recipientFees = fees
     const sameState = !!p.unit.state && !!p.destUf && p.unit.state === p.destUf
-    const res = calculate(componentsOf(v.components), settings, match, { cargoValue: d.cargoValue, totalValue: d.totalValue, personType: d.personType, measures: m, noInvoice: !!d.noInvoice, sameState, extraComponents: fees, originUf: p.unit.state, destUf: p.destUf, internalRates: p.internalRates, quoteDate: p.quoteDate.toISOString().slice(0, 10), ...(opts.icmsRate !== undefined ? { forceIcmsRate: opts.icmsRate } : {}) })
+    const res = calculate(componentsOf(v.components), settings, match, { cargoValue: d.cargoValue, totalValue: d.totalValue, personType: d.personType, measures: m, noInvoice: !!d.noInvoice, sameState, extraComponents: fees, originUf: p.unit.state, destUf: p.destUf, internalRates: p.internalRates, quoteDate: p.quoteDate.toISOString().slice(0, 10), redispatch: isRedispatchCity(note, p.destCity), ...(opts.icmsRate !== undefined ? { forceIcmsRate: opts.icmsRate } : {}) })
     base.weights = res.weights
     base.components = res.components
     base.warnings.push(...res.warnings)

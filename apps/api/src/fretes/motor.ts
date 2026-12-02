@@ -162,6 +162,25 @@ export interface CalcInput {
   extraComponents?: ComponentDef[]
   /** Data da cotação (ou do CT-e): define se a reforma tributária (CBS/IBS, a partir de 2027) já vale. */
   quoteDate?: string | Date | null
+  /** Cidade de destino atendida por redespacho (lista "Redespacho:" na observação da transportadora). */
+  redispatch?: boolean
+}
+
+const fold = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/**
+ * A cidade de destino está na lista de redespacho da observação da transportadora (ex.: "Redespacho: Campos Verdes,
+ * Crixas")? Sem diferença de acentos e maiúsculas; a lista vai até o fim da linha.
+ */
+export function isRedispatchCity(note: string | null | undefined, city: string | null | undefined) {
+  if (!note || !city) return false
+  const target = fold(city)
+  if (!target) return false
+  for (const m of note.matchAll(/redespacho\s*[:\-]\s*([^\n\r]+)/gi)) {
+    const names = m[1]!.split(/[,;/|]|\s+e\s+/i).map(fold).filter(Boolean)
+    if (names.includes(target)) return true
+  }
+  return false
 }
 
 export interface CalcResult {
@@ -196,6 +215,7 @@ export function calculate(components: ComponentDef[], settings: CalcSettings, ma
     weight_limit: match.weightLimit,
     weight_start: rule.weightMin,
     deadline: rule.deadlineDays ?? 0,
+    is_redispatch: input.redispatch ? 1 : 0,
     subtotal: 0,
   }
   const out: ComponentResult[] = []
@@ -239,6 +259,13 @@ export function calculate(components: ComponentDef[], settings: CalcSettings, ma
       if (e instanceof FormulaError) return fail(`Componente ${c.name}: ${e.message}`)
       throw e
     }
+  }
+  // Destino com redespacho e nenhuma taxa de redespacho na tabela: o valor tende a sair menor que o da transportadora.
+  if (input.redispatch) {
+    const all = [...components, ...(input.extraComponents ?? [])].filter((x) => x.active)
+    const usesRedispatch = (c: ComponentDef) => /is_redispatch|\$redispatch\$/.test(`${c.formula} ${c.condition ?? ''}`)
+    const covered = out.some((o) => !o.skipped && o.value > 0 && all.some((c) => c.code === o.code && usesRedispatch(c)))
+    if (!covered) warnings.push('Destino atendido por redespacho (está na lista de redespacho da transportadora) e a tabela não tem taxa de redespacho: a transportadora pode cobrar a mais e o prazo pode ser maior. Confirme antes de fechar.')
   }
 
   const icmsRate = icmsRateFor(rule, settings, input)
