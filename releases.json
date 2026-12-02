@@ -2,6 +2,29 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.2",
+      "date": "2026-12-02",
+      "title": "Cotação pelo print mais completa: filial, observação e embalagem",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Cotação › Ler orçamento (print): a filial de origem é escolhida pelo CNPJ de quem emitiu o orçamento."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação › Ler orçamento (print): a observação do orçamento vai para as observações da cotação e o número do pedido citado nela vira a referência."
+        },
+        {
+          "type": "novo",
+          "text": "Cotação › Ler orçamento (print): sugestão de embalagem pela IA, com peso estimado (e a faixa), como embalar, caixas cadastradas ou palete, volumes e o aviso de peso cubado × real; dá para usar os volumes sugeridos direto."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação: a caixa cadastrada é sugerida sozinha depois de ler o print, também com uma peça só."
+        }
+      ]
+    },
+    {
       "version": "3.1.1",
       "date": "2026-12-01",
       "title": "Plano de e-mails com IA e aprovação mais simples nas postagens",
