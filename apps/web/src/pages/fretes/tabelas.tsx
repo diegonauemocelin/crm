@@ -71,6 +71,8 @@ export interface VersionRow {
   publishedByName: string | null
   /** Correção: vale na conciliação dos CT-es desde esta data. */
   ctesFrom?: string | null
+  /** Cópia das regras da versão anterior em andamento (em segundo plano). */
+  copying?: { done: number; total: number | null } | null
 }
 type TableDetail = FreightTable & { versions: VersionRow[] }
 type TableListRow = FreightTable & { published: { id: string; number: number; rulesCount: number } | null; draft: { number: number } | null }
@@ -455,7 +457,7 @@ function TableDetailView() {
   const isNew = id === 'nova'
   const [params, setParams] = useSearchParams()
   const tab = params.get('aba') ?? (isNew ? 'dados' : 'regras')
-  const t = useQuery({ queryKey: ['fretes', 'tabela', id], queryFn: () => api.get<TableDetail>(`/fretes/tabelas/${id}`), enabled: !isNew })
+  const t = useQuery({ queryKey: ['fretes', 'tabela', id], queryFn: () => api.get<TableDetail>(`/fretes/tabelas/${id}`), enabled: !isNew, refetchInterval: (q) => (q.state.data?.versions.some((v) => v.copying) ? 3000 : false) })
   const versions = t.data?.versions ?? []
   const defaultVersion = versions.find((v) => v.status === 'RASCUNHO') ?? versions.find((v) => v.id === t.data?.publishedVersionId) ?? versions[0]
   const versionId = params.get('versao') && versions.some((v) => v.id === params.get('versao')) ? params.get('versao')! : defaultVersion?.id
@@ -512,6 +514,12 @@ function TableDetailView() {
           Nenhuma versão publicada: a tabela ainda não entra nas cotações. Importe as regras na aba <b>Histórico de Importação</b> e publique em <b>Versões</b>.
         </p>
       )}
+      {versions.filter((v) => v.copying).map((v) => (
+        <p key={v.id} className="flex items-center gap-2 rounded-md border border-sky-500/40 bg-sky-500/5 p-3 text-sm">
+          <Loader2Icon className="size-4 animate-spin text-sky-600" aria-hidden /> Copiando as regras para a versão {v.number}: {v.copying!.done.toLocaleString('pt-BR')}
+          {v.copying!.total ? ` de ${v.copying!.total.toLocaleString('pt-BR')} (${Math.min(100, Math.round((v.copying!.done / Math.max(1, v.copying!.total)) * 100))}%)` : ''}. Pode continuar usando o sistema; a versão libera para editar quando terminar.
+        </p>
+      ))}
       <CarrierExtras carrierId={d.carrier.id} />
       <Tabs value={tab} onValueChange={(v) => setParam('aba', v)}>
         <TabsList className="flex-wrap">

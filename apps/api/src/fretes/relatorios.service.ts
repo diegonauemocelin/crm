@@ -124,7 +124,7 @@ export class FretesRelatoriosService {
       const rows = await this.prisma.$queryRaw<Record<string, unknown>[]>`
         SELECT COALESCE(fc.name, c."emitName", 'Não cadastrada') AS nome, ${agg},
           (SELECT count(*) FILTER (WHERE s."deliveredAt" IS NOT NULL AND s."expectedDeliveryAt" IS NOT NULL)::int FROM freight_shipments s WHERE s."tenantId" = ${t}::uuid AND s."carrierId" = c."carrierId" AND s."createdAt" >= ${from} AND s."createdAt" < ${end}) AS entregas,
-          (SELECT count(*) FILTER (WHERE s."deliveredAt" IS NOT NULL AND s."expectedDeliveryAt" IS NOT NULL AND (s."deliveredAt" AT TIME ZONE 'America/Sao_Paulo')::date <= s."expectedDeliveryAt")::int FROM freight_shipments s WHERE s."tenantId" = ${t}::uuid AND s."carrierId" = c."carrierId" AND s."createdAt" >= ${from} AND s."createdAt" < ${end}) AS "noPrazo"
+          (SELECT count(*) FILTER (WHERE s."deliveredAt" IS NOT NULL AND s."expectedDeliveryAt" IS NOT NULL AND (s."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo')::date <= s."expectedDeliveryAt")::int FROM freight_shipments s WHERE s."tenantId" = ${t}::uuid AND s."carrierId" = c."carrierId" AND s."createdAt" >= ${from} AND s."createdAt" < ${end}) AS "noPrazo"
         FROM freight_ctes c LEFT JOIN freight_carriers fc ON fc.id = c."carrierId" ${NOTA_JOIN}
         WHERE ${base} GROUP BY 1, c."carrierId" ORDER BY sum(c.total) DESC`
       return {

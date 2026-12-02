@@ -843,6 +843,7 @@ export function ThreadView({ id, onBack, monitor = false, compact = false }: { i
         <div className="flex flex-wrap items-center gap-1.5">{actions}</div>
       </div>
       )}
+      {!monitor && can('chat', 'create') && d.conversation.jid.endsWith('@lid') && !d.conversation.phone && <MergeSuggestion conversationId={d.conversation.id} />}
       {compact && (
         <Sheet open={optionsOpen} onOpenChange={setOptionsOpen}>
           <SheetContent side="bottom" className="max-h-[85svh] overflow-y-auto rounded-t-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]">
@@ -1471,7 +1472,7 @@ function MergeButton({ conversationId }: { conversationId: string }) {
   const [q, setQ] = useState('')
   const list = useQuery({
     queryKey: ['chat-juntar', conversationId, q],
-    queryFn: () => api.get<{ id: string; name: string | null; phone: string | null; lastMessageAt: string | null; lastPreview: string | null }[]>(`/chat/conversas/${conversationId}/juntar?busca=${encodeURIComponent(q)}`),
+    queryFn: () => api.get<{ id: string; name: string | null; phone: string | null; lastMessageAt: string | null; lastPreview: string | null; samePhoto?: boolean }[]>(`/chat/conversas/${conversationId}/juntar?busca=${encodeURIComponent(q)}`),
     enabled: open,
   })
   const merge = useMutation({
@@ -1512,6 +1513,7 @@ function MergeButton({ conversationId }: { conversationId: string }) {
               >
                 <span className="font-medium">{c.name ?? c.phone}</span>
                 {c.phone && <span className="text-muted-foreground"> · {c.phone}</span>}
+                {c.samePhoto && <span className="ml-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">mesma foto</span>}
                 {c.lastPreview && <span className="block truncate text-xs text-muted-foreground">{c.lastPreview}</span>}
               </button>
             ))
@@ -1519,6 +1521,37 @@ function MergeButton({ conversationId }: { conversationId: string }) {
         </div>
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** Conversa "Contato" (só @lid): a conversa com telefone de mesma foto de perfil, para juntar num clique. */
+function MergeSuggestion({ conversationId }: { conversationId: string }) {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const q = useQuery({ queryKey: ['chat-juntar-sugestao', conversationId], queryFn: () => api.get<{ suggestion: { id: string; name: string | null; phone: string | null } | null }>(`/chat/conversas/${conversationId}/juntar-sugestao`), staleTime: 60_000 })
+  const merge = useMutation({
+    mutationFn: (target: string) => api.post<{ id: string }>(`/chat/conversas/${conversationId}/juntar/${target}`),
+    onSuccess: (r) => {
+      toast.success('Conversas juntadas: as mensagens passaram para a conversa do telefone, e as próximas também caem lá.')
+      void qc.invalidateQueries({ queryKey: ['chat-conversas'] })
+      void qc.invalidateQueries({ queryKey: ['chat-conversa'] })
+      navigate(`/chat?conversa=${r.id}`)
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  })
+  const s = q.data?.suggestion
+  if (!s) return null
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm">
+      <UsersIcon className="size-4 shrink-0 text-amber-600" aria-hidden />
+      <span className="min-w-0 flex-1">
+        Parece ser <strong>{s.name ?? s.phone}</strong>
+        {s.name && s.phone ? ` (${s.phone})` : ''}: mesma foto de perfil. O WhatsApp mandou esta conversa sem o telefone.
+      </span>
+      <Button size="sm" disabled={merge.isPending} onClick={() => merge.mutate(s.id)}>
+        {merge.isPending ? <Loader2Icon className="animate-spin" /> : <UsersIcon />} Juntar
+      </Button>
+    </div>
   )
 }
 

@@ -255,6 +255,7 @@ export class ImportacaoService {
       async (tx) => {
         await tx.$executeRaw`SELECT id FROM freight_tables WHERE id = ${t.id}::uuid FOR UPDATE`
         const draft = await tx.freightTableVersion.findFirst({ where: { tableId: t.id, status: 'RASCUNHO' } })
+        if (draft?.copyFromId) throw new ConflictException(`O rascunho da versão ${draft.number} ainda está copiando as regras da versão anterior. Aguarde terminar ou descarte o rascunho.`)
         if (draft && draft.rulesCount > 0) {
           throw new ConflictException(`Já existe o rascunho da versão ${draft.number} com ${draft.rulesCount} regras. Publique ou descarte esse rascunho antes de importar outra planilha.`)
         }

@@ -82,6 +82,19 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     this.retentionTimer.unref()
     setTimeout(() => void this.applyRetention(), 5 * 60_000).unref()
     setTimeout(() => void this.stopAnsweredWaits().catch((err: unknown) => this.logger.warn(`Revisão do tempo de espera: ${(err as Error).message}`)), 60_000).unref()
+    // Conversas "Contato" (só @lid) que já existem: tenta juntar pela foto de perfil (a cada hora).
+    const sweep = () => void this.sweepHidden().catch((err: unknown) => this.logger.warn(`Juntar conversas "Contato": ${(err as Error).message}`))
+    setTimeout(sweep, 3 * 60_000).unref()
+    setInterval(sweep, 3_600_000).unref()
+  }
+
+  /** Conversas "Contato" sem telefone dos últimos 90 dias: as com foto tentam juntar; as sem foto entram na fila da foto. */
+  private async sweepHidden() {
+    const rows = await this.prisma.whatsappConversation.findMany({ where: { jid: { endsWith: '@lid' }, phone: null, category: { not: 'GRUPO' }, lastMessageAt: { gte: new Date(Date.now() - 90 * 86_400_000) } }, select: { id: true, photoFileId: true, photoCheckedAt: true }, take: 500 })
+    for (const r of rows) {
+      if (r.photoFileId) await this.autoMergeByPhoto(r.id)
+      else if (photoDue(r.photoCheckedAt)) this.photos.add(r.id, false)
+    }
   }
 
   /**
@@ -1231,7 +1244,7 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
    * Fotos buscadas uma por vez, com pausa de 2 s entre elas (não enche o WhatsApp de pedidos); a mesma conversa só
    * volta depois de 1 hora se a busca falhar (número desconectado, serviço fora do ar).
    */
-  private readonly photos = new PhotoQueue((id) => this.refreshPhoto(id), { concurrency: 1, delayMs: 2_000, max: 500, cooldownMs: 3_600_000 })
+  private readonly photos = new PhotoQueue((id) => this.refreshPhoto(id).then(() => this.autoMergeByPhoto(id)), { concurrency: 1, delayMs: 2_000, max: 500, cooldownMs: 3_600_000 })
 
   /** Conversas sem foto conferida (ou conferida há mais de 7 dias) entram na fila; a que a pessoa abriu vai na frente. */
   private queuePhotos(rows: { id: string; photoCheckedAt: Date | null }[], first = false) {
@@ -2266,7 +2279,76 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
       take: 15,
       select: { id: true, name: true, phone: true, lastMessageAt: true, lastPreview: true },
     })
-    return rows
+    // Mesma foto de perfil (o mesmo arquivo, byte a byte): quase certo que é a mesma pessoa. Vem primeiro, marcada.
+    const same = term ? [] : await this.samePhoto(conv)
+    const sameIds = new Set(same.map((c) => c.id))
+    return [...same.map((c) => ({ ...c, samePhoto: true })), ...rows.filter((r) => !sameIds.has(r.id)).map((r) => ({ ...r, samePhoto: false }))]
+  }
+
+  /**
+   * Conversa com telefone (do mesmo número de WhatsApp) com a mesma foto de perfil da conversa "Contato" (só @lid).
+   * Compara o tamanho e depois o conteúdo do arquivo. Foto padrão (sem foto) não conta.
+   */
+  private async samePhoto(conv: { id: string; numberId: string; photoFileId: string | null }) {
+    if (!conv.photoFileId) return []
+    const mine = await this.prisma.fileAsset.findUnique({ where: { id: conv.photoFileId }, select: { size: true } })
+    if (!mine) return []
+    const rows = await this.prisma.$queryRaw<{ id: string; photoFileId: string }[]>`
+      SELECT c.id, c."photoFileId" FROM whatsapp_conversations c JOIN file_assets f ON f.id = c."photoFileId"
+      WHERE c."numberId" = ${conv.numberId}::uuid AND c.id <> ${conv.id}::uuid AND c.jid LIKE '%@s.whatsapp.net' AND c.category <> 'GRUPO' AND f.size = ${mine.size}
+      LIMIT 20`
+    if (!rows.length) return []
+    const content = await this.files.read(conv.photoFileId).then((f) => f.content).catch(() => null)
+    if (!content) return []
+    const ids: string[] = []
+    for (const r of rows) if (await this.files.read(r.photoFileId).then((f) => f.content.equals(content)).catch(() => false)) ids.push(r.id)
+    if (!ids.length) return []
+    return this.prisma.whatsappConversation.findMany({ where: { id: { in: ids } }, orderBy: { lastMessageAt: { sort: 'desc', nulls: 'last' } }, select: { id: true, name: true, phone: true, lastMessageAt: true, lastPreview: true } })
+  }
+
+  /**
+   * Junta sozinho a conversa "Contato" (só @lid, sem telefone) com a conversa do telefone quando a foto de perfil é a
+   * mesma (byte a byte) e só uma conversa com telefone do mesmo número de WhatsApp tem essa foto. Foto repetida em mais
+   * de uma conversa (ex.: logotipo de uma empresa com vários contatos) não junta: fica a sugestão para juntar à mão.
+   * Também roda quando a foto que chegou é a da conversa do telefone (procura a "Contato" com a mesma foto).
+   */
+  private async autoMergeByPhoto(id: string) {
+    try {
+      const conv = await this.prisma.whatsappConversation.findUnique({ where: { id } })
+      if (!conv?.photoFileId || conv.category === 'GRUPO') return
+      if (!conv.jid.endsWith('@lid')) {
+        if (!conv.jid.endsWith('@s.whatsapp.net')) return
+        const size = (await this.prisma.fileAsset.findUnique({ where: { id: conv.photoFileId }, select: { size: true } }))?.size
+        if (!size) return
+        const hidden = await this.prisma.$queryRaw<{ id: string }[]>`
+          SELECT c.id FROM whatsapp_conversations c JOIN file_assets f ON f.id = c."photoFileId"
+          WHERE c."numberId" = ${conv.numberId}::uuid AND c.jid LIKE '%@lid' AND c.phone IS NULL AND f.size = ${size} LIMIT 5`
+        for (const h of hidden) await this.autoMergeByPhoto(h.id)
+        return
+      }
+      if (conv.phone) return
+      const same = await this.samePhoto(conv)
+      if (same.length !== 1) return
+      const target = await this.prisma.whatsappConversation.findUnique({ where: { id: same[0]!.id } })
+      // A conversa do telefone já tem outro código escondido: pode ser outra pessoa; não junta sozinho.
+      if (!target || (target.lid && target.lid !== conv.jid)) return
+      const n = await this.prisma.whatsappNumber.findUnique({ where: { id: conv.numberId } })
+      if (!n) return
+      await this.adoptHidden(n, conv.jid, target.jid, target.phone, target)
+      await this.audit.log({ tenantId: conv.tenantId, action: 'chat.conversa_juntada_auto', entity: 'whatsapp_conversation', entityId: target.id, data: { de: conv.id, motivo: 'mesma foto de perfil', contato: target.name ?? target.phone ?? null } }).catch(() => undefined)
+      this.logger.log(`Conversa "Contato" ${conv.id} juntada sozinha à do telefone ${target.id} (mesma foto de perfil).`)
+    } catch (err) {
+      this.logger.warn(`Juntar pela foto (${id}): ${(err as Error).message}`)
+    }
+  }
+
+  /** Sugestão para a conversa "Contato" (só @lid): a única conversa com telefone com a mesma foto de perfil. */
+  async mergeSuggestion(user: AuthUser, id: string) {
+    this.assertAction(user, 'chat', 'create')
+    const conv = await this.load(user, id)
+    if (!conv.jid.endsWith('@lid') || conv.phone) return { suggestion: null }
+    const same = await this.samePhoto(conv)
+    return { suggestion: same.length === 1 ? same[0] : null }
   }
 
   /** Junta a conversa "Contato" (só @lid) com a do telefone certo, no mesmo número: as mensagens passam para lá. */
