@@ -434,7 +434,7 @@ export class LandingService {
           count(*) FILTER (WHERE type = 'scroll') AS scroll, count(*) FILTER (WHERE type = 'cta') AS cta, count(*) FILTER (WHERE type = 'whatsapp') AS whatsapp, count(*) FILTER (WHERE type = 'lead') AS leads
         FROM landing_events WHERE "pageId" = ${p.id}::uuid AND "occurredAt" >= ${start} AND "occurredAt" < ${end} GROUP BY variant ORDER BY variant`,
       this.prisma.$queryRaw<{ day: string; visitors: bigint; leads: bigint }[]>`
-        SELECT to_char(("occurredAt" AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS day, count(DISTINCT visitor) FILTER (WHERE type = 'view') AS visitors, count(*) FILTER (WHERE type = 'lead') AS leads
+        SELECT to_char(("occurredAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS day, count(DISTINCT visitor) FILTER (WHERE type = 'view') AS visitors, count(*) FILTER (WHERE type = 'lead') AS leads
         FROM landing_events WHERE "pageId" = ${p.id}::uuid AND "occurredAt" >= ${start} AND "occurredAt" < ${end} GROUP BY 1 ORDER BY 1`,
       this.prisma.$queryRaw<{ source: string | null; medium: string | null; campaign: string | null; visitors: bigint; cta: bigint; leads: bigint }[]>`
         SELECT source, medium, campaign, count(DISTINCT visitor) FILTER (WHERE type = 'view') AS visitors, count(*) FILTER (WHERE type IN ('cta','whatsapp')) AS cta, count(*) FILTER (WHERE type = 'lead') AS leads

@@ -221,7 +221,7 @@ export class GoogleAdsPanelService {
         WHERE r."tenantId" = ${tenantId}::uuid AND r.kind = 'PRE_VENDAS' AND r."deletedAt" IS NULL AND r."adsVia" IS NOT NULL
           AND r."leadAt" >= ${start} AND r."leadAt" < ${end} GROUP BY 1 ORDER BY 2 DESC`,
       this.prisma.$queryRaw<{ day: string; leads: unknown; sales: unknown }[]>`
-        SELECT to_char("leadAt" AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS day, count(*) AS leads, count(*) FILTER (WHERE "saleStatus" = 'SIM') AS sales
+        SELECT to_char("leadAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS day, count(*) AS leads, count(*) FILTER (WHERE "saleStatus" = 'SIM') AS sales
         FROM service_records WHERE "tenantId" = ${tenantId}::uuid AND kind = 'PRE_VENDAS' AND "deletedAt" IS NULL AND "adsVia" IS NOT NULL
           AND "leadAt" >= ${start} AND "leadAt" < ${end} GROUP BY 1`,
     ])

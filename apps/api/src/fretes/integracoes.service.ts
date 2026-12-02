@@ -300,7 +300,12 @@ export class IntegracoesService {
     const basic = Buffer.from(`${c.user}:${decrypt(c.passwordEnc!)}`).toString('base64')
     const res = await fetch(BRASPRESS_URL, { method: 'POST', headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(braspressBody({ senderDoc: d.senderDoc, recipientDoc: d.recipientDoc, from: d.from, to: d.to, modal: c.modal }, p)), signal: AbortSignal.timeout(TIMEOUT_MS) })
     const body = await res.json().catch(() => null)
-    if (res.status === 401) return [{ ...base, error: 'Braspress recusou o usuário ou a senha da API.' }]
+    if (res.status === 401) {
+      // Mostra o que a Braspress respondeu e o CNPJ que foi como remetente (o acesso da API é ligado ao CNPJ do cliente).
+      const said = parseBraspress(body).error
+      const cnpj = d.senderDoc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+      return [{ ...base, error: `Braspress recusou o acesso (HTTP 401)${said ? `: ${said}` : ''}. Remetente enviado: CNPJ ${cnpj}. Confira o usuário e a senha da API em Fretes › Filiais e integrações e se esse CNPJ está liberado no acesso da Braspress.` }]
+    }
     const r = parseBraspress(body)
     return [{ ...base, price: res.ok ? r.price : null, deadlineDays: r.deadlineDays, error: res.ok ? r.error : (r.error ?? `HTTP ${res.status}`) }]
   }

@@ -279,7 +279,7 @@ export class AssistQueriesService {
       this.prisma.$queryRaw<{ reason: string; n: number }[]>`SELECT "pendingReason" AS reason, COUNT(*)::int AS n FROM assist_questions WHERE ${pend} AND "pendingReason" IS NOT NULL GROUP BY "pendingReason"`,
     ])
     const [perDay, outcome, brands, products, recent] = await Promise.all([
-      this.prisma.$queryRaw<{ day: string; n: number }[]>`SELECT to_char(q."receivedAt" AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS day, COUNT(*)::int AS n FROM assist_questions q ${w} GROUP BY 1 ORDER BY 1`,
+      this.prisma.$queryRaw<{ day: string; n: number }[]>`SELECT to_char(q."receivedAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS day, COUNT(*)::int AS n FROM assist_questions q ${w} GROUP BY 1 ORDER BY 1`,
       this.prisma.$queryRaw<{ ia: number; atendente: number; encaminhadas: number }[]>`
         SELECT COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM assist_attempts a WHERE a."questionId" = q.id AND a."sendStatus" = 'enviada' AND a.origin = 'ia'))::int AS ia,
                COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM assist_attempts a WHERE a."questionId" = q.id AND a."sendStatus" = 'enviada' AND a.origin = 'atendente'))::int AS atendente,

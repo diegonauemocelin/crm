@@ -407,6 +407,12 @@ export class ChatController {
     return this.chat.mergeCandidates(user, id, typeof q === 'string' ? q : '')
   }
 
+  /** Conversa "Contato" (só @lid): a conversa com telefone de mesma foto de perfil, para juntar num clique. */
+  @Get('conversas/:id/juntar-sugestao')
+  mergeSuggestion(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.chat.mergeSuggestion(user, id)
+  }
+
   /** Junta a conversa "Contato" (só @lid) com a do telefone certo. */
   @Post('conversas/:id/juntar/:destino')
   @HttpCode(200)
