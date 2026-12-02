@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRightIcon, DownloadIcon, FileCheck2Icon, FileSpreadsheetIcon, FileTextIcon, LayoutListIcon, Loader2Icon, RefreshCwIcon, SearchIcon, SparklesIcon, StethoscopeIcon, TableIcon, UploadIcon } from 'lucide-react'
+import { ChevronRightIcon, DownloadIcon, BanIcon, FileCheck2Icon, FileSpreadsheetIcon, FolderDownIcon, FileTextIcon, LayoutListIcon, Loader2Icon, RefreshCwIcon, SearchIcon, SparklesIcon, StethoscopeIcon, TableIcon, UploadIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -66,6 +66,10 @@ interface Cte {
   icms: { rate: number | null; value: number | null; base?: number | null } | null
   nfeKeys: string[]
   fiscalStatus: string
+  /** Cancelamento recebido depois do CT-e (ajustar no ERP) e quem conferiu. */
+  cancelledAt?: string | null
+  cancelAckAt?: string | null
+  cancelAckBy?: string | null
   /** Papel da empresa no CT-e (pela raiz do CNPJ). */
   companyRoles?: string[]
   /** MANUAL | SEFAZ */
@@ -147,6 +151,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   const uf = params.get('uf') ?? ''
   const order = params.get('ordem') ?? ''
   const freightPay = params.get('frete') ?? ''
+  const cancelPending = params.get('cancelados') === 'pendentes'
   // Período: atalhos (hoje, 7, 30 e 60 dias) ou datas informadas.
   const period = params.get('periodo') ?? (params.get('de') || params.get('ate') ? 'data' : '')
   const preset = PERIODS.find((x) => x.value === period)?.days
@@ -198,6 +203,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   if (uf) qs.set('uf', uf)
   if (order) qs.set('ordem', order)
   if (freightPay) qs.set('frete', freightPay)
+  if (cancelPending) qs.set('cancelados', 'pendentes')
   if (active.unitId) qs.set('filial', active.unitId)
   const [exporting, setExporting] = useState(false)
   const exportXlsx = async () => {
@@ -212,6 +218,56 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
       setExporting(false)
     }
   }
+  // XMLs do filtro: grava cada um na pasta escolhida (Chrome/Edge); sem essa opção, baixa um .zip.
+  const [xmlBusy, setXmlBusy] = useState<string | null>(null)
+  const exportXmls = async () => {
+    const eq = new URLSearchParams(qs)
+    eq.delete('pagina')
+    const picker = (window as unknown as { showDirectoryPicker?: (o?: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker
+    if (!picker) {
+      setXmlBusy('Gerando o .zip…')
+      try {
+        await api.download(`/fretes/ctes/xmls.zip?${eq}`, `ctes-xml-${today}.zip`)
+      } catch (e) {
+        toast.error(errorMessage(e))
+      } finally {
+        setXmlBusy(null)
+      }
+      return
+    }
+    let dir: FileSystemDirectoryHandle
+    try {
+      dir = await picker({ mode: 'readwrite', id: 'ctes-xml' })
+    } catch {
+      return // cancelou a escolha da pasta
+    }
+    let saved = 0
+    try {
+      for (let part = 1; ; part++) {
+        const r = await api.get<{ total: number; pageSize: number; items: { name: string; xml: string }[] }>(`/fretes/ctes/xmls?${eq}&parte=${part}`)
+        for (const it of r.items) {
+          const fh = await dir.getFileHandle(it.name, { create: true })
+          const w = await fh.createWritable()
+          await w.write(it.xml)
+          await w.close()
+          saved++
+        }
+        setXmlBusy(`Salvando XMLs: ${saved} de ${r.total}…`)
+        if (part * r.pageSize >= r.total || !r.items.length) break
+      }
+      toast.success(`${saved} XML(s) salvos na pasta "${dir.name}". Pronto para importar no Tcar.`)
+    } catch (e) {
+      toast.error(`${saved} XML(s) salvos antes do erro: ${errorMessage(e)}`)
+    } finally {
+      setXmlBusy(null)
+    }
+  }
+  const cancelAlert = useQuery({
+    queryKey: ['fretes', 'ctes', 'cancelados-pendentes', active.unitId ?? ''],
+    queryFn: () => api.get<CteList>(`/fretes/ctes?cancelados=pendentes&pagina=1${active.unitId ? `&filial=${active.unitId}` : ''}`),
+    enabled: !!active.ctx.data && !pendingOnly,
+    staleTime: 60_000,
+  })
   const list = useQuery({
     queryKey: ['fretes', 'ctes', qs.toString()],
     queryFn: () => api.get<CteList>(`/fretes/ctes?${qs}`),
@@ -244,6 +300,11 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
             <Button variant="outline" disabled={exporting} onClick={() => void exportXlsx()} title="Planilha dos CT-es com os filtros desta tela (inclui a chave de acesso)">
               {exporting ? <Loader2Icon className="animate-spin" aria-hidden /> : <FileSpreadsheetIcon aria-hidden />} Exportar Excel
             </Button>
+            <Can module="fretes_cte" action="export">
+              <Button variant="outline" disabled={!!xmlBusy} onClick={() => void exportXmls()} title="Salva os XMLs dos CT-es do filtro numa pasta que você escolhe (para importar no Tcar)">
+                {xmlBusy ? <Loader2Icon className="animate-spin" aria-hidden /> : <FolderDownIcon aria-hidden />} {xmlBusy ?? 'Baixar XMLs'}
+              </Button>
+            </Can>
             <Button variant="outline" asChild title="Padrões que se repetem nos CT-es: o que ajustar nas tabelas e o que pedir à transportadora">
               <Link to="/fretes/diagnostico">
                 <StethoscopeIcon aria-hidden /> Diagnóstico das tabelas
@@ -263,6 +324,27 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
         }
       />
       <SefazNotice />
+      {!pendingOnly && !!cancelAlert.data?.total && !cancelPending && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
+          <BanIcon className="size-5 shrink-0 text-destructive" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <b>{cancelAlert.data.total} CT-e(s) cancelado(s) depois de autorizado(s)</b>: {cancelAlert.data.items.slice(0, 5).map((c) => `nº ${c.number ?? '—'} (${c.carrierName ?? c.emitName ?? '—'})`).join(', ')}
+            {cancelAlert.data.total > 5 ? '…' : ''}. Ajuste no Tcar pelo CT-e correto e marque como conferido.
+          </span>
+          <Button size="sm" variant="destructive" onClick={() => setParam('cancelados', 'pendentes')}>
+            Ver cancelados
+          </Button>
+        </div>
+      )}
+      {cancelPending && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
+          <BanIcon className="size-4 text-destructive" aria-hidden /> Mostrando só os CT-es cancelados depois de autorizados, ainda não conferidos no Tcar.
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setParam('cancelados', '')}>
+            Ver todos
+          </Button>
+        </div>
+      )}
+      {!pendingOnly && <KindLegend />}
       {!pendingOnly && (
         <div className="flex flex-wrap gap-1.5">
           <Button size="sm" variant={!status ? 'secondary' : 'ghost'} onClick={() => setParam('situacao', '')}>
@@ -439,6 +521,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
               {list.data.items.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="font-medium">
+                    <KindDots roles={c.companyRoles} />{' '}
                     <Link className="underline-offset-2 hover:underline" to={`/fretes/ctes/${c.id}`}>
                       {c.number ?? '—'}
                     </Link>
@@ -509,6 +592,70 @@ function shiftDay(day: string, days: number) {
 
 const SHIPPER = ['REMETENTE', 'EXPEDIDOR']
 
+/**
+ * Bolinhas do CT-e: operação (venda: a Usaparts envia, remetente/expedidor; compra: só recebe) e quem paga o frete
+ * (a Usaparts é a tomadora, qualquer unidade, pela raiz do CNPJ; ou o frete é pago por outro).
+ */
+function KindDots({ roles }: { roles?: string[] }) {
+  if (!roles) return null
+  const sale = roles.some((r) => SHIPPER.includes(r))
+  const pays = roles.includes('TOMADOR')
+  return (
+    <span className="inline-flex items-center gap-1 align-middle" title={`${sale ? 'Venda (a Usaparts envia)' : 'Compra (a Usaparts recebe)'} · ${pays ? 'frete pago pela Usaparts (tomadora)' : 'frete pago por outro (cliente ou fornecedor)'}`}>
+      <span className={cn('size-3 rounded-full ring-2 ring-background', sale ? 'bg-emerald-500' : 'bg-sky-500')} aria-label={sale ? 'Venda' : 'Compra'} />
+      <span className={cn('size-3 rounded-full border-2', pays ? 'border-orange-500 bg-orange-500' : 'border-muted-foreground/60 bg-transparent')} aria-label={pays ? 'Pago pela Usaparts' : 'Pago por outro'} />
+    </span>
+  )
+}
+
+function KindLegend() {
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded-full bg-emerald-500" /> Venda (Usaparts envia)</span>
+      <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded-full bg-sky-500" /> Compra (Usaparts recebe)</span>
+      <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded-full bg-orange-500" /> Frete pago pela Usaparts (CIF, qualquer unidade)</span>
+      <span className="inline-flex items-center gap-1.5"><span className="size-3 rounded-full border-2 border-muted-foreground/60" /> Pago por outro (FOB)</span>
+    </p>
+  )
+}
+
+/** CT-e cancelado depois de recebido: ajustar no Tcar e marcar como conferido. */
+function CancelNotice({ cte }: { cte: Cte }) {
+  const qc = useQueryClient()
+  const { can } = useAuth()
+  const ack = useMutation({
+    mutationFn: () => api.post(`/fretes/ctes/${cte.id}/cancelamento-conferido`),
+    onSuccess: () => {
+      toast.success('Marcado como conferido no Tcar.')
+      void qc.invalidateQueries({ queryKey: ['fretes'] })
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  return (
+    <div className={cn('mt-2 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm', cte.cancelAckAt ? 'bg-muted text-muted-foreground' : 'bg-destructive/10 text-destructive')}>
+      <BanIcon className="size-4 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">
+        Cancelado pela transportadora em {dateTime(cte.cancelledAt!)}
+        {cte.cancelAckAt ? ` · conferido no Tcar por ${cte.cancelAckBy ?? '—'} em ${dateTime(cte.cancelAckAt)}` : ' · ajuste no Tcar pelo CT-e correto'}
+      </span>
+      {!cte.cancelAckAt && can('fretes_cte', 'edit') && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={ack.isPending}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            ack.mutate()
+          }}
+        >
+          Conferido no Tcar
+        </Button>
+      )}
+    </div>
+  )
+}
+
 /** Cartão do CT-e, no estilo de leitura rápida: quem, de onde para onde, realizado × previsto e a divergência. */
 function CteCard({ c }: { c: Cte }) {
   const sale = (c.companyRoles ?? []).some((r) => SHIPPER.includes(r)) || !c.companyRoles?.length
@@ -521,6 +668,7 @@ function CteCard({ c }: { c: Cte }) {
     <Link to={`/fretes/ctes/${c.id}`} className="block rounded-xl border bg-card p-4 transition-colors hover:border-primary/40 hover:bg-muted/30">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
+          <KindDots roles={c.companyRoles} />
           <span className="text-lg font-semibold">CT-e {c.number ?? '—'}</span>
           <Badge variant="outline" className={rec?.className}>
             {rec?.label ?? c.recStatus}
@@ -531,6 +679,7 @@ function CteCard({ c }: { c: Cte }) {
           Emitido em {c.issuedAt ? dateTime(c.issuedAt) : '—'} · {sale ? 'Venda' : 'Compra'}{c.companyRoles ? (c.companyRoles.includes('TOMADOR') ? ' · CIF' : ' · FOB') : ''}
         </span>
       </div>
+      {c.fiscalStatus === 'CANCELADO' && c.cancelledAt && <CancelNotice cte={c} />}
       <div className="mt-3 grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-start">
         <div>
           <p className="text-xs text-muted-foreground">Transportadora</p>
@@ -931,7 +1080,8 @@ function CteDetail() {
             <Info label="ICMS" value={c.icms ? `${c.icms.rate === null ? '—' : `${fmtNum(c.icms.rate, 2)}%`} · ${money(c.icms.value)}` : '—'} />
             <Info label="NF-e" value={c.nfeKeys.length ? c.nfeKeys.map(formatKey).join(', ') : '—'} />
             <Info label="Situação fiscal" value={c.fiscalStatus === 'CANCELADO' ? 'Cancelado' : c.source === 'SEFAZ' ? `Capturado na SEFAZ${c.protocol ? ` · protocolo ${c.protocol}` : ''}` : `Não conferido na SEFAZ${c.protocol ? ` · protocolo ${c.protocol}` : ''}`} />
-            <Info label="Papel da empresa" value={c.companyRoles?.length ? c.companyRoles.map((r) => ROLE_LABEL[r] ?? r).join(', ') : 'Não identificado'} />
+            <Info label="Papel da empresa" value={<><KindDots roles={c.companyRoles} /> {c.companyRoles?.length ? c.companyRoles.map((r) => ROLE_LABEL[r] ?? r).join(', ') : 'Não identificado'}</>} />
+            {c.fiscalStatus === 'CANCELADO' && c.cancelledAt && <CancelNotice cte={c} />}
             <Info label="Importado" value={`${dateTime(c.createdAt)} por ${c.importedByName}`} />
             {c.invoice && (
               <Info

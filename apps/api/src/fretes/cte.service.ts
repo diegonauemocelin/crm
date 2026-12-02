@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common'
 import { gunzipSync } from 'node:zlib'
-import { unzipSync } from 'fflate'
+import { unzipSync, zipSync } from 'fflate'
 import { AuditService } from '../audit/audit.service'
 import type { RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
@@ -30,7 +30,10 @@ import { toXlsx } from '../marketing/arquivos'
 const SHIPPER_ROLES = ['REMETENTE', 'EXPEDIDOR']
 const EXPORT_MAX = 20_000
 
-export type CteFilters = { unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB' }
+export type CteFilters = {
+  /** Cancelados depois de recebidos e ainda não conferidos no ERP. */
+  cancelPending?: boolean
+  unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB' }
 
 export const REC_KEY = 'fretes.conciliacao'
 export interface RecSettings {
@@ -153,6 +156,9 @@ export class CteService implements OnApplicationBootstrap {
       id: c.id,
       key: c.key,
       number: c.number,
+      cancelledAt: c.cancelledAt,
+      cancelAckAt: c.cancelAckAt,
+      cancelAckBy: c.cancelAckBy,
       series: c.series,
       issuedAt: c.issuedAt,
       emitCnpj: c.emitCnpj,
@@ -266,7 +272,7 @@ export class CteService implements OnApplicationBootstrap {
           result.ignored.push({ file: d.name, reason: 'Cancelamento de CT-e que ainda não foi importado: guardado, o CT-e entra cancelado quando chegar.' })
           continue
         }
-        await this.prisma.freightCte.update({ where: { id: c.id }, data: { fiscalStatus: 'CANCELADO', recStatus: 'CANCELADO' } })
+        await this.prisma.freightCte.update({ where: { id: c.id }, data: { fiscalStatus: 'CANCELADO', recStatus: 'CANCELADO', cancelledAt: new Date() } })
         await this.audit.byUser(user, ctx, 'frete.cte.cancelado', 'freight_cte', c.id, { chave: c.key, protocolo: cancel.protocol })
         result.cancelled++
         continue
@@ -368,7 +374,7 @@ export class CteService implements OnApplicationBootstrap {
       await this.reconcileOne(user, created.id)
       const pendingCancel = await this.prisma.freightCteCancel.findUnique({ where: { tenantId_key: { tenantId: user.tenantId, key: cte.key } } })
       if (pendingCancel) {
-        await this.prisma.freightCte.update({ where: { id: created.id }, data: { fiscalStatus: 'CANCELADO', recStatus: 'CANCELADO' } })
+        await this.prisma.freightCte.update({ where: { id: created.id }, data: { fiscalStatus: 'CANCELADO', recStatus: 'CANCELADO', cancelledAt: new Date() } })
         await this.prisma.freightCteCancel.delete({ where: { id: pendingCancel.id } })
         await this.audit.byUser(user, ctx, 'frete.cte.cancelado', 'freight_cte', created.id, { chave: cte.key, protocolo: pendingCancel.protocol })
         result.cancelled++
@@ -676,6 +682,7 @@ export class CteService implements OnApplicationBootstrap {
     if (f.decision === 'SEM_DECISAO') and.push({ decision: null })
     else if (f.decision === 'CONTESTACAO_ABERTA') and.push({ contestStatus: 'ABERTA' })
     else if (f.decision) and.push({ decision: f.decision })
+    if (f.cancelPending) and.push({ fiscalStatus: 'CANCELADO', cancelledAt: { not: null }, cancelAckAt: null })
     if (f.pending) and.push({ OR: [{ recStatus: { in: ['DIVERGENTE', 'SEM_REFERENCIA'] }, decision: null }, { contestStatus: 'ABERTA' }] })
     if (f.from) and.push({ issuedAt: { gte: new Date(`${f.from}T00:00:00-03:00`) } })
     if (f.to) and.push({ issuedAt: { lt: new Date(new Date(`${f.to}T00:00:00-03:00`).getTime() + 86_400_000) } })
@@ -904,6 +911,50 @@ export class CteService implements OnApplicationBootstrap {
       errors.push({ model, message: 'resposta vazia' })
     }
     throw new BadRequestException(`O Gemini não respondeu: ${geminiErrors(errors) || 'tente de novo em instantes'}.`)
+  }
+
+  /** Cancelamento conferido no ERP (Tcar): tira o CT-e do aviso. */
+  async ackCancel(user: AuthUser, id: string, ctx: RequestCtx) {
+    assertCan(user, 'fretes_cte', 'edit')
+    const c = await this.find(user, id)
+    if (c.fiscalStatus !== 'CANCELADO') throw new BadRequestException('Este CT-e não está cancelado.')
+    await this.prisma.freightCte.update({ where: { id }, data: { cancelAckAt: new Date(), cancelAckBy: user.name.slice(0, 120) } })
+    await this.audit.byUser(user, ctx, 'frete.cte.cancelamento_conferido', 'freight_cte', id, { chave: c.key, numero: c.number })
+    return { ok: true }
+  }
+
+  /**
+   * XMLs dos CT-es do filtro (para importar no ERP), em páginas de 100. A tela grava cada um na pasta escolhida; sem
+   * essa opção no navegador, baixa um .zip (xmlZip).
+   */
+  async xmlPage(user: AuthUser, f: CteFilters, page: number) {
+    assertCan(user, 'fretes_cte', 'export')
+    const { and } = await this.cteWhere(user, f)
+    const where: Prisma.FreightCteWhereInput = { AND: [...and, { fileId: { not: null } }] }
+    const size = 100
+    const [total, rows] = await Promise.all([
+      this.prisma.freightCte.count({ where }),
+      this.prisma.freightCte.findMany({ where, orderBy: [{ issuedAt: 'desc' }, { id: 'asc' }], skip: (Math.max(1, page) - 1) * size, take: size, select: { key: true, fileId: true } }),
+    ])
+    const items: { name: string; xml: string }[] = []
+    for (const r of rows) {
+      const file = await this.files.read(r.fileId!).catch(() => null)
+      if (file) items.push({ name: `CTe${r.key}.xml`, xml: file.content.toString('utf8') })
+    }
+    return { total, page, pageSize: size, items }
+  }
+
+  /** Os XMLs do filtro num .zip (até 3 mil). */
+  async xmlZip(user: AuthUser, f: CteFilters) {
+    assertCan(user, 'fretes_cte', 'export')
+    const { and } = await this.cteWhere(user, f)
+    const rows = await this.prisma.freightCte.findMany({ where: { AND: [...and, { fileId: { not: null } }] }, orderBy: { issuedAt: 'desc' }, take: 3000, select: { key: true, fileId: true } })
+    const entries: Record<string, Uint8Array> = {}
+    for (const r of rows) {
+      const file = await this.files.read(r.fileId!).catch(() => null)
+      if (file) entries[`CTe${r.key}.xml`] = new Uint8Array(file.content)
+    }
+    return Buffer.from(zipSync(entries, { level: 6 }))
   }
 
   async xml(user: AuthUser, id: string) {

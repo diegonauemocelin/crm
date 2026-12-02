@@ -107,7 +107,13 @@ class CteListDto extends ShipmentListDto {
   @IsOptional() @IsIn(['divergencia']) ordem?: 'divergencia'
   /** CIF: a empresa é a tomadora (paga o frete). FOB: quem paga é outro (cliente, fornecedor). */
   @IsOptional() @IsIn(['CIF', 'FOB']) frete?: 'CIF' | 'FOB'
+  /** pendentes: cancelados depois de recebidos e ainda não conferidos no ERP. */
+  @IsOptional() @IsIn(['pendentes']) cancelados?: 'pendentes'
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) parte?: number
 }
+
+/** Filtros da lista de CT-e (tela, planilha e XMLs). */
+const cteFiltersOf = (q: CteListDto) => ({ unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete, cancelPending: q.cancelados === 'pendentes' })
 
 class DiagDto {
   @IsOptional() @IsUUID() filial?: string
@@ -312,12 +318,28 @@ export class FretesOperacaoController {
 
   @Get('ctes')
   listCtes(@CurrentUser() user: AuthUser, @Query() q: CteListDto) {
-    return this.ctes.list(user, { unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, page: q.pagina, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete })
+    return this.ctes.list(user, { ...cteFiltersOf(q), page: q.pagina })
+  }
+
+  @Get('ctes/xmls')
+  cteXmls(@CurrentUser() user: AuthUser, @Query() q: CteListDto) {
+    return this.ctes.xmlPage(user, cteFiltersOf(q), q.parte ?? 1)
+  }
+
+  @Get('ctes/xmls.zip')
+  async cteXmlZip(@CurrentUser() user: AuthUser, @Query() q: CteListDto, @Res() res: Response) {
+    send(res, `ctes-xml-${new Date().toISOString().slice(0, 10)}.zip`, 'application/zip', await this.ctes.xmlZip(user, cteFiltersOf(q)))
+  }
+
+  @Post('ctes/:id/cancelamento-conferido')
+  @HttpCode(200)
+  ackCancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @ReqContext() ctx: RequestCtx) {
+    return this.ctes.ackCancel(user, id, ctx)
   }
 
   @Get('ctes/exportar')
   async exportCtes(@CurrentUser() user: AuthUser, @Query() q: CteListDto, @Res() res: Response) {
-    const { content } = await this.ctes.exportXlsx(user, { unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete })
+    const { content } = await this.ctes.exportXlsx(user, cteFiltersOf(q))
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     res.setHeader('Content-Disposition', `attachment; filename="ctes-${new Date().toISOString().slice(0, 10)}.xlsx"`)
     res.send(content)
