@@ -2,6 +2,33 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.3",
+      "date": "2026-12-02",
+      "title": "Tabelas grandes sem travar, conversas duplicadas juntas e redespacho",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Fretes › Tabelas: criar nova versão de uma tabela grande (ex.: Azul) não trava mais o sistema. As regras são copiadas em segundo plano, em partes, e a tela mostra o progresso."
+        },
+        {
+          "type": "melhoria",
+          "text": "Chat: a conversa \"Contato\" (o WhatsApp mandou sem o telefone) é juntada sozinha à conversa do telefone quando a foto de perfil é a mesma; quando há dúvida, aparece a sugestão para juntar num clique."
+        },
+        {
+          "type": "novo",
+          "text": "Fretes: destino com redespacho (cidade na lista de redespacho da transportadora) avisa que a tabela não cobra o redespacho, e a variável is_redispatch permite cobrar a taxa só nessas cidades."
+        },
+        {
+          "type": "correcao",
+          "text": "Monitoramento: o gráfico de mensagens por hora e outros relatórios por dia ficaram no horário de Brasília (estavam 3 horas adiantados)."
+        },
+        {
+          "type": "melhoria",
+          "text": "Fretes: erro de acesso da Braspress mostra o motivo e o CNPJ do remetente enviado."
+        }
+      ]
+    },
+    {
       "version": "3.1.2",
       "date": "2026-12-02",
       "title": "Cotação pelo print mais completa: filial, observação e embalagem",
