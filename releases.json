@@ -2,6 +2,25 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.4",
+      "date": "2026-12-02",
+      "title": "XMLs dos CT-es para o Tcar, venda × compra e aviso de cancelados",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Fretes › CT-e: botão Baixar XMLs. Salva os XMLs dos CT-es do filtro numa pasta escolhida (Chrome/Edge), para importar no Tcar; em outros navegadores baixa um .zip."
+        },
+        {
+          "type": "novo",
+          "text": "Fretes › CT-e: bolinhas coloridas em cada CT-e: verde = venda (a Usaparts envia), azul = compra (a Usaparts recebe); laranja = frete pago pela Usaparts (tomadora, qualquer unidade), vazada = pago por outro."
+        },
+        {
+          "type": "novo",
+          "text": "Fretes › CT-e: aviso quando um CT-e já recebido é cancelado pela transportadora (no topo da lista e em Alertas de frete), com o botão Conferido no Tcar."
+        }
+      ]
+    },
+    {
       "version": "3.1.3",
       "date": "2026-12-02",
       "title": "Tabelas grandes sem travar, conversas duplicadas juntas e redespacho",
