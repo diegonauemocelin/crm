@@ -3293,6 +3293,11 @@ model FreightCte {
   nfeKeys       String[]  @default([])
   /// NAO_VERIFICADO | CANCELADO (evento de cancelamento importado). Conferência na SEFAZ entra com a integração.
   fiscalStatus  String    @default("NAO_VERIFICADO")
+  /// Quando o CRM recebeu o cancelamento (evento da SEFAZ ou XML importado): o CT-e pode ter sido lançado antes no ERP.
+  cancelledAt   DateTime?
+  /// Cancelamento conferido no ERP (Tcar): quem marcou e quando. Vazio = aviso pendente.
+  cancelAckAt   DateTime?
+  cancelAckBy   String?
   protocol      String?
   protocolStatus String?
   shipmentId    String?   @db.Uuid

@@ -325,6 +325,9 @@ export class FretesRelatoriosService {
       ])
       if (divergent._count._all) out.push({ kind: 'cte_divergente', severity: 'alta', title: 'CT-es com divergência de cobrança', detail: `Diferença somada de R$ ${(num(divergent._sum.difference) ?? 0).toFixed(2).replace('.', ',')} esperando decisão.`, link: '/fretes/conciliacao', count: divergent._count._all })
       if (noRef) out.push({ kind: 'cte_sem_referencia', severity: 'media', title: 'CT-es sem cotação nem tabela para conferir', detail: 'Cadastre a transportadora/tabela ou ligue o CT-e ao pedido.', link: '/fretes/conciliacao?situacao=SEM_REFERENCIA', count: noRef })
+      // CT-e cancelado depois de recebido: pode já estar lançado no ERP (Tcar) e precisa ser ajustado lá.
+      const cancelled = await this.prisma.freightCte.count({ where: { tenantId: t, ...(units ? { unitId: { in: units } } : {}), fiscalStatus: 'CANCELADO', cancelledAt: { not: null }, cancelAckAt: null } })
+      if (cancelled) out.push({ kind: 'cte_cancelado', severity: 'alta', title: 'CT-es cancelados depois de autorizados', detail: 'A transportadora cancelou o CT-e (geralmente para refazer). Ajuste no Tcar pelo CT-e correto e marque como conferido.', link: '/fretes/ctes?cancelados=pendentes', count: cancelled })
       if (contest) out.push({ kind: 'contestacao_parada', severity: 'media', title: 'Contestações abertas há mais de 15 dias', detail: 'Cobre a resposta da transportadora.', link: '/fretes/conciliacao?decisao=CONTESTACAO_ABERTA', count: contest })
     }
     if (allow('fretes_financeiro')) {
