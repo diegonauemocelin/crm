@@ -77,10 +77,11 @@ type PartAi = { referencia: string; codigo?: string | null; descricao: string; q
  * Print do orçamento: a IA (Claude ou Gemini) lê código (SKU), referência, descrição e quantidade; o peso e as medidas
  * vêm do cadastro da Magazord pelo SKU e, só para o que não estiver lá, da própria IA pela referência (sem pesquisa). Os itens viram volumes editáveis; "Sugerir caixa" escolhe a embalagem.
  */
-type PartsResult = { header: QuoteHeaderAi | null; items: PartAi[]; sources: string[]; provider?: 'claude' | 'gemini'; warning?: string | null; fromCatalog?: number }
-type QuoteHeaderAi = { numero: string | null; vendedor: string | null; cliente: string | null; documento: string | null; cidade: string | null; uf: string | null; cep: string | null; valorTotal: number | null }
+type PackingAi = { netWeight: number | null; grossWeight: number | null; range: [number, number] | null; volumes: { label: string; quantity: number; length: number; width: number; height: number; weight: number }[]; steps: string[]; alternative: string | null; notes: string[] }
+type PartsResult = { header: QuoteHeaderAi | null; items: PartAi[]; sources: string[]; provider?: 'claude' | 'gemini'; warning?: string | null; fromCatalog?: number; packing?: PackingAi | null }
+type QuoteHeaderAi = { numero: string | null; vendedor: string | null; cliente: string | null; documento: string | null; cidade: string | null; uf: string | null; cep: string | null; valorTotal: number | null; cnpjEmitente?: string | null; observacao?: string | null }
 
-function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteHeaderAi | null) => void }) {
+function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteHeaderAi | null, packed?: boolean) => void }) {
   const [open, setOpen] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -215,11 +216,12 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                   </Table>
                   {read.data?.header && (
                     <p className="mt-2 text-xs text-muted-foreground">
-                      Do cabeçalho: {[read.data.header.numero && `orçamento ${read.data.header.numero}`, read.data.header.vendedor && `vendedor ${read.data.header.vendedor}`, read.data.header.cliente, read.data.header.documento, read.data.header.cep && `CEP ${read.data.header.cep}`, read.data.header.valorTotal !== null && money(read.data.header.valorTotal)].filter(Boolean).join(' · ')} (preenche a cotação)
+                      Do cabeçalho: {[read.data.header.cnpjEmitente && `emitido pelo CNPJ ${read.data.header.cnpjEmitente}`, read.data.header.numero && `orçamento ${read.data.header.numero}`, read.data.header.vendedor && `vendedor ${read.data.header.vendedor}`, read.data.header.cliente, read.data.header.documento, read.data.header.cep && `CEP ${read.data.header.cep}`, read.data.header.valorTotal !== null && money(read.data.header.valorTotal)].filter(Boolean).join(' · ')} (preenche a cotação)
                     </p>
                   )}
                   {read.data?.warning && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{read.data.warning}</p>}
                   {items.some((i) => i.estimado) && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Itens ESTIMADOS: medir e pesar antes de despachar.</p>}
+                  {read.data?.packing && <PackingPanel p={read.data.packing} />}
                 </div>
               )}
             </div>
@@ -227,6 +229,22 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
               <Button variant="outline" onClick={close}>
                 Cancelar
               </Button>
+              {items.length > 0 && !!read.data?.packing?.volumes.length && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    onUse(
+                      read.data!.packing!.volumes.map((v) => ({ quantity: String(v.quantity), weight: numText(v.weight), length: numText(v.length), width: numText(v.width), height: numText(v.height), product: { sku: 'embalagem', name: v.label, warning: read.data!.packing!.range ? `Peso estimado (faixa ${fmtNum(read.data!.packing!.range[0])} a ${fmtNum(read.data!.packing!.range[1])} kg): pese antes de despachar` : null } })),
+                      read.data?.header ?? null,
+                      true,
+                    )
+                    toast.success('Volumes da embalagem sugerida. Confira antes de cotar.')
+                    close()
+                  }}
+                >
+                  <PackageIcon aria-hidden /> Usar a embalagem sugerida
+                </Button>
+              )}
               {items.length > 0 ? (
                 <Button
                   onClick={() => {
@@ -241,7 +259,7 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                       })),
                       read.data?.header ?? null,
                     )
-                    toast.success('Peças nos volumes. Clique em "Sugerir caixa" para escolher a embalagem.')
+                    toast.success('Peças nos volumes. A caixa cadastrada é sugerida logo abaixo.')
                     close()
                   }}
                 >
@@ -257,6 +275,45 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
         </Dialog>
       )}
     </>
+  )
+}
+
+/** Sugestão de embalagem da IA: peso com faixa, como embalar, volumes e o aviso de peso cubado × real. */
+function PackingPanel({ p }: { p: PackingAi }) {
+  return (
+    <div className="mt-3 space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
+      <p className="flex flex-wrap items-center gap-2 font-medium">
+        <PackageIcon className="size-4" aria-hidden /> Sugestão de embalagem
+        {p.grossWeight !== null && (
+          <Badge variant="secondary">
+            ~{fmtNum(p.grossWeight)} kg bruto{p.range ? ` (${fmtNum(p.range[0])} a ${fmtNum(p.range[1])} kg)` : ''}
+          </Badge>
+        )}
+        {p.netWeight !== null && <span className="text-xs font-normal text-muted-foreground">líquido ~{fmtNum(p.netWeight)} kg</span>}
+      </p>
+      {p.steps.length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-5 text-muted-foreground">
+          {p.steps.map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+        </ul>
+      )}
+      {p.volumes.length > 0 && (
+        <p>
+          <span className="font-medium">Volumes:</span> {p.volumes.map((v) => `${v.quantity}× ${v.label} ${fmtNum(v.length)}×${fmtNum(v.width)}×${fmtNum(v.height)} cm, ${fmtNum(v.weight)} kg`).join(' · ')}
+        </p>
+      )}
+      {p.alternative && (
+        <p className="text-muted-foreground">
+          <span className="font-medium text-foreground">Alternativa:</span> {p.alternative}
+        </p>
+      )}
+      {p.notes.map((t, i) => (
+        <p key={i} className="text-xs text-amber-700 dark:text-amber-300">
+          {t}
+        </p>
+      ))}
+    </div>
   )
 }
 
@@ -431,7 +488,7 @@ const volNumbers = (v: VolumeRow) => ({ quantity: Number(v.quantity) || 0, weigh
  * Sugere a caixa cadastrada em que os produtos dos volumes cabem e troca os volumes por ela (a cotação passa a usar a
  * medida e o peso da caixa fechada, como a transportadora cobra).
  */
-function BoxSuggestion({ volumes, onUse }: { volumes: VolumeRow[]; onUse: (v: VolumeRow[]) => void }) {
+function BoxSuggestion({ volumes, onUse, autoKey = 0 }: { volumes: VolumeRow[]; onUse: (v: VolumeRow[]) => void; autoKey?: number }) {
   const [result, setResult] = useState<BoxResult | null>(null)
   const items = volumes.map(volNumbers).filter((v) => v.quantity > 0 && !Number.isNaN(v.weight + v.length + v.width + v.height) && (v.length || v.width || v.height))
   const units = items.reduce((t, v) => t + v.quantity, 0)
@@ -440,12 +497,19 @@ function BoxSuggestion({ volumes, onUse }: { volumes: VolumeRow[]; onUse: (v: Vo
     onSuccess: setResult,
     onError: (err) => toast.error(errorMessage(err)),
   })
-  if (units < 2 && !result) return null
+  // Depois de ler o orçamento pelo print: sugere a caixa sozinho (uma ou várias peças).
+  useEffect(() => {
+    if (!autoKey) return
+    const t = setTimeout(() => items.length && suggest.mutate(), 300)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoKey])
+  if (units < 1 && !result) return null
   const products = volumes.filter((v) => v.product).map((v) => `${v.quantity}× ${v.product!.sku}`)
   return (
     <div className="space-y-2 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted-foreground">Vários itens? O sistema sugere a caixa cadastrada em que tudo cabe, para cotar pelo volume real.</p>
+        <p className="text-muted-foreground">O sistema sugere a caixa cadastrada em que os itens cabem, para cotar pelo volume real.</p>
         <Button type="button" size="sm" variant="outline" disabled={suggest.isPending || !items.length} onClick={() => suggest.mutate()}>
           {suggest.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <PackageIcon aria-hidden />} Sugerir caixa
         </Button>
@@ -690,6 +754,7 @@ function NewQuote() {
   const { can, me } = useAuth()
   const qc = useQueryClient()
   const [unitId, setUnitId] = useState('')
+  const [boxAuto, setBoxAuto] = useState(0)
   const [originZip, setOriginZip] = useState('')
   const [destZip, setDestZip] = useState('')
   // Venda (sai da filial) ou compra (chega do fornecedor): o perfil pode fixar uma das duas.
@@ -1025,8 +1090,10 @@ function NewQuote() {
                 <p className="text-sm font-medium">Volumes (medidas em cm, peso em kg por unidade)</p>
                 <div className="flex gap-2">
                   <QuoteImageButton
-                    onUse={(rows, h) => {
+                    onUse={(rows, h, packed) => {
                       setVolumes((prev) => [...prev.filter((v) => v.product || v.weight || v.length || v.width || v.height), ...rows].slice(0, 50))
+                      // Peças soltas: sugere a caixa cadastrada sozinho. Embalagem da IA: os volumes já são as caixas/palete.
+                      if (!packed) setBoxAuto((n) => n + 1)
                       if (!h) return
                       if (h.cep) {
                         setDestZip(maskCep(h.cep))
@@ -1044,6 +1111,19 @@ function NewQuote() {
                         setErpNumber(h.numero)
                       }
                       if (h.vendedor) setSeller(h.vendedor)
+                      // Observação do orçamento vai para as observações da cotação (sem repetir se já estiver lá).
+                      if (h.observacao) setNotes((n) => (n.includes(h.observacao!) ? n : [n.trim(), h.observacao!].filter(Boolean).join('\n').slice(0, 2000)))
+                      // Número do pedido citado na observação (ex.: "PEDIDO ECOMMERCE 0012612935109") vira a referência.
+                      const order = /pedido[^0-9]{0,30}(\d{5,20})/i.exec(h.observacao ?? '')?.[1]
+                      if (order) setReference((r) => r || order)
+                      // Filial que vai enviar: pelo CNPJ de quem emitiu o orçamento.
+                      const emit = (h.cnpjEmitente ?? '').replace(/\D/g, '')
+                      const unit = emit ? ctx?.units.find((u) => u.active && (u.cnpj ?? '').replace(/\D/g, '') === emit) : undefined
+                      if (unit) {
+                        setUnitId(unit.id)
+                        setOriginZip(unit.zip ? maskCep(unit.zip) : '')
+                        toast.info(`Filial de origem: ${unit.name} (CNPJ do orçamento).`)
+                      } else if (emit) toast.warning(`O CNPJ do orçamento (${emit.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}) não é de nenhuma filial cadastrada em Fretes › Filiais: confira a filial de origem.`)
                     }}
                   />
                   {can('fretes_tabelas', 'edit') && <BoxesButton />}
@@ -1118,7 +1198,7 @@ function NewQuote() {
                   <option key={b.id} value={b.name}>{`${b.length} × ${b.width} × ${b.height} cm`}</option>
                 ))}
               </datalist>
-              <BoxSuggestion volumes={volumes} onUse={setVolumes} />
+              <BoxSuggestion volumes={volumes} onUse={setVolumes} autoKey={boxAuto} />
               <CarrierTextPanel
                 build={() => {
                   const u = ctx?.units.find((x) => x.id === unitId)
