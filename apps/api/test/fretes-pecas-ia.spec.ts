@@ -27,7 +27,7 @@ describe('cabeçalho do orçamento (IA)', () => {
   it('lê número, vendedor, cliente, documento, CEP e total', async () => {
     const { parseQuoteHeader } = await import('../src/fretes/pecas-ia')
     const h = parseQuoteHeader('{"cabecalho":{"numero":"126593","vendedor":"101 - E-COMMERCE","cliente":"CLAUDIO","documento":"303.584.618-98","cidade":"Mogi das Cruzes","uf":"sp","cep":"08.717-630","valorTotal":"269,70"},"itens":[]}')
-    expect(h).toEqual({ numero: '126593', vendedor: '101 - E-COMMERCE', cliente: 'CLAUDIO', documento: '30358461898', cidade: 'Mogi das Cruzes', uf: 'SP', cep: '08717630', valorTotal: 269.7 })
+    expect(h).toEqual({ numero: '126593', vendedor: '101 - E-COMMERCE', cliente: 'CLAUDIO', documento: '30358461898', cidade: 'Mogi das Cruzes', uf: 'SP', cep: '08717630', valorTotal: 269.7, cnpjEmitente: null, observacao: null })
     expect(parseQuoteHeader('{"itens":[]}')).toBeNull()
   })
 })
@@ -67,5 +67,25 @@ describe('Magazord: código do orçamento = SKU, referência no nome', () => {
     expect(catalogFor({ referencia: '2277448', codigo: '21839' }, cat)?.sku).toBe('021839')
     expect(catalogFor({ referencia: '2277449', codigo: '099999' }, cat)?.sku).toBe('B')
     expect(catalogFor({ referencia: '123', codigo: null }, cat)).toBeUndefined()
+  })
+})
+
+describe('cabeçalho do orçamento: CNPJ de quem emitiu e observação', () => {
+  it('lê o CNPJ da filial e a observação', async () => {
+    const { parseQuoteHeader } = await import('../src/fretes/pecas-ia')
+    const h = parseQuoteHeader('{"cabecalho":{"cnpjEmitente":"01.704.079/0001-02","cliente":"BEATRIZ","documento":"356.177.578-06","observacao":"***PEDIDO ECOMMERCE 0012612935109***\\n***MERCADO LIVRE***"},"itens":[]}')
+    expect(h).toMatchObject({ cnpjEmitente: '01704079000102', documento: '35617757806', observacao: '***PEDIDO ECOMMERCE 0012612935109*** ***MERCADO LIVRE***' })
+    expect(parseQuoteHeader('{"cabecalho":{"cnpjEmitente":"123","cliente":"X"}}')).toMatchObject({ cnpjEmitente: null })
+  })
+})
+
+describe('sugestão de embalagem da IA', () => {
+  it('lê peso com faixa, volumes, como embalar e avisos', async () => {
+    const { packingPrompt, parsePacking } = await import('../src/fretes/pecas-ia')
+    const p = parsePacking('```json\n{"pesoLiquido":76,"pesoBruto":81,"faixa":[55,115],"volumes":[{"descricao":"Meio palete","quantidade":1,"comprimento":80,"largura":60,"altura":40,"peso":81},{"descricao":"sem medida","quantidade":1}],"embalagem":["Unhas no palete"],"alternativa":"3 caixas Nº07","avisos":["Cobrança pelo peso real"]}\n```')
+    expect(p).toMatchObject({ netWeight: 76, grossWeight: 81, range: [55, 115], steps: ['Unhas no palete'], alternative: '3 caixas Nº07', notes: ['Cobrança pelo peso real'] })
+    expect(p!.volumes).toEqual([{ label: 'Meio palete', quantity: 1, length: 80, width: 60, height: 40, weight: 81 }])
+    expect(parsePacking('sem json')).toBeNull()
+    expect(packingPrompt([{ descricao: 'UNHA', referencia: 'XHGET', quantidade: 12, comprimento: null, largura: null, altura: null, peso: 6, origem: 'ESTIMADO' }], [{ name: 'Nº07', length: 55, width: 42, height: 35, tare: 0.8, maxWeight: null }])).toMatch(/Caixas cadastradas \(JSON\): \[\{"name":"Nº07"/)
   })
 })
