@@ -81,5 +81,7 @@ docker image prune -f --filter "label=com.docker.compose.project=usaparts-crm" >
 # Imagens das versões antigas do CRM: ficam só a atual e a anterior (o rollback volta para ela sem baixar de novo).
 bash "$RAIZ/deploy/limpar-imagens.sh" "$VERSAO" "${ATUAL_TAG:-}" || true
 # Nginx da VPS com o limite de tamanho dos arquivos do chat (só mexe no vhost do CRM).
+# Vigia da Evolution (reinicia o WhatsApp quando para de responder): liga uma vez; quem desligar à mão não é religado.
+if whatsapp_ativo && [ ! -f /etc/cron.d/usaparts-crm-whatsapp-vigia ] && [ ! -f "$ESTADO/whatsapp-vigia.desligado" ]; then bash "$RAIZ/deploy/whatsapp.sh" vigia ligar || true; fi
 [ -f "$RAIZ/deploy/nginx-limite.sh" ] && { bash "$RAIZ/deploy/nginx-limite.sh" || aviso "Não deu para ajustar o Nginx: rode sudo bash deploy/nginx-limite.sh"; }
 ok "Versão $VERSAO no ar."

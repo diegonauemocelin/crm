@@ -841,7 +841,7 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     const link = `${env.appUrl}/catalogo`
     const body = `A cópia diária do catálogo de produtos da Magazord falhou ${PRODUCTS_MAX_ATTEMPTS} vezes hoje. Os preços, o estoque e os produtos dos e-mails continuam como na última cópia. Motivo: ${error}`
     for (const a of admins) {
-      await this.mail.send(tenantId, {
+      await this.mail.sendNotice(tenantId, {
         to: a.email,
         subject: `Catálogo da Magazord não atualizado - ${branding.appName}`,
         text: `Olá, ${a.name}.\n\n${body}\n\nConfira a integração em Configurações → Integrações → Magazord ou tente de novo em Catálogo → Atualizar agora.\n\n${link}`,

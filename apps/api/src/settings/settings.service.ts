@@ -96,8 +96,15 @@ export class SettingsService {
     return this.get(tenantId, 'branding', { ...DEFAULT_BRANDING, ...(name ? { appName: `CRM ${name}`, shortName: name } : {}) })
   }
 
-  smtp(tenantId: string) {
-    return this.get(tenantId, 'smtp', DEFAULT_SMTP)
+  /** Servidor de envio: o principal (campanhas e e-mails a clientes) ou o das notificações do CRM ('avisos'). */
+  smtp(tenantId: string, which: 'principal' | 'avisos' = 'principal') {
+    return this.get(tenantId, which === 'avisos' ? 'smtp_avisos' : 'smtp', DEFAULT_SMTP)
+  }
+
+  /** Remetente das notificações do CRM (senha, avisos, resumos internos): o próprio, se configurado; senão o principal. */
+  async smtpNotices(tenantId: string) {
+    const own = await this.smtp(tenantId, 'avisos')
+    return own.host && own.fromEmail ? own : this.smtp(tenantId)
   }
 }
 

@@ -204,7 +204,7 @@ describe('avisos de segurança por e-mail (Fase 8)', () => {
       refreshToken: { findMany: async () => previousAgents.map((userAgent) => ({ userAgent })), count: async () => total },
       user: { findUnique: async () => ({ tenantId: 't', email: 'ana@usaparts.com.br', name: 'Ana', active: true }) },
     }
-    const mail = { send: async (_t: string, m: { to: string; subject: string; text: string }) => void sent.push(m), simpleTemplate: () => '<html></html>' }
+    const mail = { sendNotice: async (_t: string, m: { to: string; subject: string; text: string }) => void sent.push(m), simpleTemplate: () => '<html></html>' }
     const settings = { branding: async () => ({ appName: 'CRM Usaparts', primaryColor: '#1d4ed8' }) }
     return { service: new SecurityService(prisma as never, mail as never, settings as never, {} as never), sent }
   }

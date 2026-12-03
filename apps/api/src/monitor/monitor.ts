@@ -99,3 +99,37 @@ export function usageLevel(pct: number | null): Level {
   if (pct === null) return 'ok'
   return pct > 90 ? 'problema' : pct > 75 ? 'atencao' : 'ok'
 }
+
+/** Avisos do servidor (Monitoramento › Avisos): quem recebe por e-mail e os limites. */
+export interface ServerAlertConfig {
+  emails: string[]
+  memPct: number
+  diskPct: number
+  /** Avisar quando o backup diário passar de 30 horas sem rodar. */
+  backup: boolean
+}
+
+export const DEFAULT_SERVER_ALERTS: ServerAlertConfig = { emails: [], memPct: 90, diskPct: 85, backup: true }
+
+/** Limpa o que veio da tela: e-mails válidos (até 10), limites entre 50% e 99%. */
+export function normalizeServerAlerts(v: Partial<ServerAlertConfig>): ServerAlertConfig {
+  const pct = (n: unknown, d: number) => (Number.isFinite(Number(n)) ? Math.min(99, Math.max(50, Math.round(Number(n)))) : d)
+  const emails = [...new Set((v.emails ?? []).map((e) => String(e).trim().toLowerCase()).filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))].slice(0, 10)
+  return { emails, memPct: pct(v.memPct, DEFAULT_SERVER_ALERTS.memPct), diskPct: pct(v.diskPct, DEFAULT_SERVER_ALERTS.diskPct), backup: v.backup !== false }
+}
+
+export interface WatchState {
+  since: number | null
+  alertedAt: number | null
+}
+
+/**
+ * Um passo do vigia de um item (memória, disco, WhatsApp, backup): avisa quando o problema dura `afterMs` (pico curto
+ * não avisa), repete a cada `repeatMs` enquanto continuar, e avisa que voltou ao normal só se tinha avisado do problema.
+ */
+export function watchStep(state: WatchState, bad: boolean, now: number, afterMs: number, repeatMs: number): { state: WatchState; send: 'problema' | 'normal' | null } {
+  if (!bad) return { state: { since: null, alertedAt: null }, send: state.alertedAt !== null ? 'normal' : null }
+  const since = state.since ?? now
+  if (now - since >= afterMs && (state.alertedAt === null || now - state.alertedAt >= repeatMs)) return { state: { since, alertedAt: now }, send: 'problema' }
+  return { state: { since, alertedAt: state.alertedAt }, send: null }
+}
