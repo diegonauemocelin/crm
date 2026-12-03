@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRightIcon, DownloadIcon, BanIcon, FileCheck2Icon, FileSpreadsheetIcon, FolderDownIcon, FileTextIcon, LayoutListIcon, Loader2Icon, RefreshCwIcon, SearchIcon, SparklesIcon, StethoscopeIcon, TableIcon, UploadIcon } from 'lucide-react'
+import { ChevronRightIcon, FileDownIcon, DownloadIcon, BanIcon, FileCheck2Icon, FileSpreadsheetIcon, FolderDownIcon, FileTextIcon, LayoutListIcon, Loader2Icon, RefreshCwIcon, SearchIcon, SparklesIcon, StethoscopeIcon, TableIcon, UploadIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -218,48 +218,79 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
       setExporting(false)
     }
   }
-  // XMLs do filtro: grava cada um na pasta escolhida (Chrome/Edge); sem essa opção, baixa um .zip.
+  // XMLs ou PDFs (DACTE) do filtro: grava cada um na pasta escolhida (Chrome/Edge); sem essa opção, baixa um .zip.
   const [xmlBusy, setXmlBusy] = useState<string | null>(null)
-  const exportXmls = async () => {
+  const [pdfBusy, setPdfBusy] = useState<string | null>(null)
+  const exportFiles = async (kind: 'xml' | 'pdf') => {
+    const setBusy = kind === 'xml' ? setXmlBusy : setPdfBusy
+    const label = kind === 'xml' ? 'XML' : 'PDF'
     const eq = new URLSearchParams(qs)
     eq.delete('pagina')
     const picker = (window as unknown as { showDirectoryPicker?: (o?: object) => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker
-    if (!picker) {
-      setXmlBusy('Gerando o .zip…')
+    if (!picker && kind === 'xml') {
+      setBusy('Gerando o .zip…')
       try {
         await api.download(`/fretes/ctes/xmls.zip?${eq}`, `ctes-xml-${today}.zip`)
       } catch (e) {
         toast.error(errorMessage(e))
       } finally {
-        setXmlBusy(null)
+        setBusy(null)
       }
       return
     }
-    let dir: FileSystemDirectoryHandle
-    try {
-      dir = await picker({ mode: 'readwrite', id: 'ctes-xml' })
-    } catch {
-      return // cancelou a escolha da pasta
+    let dir: FileSystemDirectoryHandle | null = null
+    if (picker) {
+      try {
+        dir = await picker({ mode: 'readwrite', id: `ctes-${kind}` })
+      } catch {
+        return // cancelou a escolha da pasta
+      }
     }
+    const pdf = kind === 'pdf' ? await import('@/lib/dacte-pdf') : null
+    const zip: Record<string, Uint8Array> = {}
     let saved = 0
+    let skipped = 0
     try {
       for (let part = 1; ; part++) {
         const r = await api.get<{ total: number; pageSize: number; items: { name: string; xml: string }[] }>(`/fretes/ctes/xmls?${eq}&parte=${part}`)
         for (const it of r.items) {
-          const fh = await dir.getFileHandle(it.name, { create: true })
-          const w = await fh.createWritable()
-          await w.write(it.xml)
-          await w.close()
+          let name = it.name
+          let data: string | Uint8Array = it.xml
+          if (pdf) {
+            const doc = pdf.parseCteXml(it.xml)
+            if (!doc) {
+              skipped++
+              continue
+            }
+            data = await pdf.dactePdf(doc)
+            name = it.name.replace(/\.xml$/i, '.pdf')
+          }
+          if (dir) {
+            const fh = await dir.getFileHandle(name, { create: true })
+            const w = await fh.createWritable()
+            await w.write(data as FileSystemWriteChunkType)
+            await w.close()
+          } else zip[name] = typeof data === 'string' ? new TextEncoder().encode(data) : data
           saved++
         }
-        setXmlBusy(`Salvando XMLs: ${saved} de ${r.total}…`)
+        setBusy(`${dir ? 'Salvando' : 'Gerando'} ${label}s: ${saved} de ${r.total}…`)
         if (part * r.pageSize >= r.total || !r.items.length) break
       }
-      toast.success(`${saved} XML(s) salvos na pasta "${dir.name}". Pronto para importar no Tcar.`)
+      if (!dir) {
+        const { zipSync } = await import('fflate')
+        const blob = new Blob([zipSync(zip, { level: 0 }) as BlobPart], { type: 'application/zip' })
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(blob)
+        a.download = `ctes-${kind}-${today}.zip`
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+      }
+      const extra = skipped ? ` (${skipped} com XML ilegível ficaram de fora)` : ''
+      toast.success(dir ? `${saved} ${label}(s) salvos na pasta "${dir.name}"${extra}.${kind === 'xml' ? ' Pronto para importar no Tcar.' : ''}` : `${saved} ${label}(s) no .zip baixado${extra}.`)
     } catch (e) {
-      toast.error(`${saved} XML(s) salvos antes do erro: ${errorMessage(e)}`)
+      toast.error(`${saved} ${label}(s) salvos antes do erro: ${errorMessage(e)}`)
     } finally {
-      setXmlBusy(null)
+      setBusy(null)
     }
   }
   const cancelAlert = useQuery({
@@ -301,8 +332,11 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
               {exporting ? <Loader2Icon className="animate-spin" aria-hidden /> : <FileSpreadsheetIcon aria-hidden />} Exportar Excel
             </Button>
             <Can module="fretes_cte" action="export">
-              <Button variant="outline" disabled={!!xmlBusy} onClick={() => void exportXmls()} title="Salva os XMLs dos CT-es do filtro numa pasta que você escolhe (para importar no Tcar)">
+              <Button variant="outline" disabled={!!xmlBusy} onClick={() => void exportFiles('xml')} title="Salva os XMLs dos CT-es do filtro numa pasta que você escolhe (para importar no Tcar)">
                 {xmlBusy ? <Loader2Icon className="animate-spin" aria-hidden /> : <FolderDownIcon aria-hidden />} {xmlBusy ?? 'Baixar XMLs'}
+              </Button>
+              <Button variant="outline" disabled={!!pdfBusy} onClick={() => void exportFiles('pdf')} title="Salva o DACTE em PDF de cada CT-e do filtro numa pasta que você escolhe">
+                {pdfBusy ? <Loader2Icon className="animate-spin" aria-hidden /> : <FileDownIcon aria-hidden />} {pdfBusy ?? 'Baixar PDFs'}
               </Button>
             </Can>
             <Button variant="outline" asChild title="Padrões que se repetem nos CT-es: o que ajustar nas tabelas e o que pedir à transportadora">
