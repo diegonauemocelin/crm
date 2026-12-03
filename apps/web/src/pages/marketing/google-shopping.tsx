@@ -50,6 +50,8 @@ interface View {
   units: { id: string; name: string; zip: string | null; city: string | null; state: string | null }[]
   carriers: { id: string; name: string }[]
   totals: { products: number; withSku: number; sent: number; errors: number }
+  /** Motivos de erro mais comuns (os 5 que mais aparecem). */
+  errorReasons?: { reason: string; count: number }[]
   recent: { offerId: string; title: string | null; sku: string | null; states: number; min: number | null; max: number | null; sentAt: string | null; error: string | null }[]
 }
 
@@ -293,6 +295,19 @@ function GoogleShopping() {
                 <strong className="text-lg tabular-nums">{v.totals.errors}</strong>
               </li>
             </ul>
+            {!!v.errorReasons?.length && (
+              <div className="rounded-md border p-2 text-xs">
+                <p className="mb-1 font-medium">Por que há produtos com erro</p>
+                <ul className="space-y-0.5 text-muted-foreground">
+                  {v.errorReasons.map((r) => (
+                    <li key={r.reason} className="flex justify-between gap-3">
+                      <span className="min-w-0 break-words">{r.reason}</span>
+                      <span className="shrink-0 tabular-nums">{r.count}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {v.config.lastRunAt && <p className="text-xs text-muted-foreground">Última rodada: {formatDateTime(v.config.lastRunAt)}</p>}
             {v.config.lastSummary && <p className="text-xs text-muted-foreground">{v.config.lastSummary}</p>}
             {v.regionsMessage && !v.preparing && (

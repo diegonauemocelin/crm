@@ -4,6 +4,7 @@
  * antes de vencer). Cada conta conectada publica com o próprio token, sem depender do token da Meta.
  * O fetch é injetável para os testes.
  */
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Fetcher } from './meta'
 
 export const IG_AUTH_URL = 'https://www.instagram.com/oauth/authorize'
@@ -29,9 +30,13 @@ export interface IgToken {
   issuedAt: string
   connectedBy: string
   lastError: string | null
+  /** IDs da pessoa neste app (os que a Meta manda ao desautorizar ou pedir a exclusão dos dados). */
+  scopedIds?: string[]
 }
 export interface IgConnected {
   userId: string
+  /** IDs da pessoa neste app (token e /me), para achar a conta no pedido de exclusão da Meta. */
+  scopedIds: string[]
   username: string
   accountType: string | null
   token: string
@@ -101,10 +106,12 @@ export class InstagramLogin {
     const long = await this.json(`${IG_GRAPH_ROOT}/access_token?${new URLSearchParams({ grant_type: 'ig_exchange_token', client_secret: app.secret, access_token: shortToken })}`)
     const token = String(long.access_token ?? '')
     if (!token) throw new IgLoginError('O Instagram não devolveu o acesso de longa duração.')
-    const me = await this.json(`${IG_GRAPH}/me?${new URLSearchParams({ fields: 'user_id,username,account_type', access_token: token })}`)
+    const me = await this.json(`${IG_GRAPH}/me?${new URLSearchParams({ fields: 'id,user_id,username,account_type', access_token: token })}`)
     const userId = String(me.user_id ?? '')
     if (!/^\d{5,25}$/.test(userId)) throw new IgLoginError('O Instagram não informou o ID da conta.')
-    return { userId, username: String(me.username ?? ''), accountType: (me.account_type as string | undefined) ?? null, token, expiresAt: new Date(Date.now() + (Number(long.expires_in) || 60 * 86_400) * 1000).toISOString() }
+    const shortUser = (short.data as { user_id?: unknown }[] | undefined)?.[0]?.user_id ?? short.user_id
+    const scopedIds = [...new Set([shortUser, me.id].filter((x) => x !== undefined && x !== null && x !== '').map(String))]
+    return { userId, scopedIds, username: String(me.username ?? ''), accountType: (me.account_type as string | undefined) ?? null, token, expiresAt: new Date(Date.now() + (Number(long.expires_in) || 60 * 86_400) * 1000).toISOString() }
   }
 
   /** Renova o token por mais 60 dias. */
@@ -113,5 +120,27 @@ export class InstagramLogin {
     const next = String(r.access_token ?? '')
     if (!next) throw new IgLoginError('O Instagram não renovou o acesso.')
     return { token: next, expiresAt: new Date(Date.now() + (Number(r.expires_in) || 60 * 86_400) * 1000).toISOString() }
+  }
+}
+
+/**
+ * signed_request que a Meta envia ao desautorizar o app ou pedir a exclusão dos dados: "assinatura.dados" em base64url,
+ * assinatura HMAC-SHA256 dos dados com a chave secreta do app. Devolve os dados (com user_id) ou null se não confere.
+ */
+export function parseSignedRequest(signed: string, secret: string): { user_id?: string; algorithm?: string; issued_at?: number } | null {
+  const [sig, payload] = String(signed ?? '').split('.', 2)
+  if (!sig || !payload) return null
+  const expected = createHmac('sha256', secret).update(payload).digest()
+  const got = Buffer.from(sig.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
+  if (got.length !== expected.length || !timingSafeEqual(got, expected)) return null
+  try {
+    const text = Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
+    const data = JSON.parse(text) as { user_id?: string | number; algorithm?: string; issued_at?: number }
+    if (data.algorithm && String(data.algorithm).toUpperCase() !== 'HMAC-SHA256') return null
+    // ID numérico grande perde dígitos no JSON.parse: lê direto do texto.
+    const raw = /"user_id"\s*:\s*"?(\d+)"?/.exec(text)?.[1]
+    return { ...data, user_id: raw ?? (data.user_id === undefined ? undefined : String(data.user_id)) }
+  } catch {
+    return null
   }
 }

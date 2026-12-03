@@ -1,5 +1,6 @@
+import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { authorizeUrl, cleanCode, IG_GRAPH, igLoginAccounts, InstagramLogin, needsRenewal } from '../src/postagens/instagram-login'
+import { authorizeUrl, cleanCode, IG_GRAPH, igLoginAccounts, InstagramLogin, needsRenewal, parseSignedRequest } from '../src/postagens/instagram-login'
 import { MetaPublisher } from '../src/postagens/meta'
 import { cleanAccounts } from '../src/postagens/postagens'
 
@@ -88,5 +89,23 @@ describe('Postagens: contas conectadas pelo login do Instagram', () => {
       now,
     )
     expect(list).toEqual([{ id: '1', username: 'loja', tokenEnc: 'x' }])
+  })
+})
+
+describe('pedido assinado da Meta (desautorizar e exclusão de dados)', () => {
+  const secret = 'segredo-de-teste'
+  const sign = (data: object | string, key = secret) => {
+    const payload = Buffer.from(typeof data === 'string' ? data : JSON.stringify(data)).toString('base64url')
+    return `${createHmac('sha256', key).update(payload).digest('base64url')}.${payload}`
+  }
+
+  it('aceita a assinatura certa e devolve o user_id', () => {
+    expect(parseSignedRequest(sign('{"algorithm":"HMAC-SHA256","user_id":17841400000000001,"issued_at":1}'), secret)).toMatchObject({ user_id: '17841400000000001' })
+  })
+
+  it('recusa assinatura de outra chave, texto quebrado e algoritmo diferente', () => {
+    expect(parseSignedRequest(sign({ algorithm: 'HMAC-SHA256', user_id: '1' }, 'outra'), secret)).toBeNull()
+    expect(parseSignedRequest('lixo', secret)).toBeNull()
+    expect(parseSignedRequest(sign({ algorithm: 'MD5', user_id: '1' }), secret)).toBeNull()
   })
 })
