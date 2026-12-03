@@ -35,3 +35,18 @@ describe('TW Transportes (SSW)', () => {
     expect(parseSswQuote('<html>erro</html>').error).toBeTruthy()
   })
 })
+
+describe('várias transportadoras do SSW', () => {
+  it('lista a principal e as outras; reconhece cada uma pelo nome no CT-e', async () => {
+    const { onlineIntegrationFor, sswList } = await import('../src/fretes/integracoes')
+    const c = {
+      ssw: { enabled: true, name: 'TW Transportes', domain: 'TWT', login: 'a', passwordEnc: 'x', cnpj: '', goods: 1 },
+      sswMore: [{ enabled: true, name: 'Fabris', domain: 'FAB', login: 'b', passwordEnc: 'y', cnpj: '', goods: 1 }, { enabled: false, name: 'Outra', domain: 'OUT', login: '', passwordEnc: null, cnpj: '', goods: 1 }],
+    }
+    expect(sswList(c).map((x) => x.domain)).toEqual(['TWT', 'FAB', 'OUT'])
+    expect(onlineIntegrationFor(c, 'TRANSPORTES FABRIS LTDA')).toBe('Fabris')
+    expect(onlineIntegrationFor(c, 'TW TRANSPORTES E LOGISTICA')).toBe('TW Transportes')
+    expect(onlineIntegrationFor(c, 'OUTRA TRANSPORTADORA')).toBeNull()
+    expect(sswList(null)).toEqual([])
+  })
+})

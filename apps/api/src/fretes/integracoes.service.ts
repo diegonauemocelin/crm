@@ -32,6 +32,8 @@ import {
   DEFAULT_DHL,
   DEFAULT_RODONAVES,
   DEFAULT_SSW,
+  SSW_MORE_MAX,
+  sswList,
   parseSswQuote,
   SSW_QUOTE_ACTION,
   SSW_QUOTE_URL,
@@ -68,7 +70,8 @@ export interface IntegrationsInput {
   jadlog?: { enabled?: boolean; token?: string | null; cnpj?: string; account?: string; contract?: string; modalities?: { code: number; name: string }[]; delivery?: 'D' | 'R'; cubageFactor?: number }
   rodonaves?: { enabled?: boolean; user?: string; password?: string | null; cnpj?: string; contactName?: string; contactPhone?: string }
   dhl?: { enabled?: boolean; apiKey?: string; apiSecret?: string | null; accountNumber?: string; sandbox?: boolean; scope?: DhlScope }
-  ssw?: { enabled?: boolean; name?: string; domain?: string; login?: string; password?: string | null; cnpj?: string; goods?: number }
+  /** index: 0 = a principal; 1 em diante = as outras transportadoras SSW (a próxima livre cria uma). remove: apaga (só as outras). */
+  ssw?: { index?: number; remove?: boolean; enabled?: boolean; name?: string; domain?: string; login?: string; password?: string | null; cnpj?: string; goods?: number }
 }
 
 /** Cidades de origem e destino (a DHL pede o nome da cidade). */
@@ -111,6 +114,7 @@ export class IntegracoesService {
       rodonaves: (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_RODONAVES, ...(c.rodonaves ?? {}) }),
       dhl: (({ apiSecretEnc, ...rest }) => ({ ...rest, hasSecret: !!apiSecretEnc }))({ ...DEFAULT_DHL, ...(c.dhl ?? {}) }),
       ssw: (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_SSW, ...(c.ssw ?? {}) }),
+      sswMore: (c.sswMore ?? []).map((x) => (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_SSW, ...x })),
     }
   }
 
@@ -197,8 +201,13 @@ export class IntegracoesService {
       if (x.enabled !== undefined) dh.enabled = x.enabled
       if (dh.enabled && (!dh.apiKey || !dh.apiSecretEnc || !dh.accountNumber)) throw new BadRequestException('Para ligar a DHL Express, informe a API Key, a API Secret e o número da conta DHL.')
     }
-    const sw = { ...DEFAULT_SSW, ...(c.ssw ?? {}) }
-    if (d.ssw) {
+    // SSW: a principal (index 0) e as outras transportadoras do sistema SSW (index 1 em diante).
+    const more = (c.sswMore ?? []).map((x) => ({ ...DEFAULT_SSW, ...x }))
+    const idx = d.ssw?.index ?? 0
+    if (d.ssw && (!Number.isInteger(idx) || idx < 0 || idx > Math.min(more.length + 1, SSW_MORE_MAX))) throw new BadRequestException('Transportadora SSW inválida.')
+    if (d.ssw?.remove && idx >= 1) more.splice(idx - 1, 1)
+    const sw = idx === 0 || !d.ssw ? { ...DEFAULT_SSW, ...(c.ssw ?? {}) } : (more[idx - 1] ?? { ...DEFAULT_SSW, name: '', domain: '' })
+    if (d.ssw && !d.ssw.remove) {
       const x = d.ssw
       if (x.name !== undefined) sw.name = x.name.trim().slice(0, 60) || DEFAULT_SSW.name
       if (x.domain !== undefined) sw.domain = x.domain.trim().toUpperCase().slice(0, 10)
@@ -208,9 +217,16 @@ export class IntegracoesService {
       if (x.goods !== undefined) sw.goods = Number.isInteger(x.goods) && x.goods > 0 && x.goods < 100000 ? x.goods : 1
       if (x.enabled !== undefined) sw.enabled = x.enabled
       if (sw.cnpj && sw.cnpj.length !== 14) throw new BadRequestException('CNPJ do pagador inválido (14 dígitos).')
-      if (sw.enabled && (!sw.domain || !sw.login || !sw.passwordEnc)) throw new BadRequestException(`Para ligar a ${sw.name}, informe o domínio, o login e a senha da API (fornecidos pela transportadora).`)
+      if (sw.enabled && (!sw.domain || !sw.login || !sw.passwordEnc)) throw new BadRequestException(`Para ligar a ${sw.name || 'transportadora'}, informe o domínio, o login e a senha da API (fornecidos pela transportadora).`)
+      if (idx >= 1) {
+        if (!sw.name || !sw.domain) throw new BadRequestException('Informe o nome da transportadora e o domínio dela no SSW.')
+        more[idx - 1] = sw
+      }
     }
-    await this.settings.set(user.tenantId, INTEGRATIONS_KEY, { melhorEnvio: me, correios: co, braspress: br, jadlog: jl, rodonaves: rt, dhl: dh, ssw: sw })
+    const main = idx === 0 ? sw : { ...DEFAULT_SSW, ...(c.ssw ?? {}) }
+    const domains = [main, ...more].filter((x) => x.enabled).map((x) => x.domain)
+    if (new Set(domains).size !== domains.length) throw new BadRequestException('Duas transportadoras SSW ligadas com o mesmo domínio.')
+    await this.settings.set(user.tenantId, INTEGRATIONS_KEY, { melhorEnvio: me, correios: co, braspress: br, jadlog: jl, rodonaves: rt, dhl: dh, ssw: main, sswMore: more })
     if (rt.user !== prevRt.user || rt.passwordEnc !== prevRt.passwordEnc) for (const k of [...this.rodonavesTokens.keys()]) if (k.startsWith(`${user.tenantId}|`)) this.rodonavesTokens.delete(k)
     if (co.user !== c.correios.user || co.accessCodeEnc !== c.correios.accessCodeEnc || co.postCard !== c.correios.postCard) this.correiosTokens.delete(user.tenantId)
     await this.audit.byUser(user, ctx, 'frete.integracoes.alteradas', 'settings', INTEGRATIONS_KEY, {
@@ -220,7 +236,7 @@ export class IntegracoesService {
       jadlog: { ligado: jl.enabled, token: d.jadlog?.token !== undefined ? 'alterado' : undefined, cnpj: jl.cnpj, conta: jl.account, contrato: jl.contract, modalidades: jl.modalities.map((m) => m.code), entrega: jl.delivery, cubagem: jl.cubageFactor },
       rodonaves: { ligado: rt.enabled, usuario: rt.user, senha: d.rodonaves?.password !== undefined ? 'alterada' : undefined, cnpj: rt.cnpj, contato: rt.contactName },
       dhl: { ligado: dh.enabled, apiKey: dh.apiKey, apiSecret: d.dhl?.apiSecret !== undefined ? 'alterada' : undefined, conta: dh.accountNumber, teste: dh.sandbox, abrangencia: dh.scope },
-      ssw: { ligado: sw.enabled, nome: sw.name, dominio: sw.domain, login: sw.login, senha: d.ssw?.password !== undefined ? 'alterada' : undefined, cnpj: sw.cnpj, mercadoria: sw.goods },
+      ssw: { transportadora: idx, removida: d.ssw?.remove || undefined, ligado: sw.enabled, nome: sw.name, dominio: sw.domain, login: sw.login, senha: d.ssw?.password !== undefined ? 'alterada' : undefined, cnpj: sw.cnpj, mercadoria: sw.goods },
     })
     return this.view(user)
   }
@@ -464,8 +480,7 @@ export class IntegracoesService {
           : this.dhlRates(dh, { country: 'BR', postalCode: from, city: places.originCity }, { country: 'BR', postalCode: to, city: places.destCity }, false, p).catch((e: unknown) => fail(`DHL Express: ${(e as Error).message}`.slice(0, 200))),
       )
     }
-    if (c.ssw?.enabled && c.ssw.passwordEnc) {
-      const sw = { ...DEFAULT_SSW, ...c.ssw }
+    for (const sw of sswList(c).filter((x) => x.enabled && x.passwordEnc)) {
       jobs.push(this.ssw(sw, { from, to, ...docs }, p).catch((e: unknown) => [{ source: 'SSW' as const, serviceId: '', carrier: sw.name, service: '', price: null, deadlineDays: null, error: `${sw.name}: ${(e as Error).message}`.slice(0, 200) }]))
     }
     if (c.braspress?.enabled && c.braspress.passwordEnc) {

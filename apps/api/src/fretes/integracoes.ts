@@ -33,6 +33,8 @@ export interface IntegrationsConfig {
   rodonaves?: RodonavesConfig
   dhl?: DhlConfig
   ssw?: SswConfig
+  /** Outras transportadoras que usam o SSW (ex.: Fabris), cada uma com o seu domínio, login e senha. */
+  sswMore?: SswConfig[]
   braspress: {
     enabled: boolean
     /** Usuário e senha da API, fornecidos pela Braspress (senha criptografada). */
@@ -536,6 +538,12 @@ export interface SswConfig {
 }
 
 export const DEFAULT_SSW: SswConfig = { enabled: false, name: 'TW Transportes', domain: 'TWT', login: '', passwordEnc: null, cnpj: '', goods: 1 }
+/** Máximo de transportadoras SSW além da principal. */
+export const SSW_MORE_MAX = 9
+
+/** Todas as transportadoras SSW configuradas (a principal e as outras), na ordem da tela. */
+export const sswList = (c: Partial<IntegrationsConfig> | null | undefined): SswConfig[] => [...(c?.ssw ? [{ ...DEFAULT_SSW, ...c.ssw }] : []), ...(c?.sswMore ?? []).map((x) => ({ ...DEFAULT_SSW, ...x }))]
+
 export const SSW_QUOTE_URL = 'https://ssw.inf.br/ws/sswCotacao/index.php'
 export const SSW_QUOTE_ACTION = 'urn:sswinfbr.sswCotacao#cotacao'
 
@@ -608,7 +616,9 @@ export function onlineIntegrationFor(c: Partial<IntegrationsConfig> | null | und
   if (on(c.rodonaves) && /rodonaves/.test(text)) return 'Rodonaves'
   if (on(c.correios) && /correios|empresa brasileira de/.test(text)) return 'Correios'
   if (on(c.dhl) && /\bdhl\b/.test(text)) return 'DHL Express'
-  const ssw = c.ssw?.name?.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/)[0]
-  if (on(c.ssw) && ssw && ssw.length >= 2 && new RegExp(`\\b${ssw.replace(/[^a-z0-9]/g, '')}\\b`).test(text)) return c.ssw!.name
+  for (const sw of sswList(c)) {
+    const first = sw.name?.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/)[0]?.replace(/[^a-z0-9]/g, '')
+    if (on(sw) && first && first.length >= 2 && new RegExp(`\\b${first}\\b`).test(text)) return sw.name
+  }
   return null
 }
