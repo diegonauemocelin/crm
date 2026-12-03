@@ -104,6 +104,7 @@ const pages = {
   analises: () => page(() => import('@/pages/analises-page'), 'AnalisesPage'),
   chat: () => page(() => import('@/pages/chat-page'), 'ChatPage'),
   chatApp: () => page(() => import('@/pages/chat-app'), 'ChatAppPage'),
+  privacidade: () => page(() => import('@/pages/privacidade'), 'PrivacidadePage'),
   cotacaoApp: () => page(() => import('@/pages/cotacao-app'), 'CotacaoAppShell'),
   whatsappDashboard: () => page(() => import('@/pages/whatsapp-dashboard-page'), 'WhatsappDashboardPage'),
   agenda: () => page(() => import('@/pages/agenda-page'), 'AgendaPage'),
@@ -323,6 +324,8 @@ const router = createBrowserRouter([
   { path: '/descadastro/:token', element: <Lazy fullscreen>{pages.unsubscribe()}</Lazy> },
   // Página do cliente no programa de fidelidade (sem login do CRM: link assinado ou código).
   { path: '/meus-pontos', element: <Lazy fullscreen>{pages.meusPontos()}</Lazy> },
+  // Política de privacidade e exclusão de dados (pública: pedida pela Meta na análise do app do Instagram).
+  { path: '/privacidade', element: <Lazy fullscreen>{pages.privacidade()}</Lazy> },
   {
     element: <Protected />,
     errorElement: <RouteError />,
