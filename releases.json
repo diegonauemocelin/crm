@@ -2,6 +2,37 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.7",
+      "date": "2026-12-03",
+      "title": "Painel de fretes para decisão, app de Cotação e correções",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Logística e Fretes › Painel: visão para decisão, com o frete de vendas e de compras sobre o valor da mercadoria, o ICMS dos CT-es, a economia realizada e o dinheiro em jogo, estados de venda e de compra, transportadoras e meses."
+        },
+        {
+          "type": "novo",
+          "text": "Cotação de frete no app do celular (aba Cotar) e app de Cotação para o computador (/cotacao-app, instalado pelo Chrome ou Edge), só com a cotação e o histórico, para quem só cota."
+        },
+        {
+          "type": "melhoria",
+          "text": "Logística e Fretes › Transportadoras: as cidades atendidas são lidas do site também em cartões (ex.: Zanotelli, com a base, a tarifa e as cidades de todos os estados); cidade da lista sem preço na tabela vigente aparece explicada na tela."
+        },
+        {
+          "type": "correcao",
+          "text": "Frete no Google Shopping: nova tentativa quando o Google demora (a rodada não cai mais por tempo esgotado), últimos produtos pela data do cálculo, enviados sem contar os com erro e os motivos dos erros na tela."
+        },
+        {
+          "type": "novo",
+          "text": "Página pública de política de privacidade e exclusão de dados (/privacidade) e os endereços que a Meta chama quando a conta desautoriza o app do Instagram ou pede a exclusão dos dados."
+        },
+        {
+          "type": "correcao",
+          "text": "Chat: juntar a conversa sem telefone (\"Contato\") com a conversa do telefone não dá mais erro quando a mesma mensagem chegou nas duas; as etiquetas também passam para a conversa certa."
+        }
+      ]
+    },
+    {
       "version": "3.1.6",
       "date": "2026-12-03",
       "title": "Central Usaparts, PDFs dos CT-e, frete por canal e vigia do servidor",
