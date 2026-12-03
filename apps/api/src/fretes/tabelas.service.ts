@@ -245,7 +245,7 @@ export class TabelasService implements OnApplicationBootstrap {
     assertUnitList(user, 'fretes_tabelas', t.unitIds)
     const v = await this.findVersion(user, tableId, versionId)
     if (v.status !== 'RASCUNHO') throw new BadRequestException(`A versão ${v.number} está ${v.status === 'PUBLICADA' ? 'publicada' : 'fechada'} e não muda mais. Crie uma nova versão para alterar.`)
-    if (v.copyFromId && !allowCopying) throw new ConflictException(`Ainda copiando as regras para a versão ${v.number} (${v.rulesCount} até agora). Aguarde terminar: a tela avisa.`)
+    if (v.copyFromId && !allowCopying) throw new ConflictException(`Ainda copiando as regras para a versão ${v.number} (${v.rulesCount} até agora). Componentes e parâmetros já podem ser alterados; importar e publicar, só depois que terminar (a faixa azul no topo da tabela mostra o andamento).`)
     return { t, v }
   }
 
@@ -538,7 +538,8 @@ export class TabelasService implements OnApplicationBootstrap {
 
   async updateVersion(user: AuthUser, tableId: string, versionId: string, d: { components?: ComponentDef[]; settings?: Partial<CalcSettings>; note?: string | null }, ctx: RequestCtx) {
     assertCan(user, 'fretes_tabelas', 'edit')
-    const { v } = await this.editableVersion(user, tableId, versionId)
+    // Componentes e parâmetros não mexem nas regras: dá para ajustar enquanto a cópia das regras termina.
+    const { v } = await this.editableVersion(user, tableId, versionId, true)
     const components = d.components ? validateComponents(d.components) : undefined
     const settings = d.settings ? validateSettings({ ...settingsOf(v.settings), ...d.settings }) : undefined
     await this.prisma.freightTableVersion.update({

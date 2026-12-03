@@ -160,8 +160,11 @@ interface OnlineView {
   jadlog: { enabled: boolean; hasToken: boolean; cnpj: string; account: string; contract: string; modalities: { code: number; name: string }[]; delivery: 'D' | 'R'; cubageFactor: number }
   rodonaves?: { enabled: boolean; hasPassword: boolean; user: string; cnpj: string; contactName: string; contactPhone: string }
   dhl?: { enabled: boolean; hasSecret: boolean; apiKey: string; accountNumber: string; sandbox: boolean; scope: DhlScope }
-  ssw?: { enabled: boolean; hasPassword: boolean; name: string; domain: string; login: string; cnpj: string; goods: number }
+  ssw?: SswView
+  /** Outras transportadoras do sistema SSW (ex.: Fabris). */
+  sswMore?: SswView[]
 }
+type SswView = { enabled: boolean; hasPassword: boolean; name: string; domain: string; login: string; cnpj: string; goods: number }
 
 type DhlScope = 'NACIONAL' | 'INTERNACIONAL' | 'AMBOS'
 
@@ -181,7 +184,7 @@ function OnlineQuotes() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, Rodonaves, TW (SSW) e DHL Express
+          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, Rodonaves, transportadoras do SSW (TW, Fabris…) e DHL Express
         </CardTitle>
         <CardDescription>
           Ligadas, a cotação de frete também consulta essas APIs na hora e mostra os valores junto com as tabelas, para comparar. As chaves ficam criptografadas e nunca voltam para a tela.
@@ -195,7 +198,11 @@ function OnlineQuotes() {
             <BraspressForm v={d.braspress} editable={editable} saving={save.isPending} onSave={(b) => save.mutate({ braspress: b })} />
             {d.jadlog && <JadlogForm v={d.jadlog} editable={editable} saving={save.isPending} onSave={(j) => save.mutate({ jadlog: j })} />}
             {d.rodonaves && <RodonavesForm v={d.rodonaves} editable={editable} saving={save.isPending} onSave={(r) => save.mutate({ rodonaves: r })} />}
-            {d.ssw && <SswForm v={d.ssw} editable={editable} saving={save.isPending} onSave={(x) => save.mutate({ ssw: x })} />}
+            {d.ssw && <SswForm key={`ssw-0-${d.ssw.domain}`} v={d.ssw} editable={editable} saving={save.isPending} onSave={(x) => save.mutate({ ssw: { ...x, index: 0 } })} />}
+            {(d.sswMore ?? []).map((x, i) => (
+              <SswForm key={`ssw-${i + 1}-${x.domain}`} v={x} editable={editable} saving={save.isPending} onSave={(b) => save.mutate({ ssw: { ...b, index: i + 1 } })} onRemove={() => confirm(`Remover a ${x.name} das cotações pelo SSW?`) && save.mutate({ ssw: { index: i + 1, remove: true } })} />
+            ))}
+            {editable && d.ssw && (d.sswMore?.length ?? 0) < 9 && <NewSswForm index={(d.sswMore?.length ?? 0) + 1} saving={save.isPending} onSave={(b) => save.mutate({ ssw: b })} />}
             {d.dhl && <DhlForm v={d.dhl} editable={editable} saving={save.isPending} onSave={(x) => save.mutate({ dhl: x })} />}
           </>
         )}
@@ -523,7 +530,7 @@ function RodonavesForm({ v, editable, saving, onSave }: { v: NonNullable<OnlineV
   )
 }
 
-function SswForm({ v, editable, saving, onSave }: { v: NonNullable<OnlineView['ssw']>; editable: boolean; saving: boolean; onSave: (b: Record<string, unknown>) => void }) {
+function SswForm({ v, editable, saving, onSave, onRemove }: { v: SswView; editable: boolean; saving: boolean; onSave: (b: Record<string, unknown>) => void; onRemove?: () => void }) {
   const [name, setName] = useState(v.name)
   const [domain, setDomain] = useState(v.domain)
   const [login, setLogin] = useState(v.login)
@@ -535,10 +542,17 @@ function SswForm({ v, editable, saving, onSave }: { v: NonNullable<OnlineView['s
     <div className="space-y-3 rounded-md border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">{v.name || 'TW Transportes'} (sistema SSW)</p>
-        <StatusBadge enabled={v.enabled} configured={v.hasPassword} />
+        <span className="flex items-center gap-2">
+          <StatusBadge enabled={v.enabled} configured={v.hasPassword} />
+          {editable && onRemove && (
+            <Button size="sm" variant="ghost" className="text-destructive" disabled={saving} onClick={onRemove}>
+              Remover
+            </Button>
+          )}
+        </span>
       </div>
       <p className="text-xs text-muted-foreground">
-        Domínio, login, senha e CNPJ do pagador vêm da TW Transportes depois da solicitação de acesso à API. Serve também para outras transportadoras que usam o sistema SSW (troque o nome e o domínio). Com o CNPJ do destinatário na cotação, a TW confere contribuinte e entrega difícil.
+        Domínio, login, senha e CNPJ do pagador vêm da transportadora depois da solicitação de acesso à API de cotação do SSW. Com o CNPJ do destinatário na cotação, ela confere contribuinte e entrega difícil. O rastreamento pelo SSW (chave da NF-e) já vale para todas as transportadoras do sistema.
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">
@@ -570,6 +584,18 @@ function SswForm({ v, editable, saving, onSave }: { v: NonNullable<OnlineView['s
       {editable && <SaveButtons enabled={v.enabled} saving={saving} onSave={(en) => onSave(body(en))} />}
     </div>
   )
+}
+
+/** Mais uma transportadora do sistema SSW (ex.: Fabris): nome, domínio, login e senha que ela fornecer. */
+function NewSswForm({ index, saving, onSave }: { index: number; saving: boolean; onSave: (b: Record<string, unknown>) => void }) {
+  const [open, setOpen] = useState(false)
+  if (!open)
+    return (
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        + Outra transportadora do SSW (ex.: Fabris)
+      </Button>
+    )
+  return <SswForm key={`novo-${index}`} v={{ enabled: false, hasPassword: false, name: '', domain: '', login: '', cnpj: '', goods: 1 }} editable saving={saving} onSave={(b) => onSave({ ...b, index })} onRemove={() => setOpen(false)} />
 }
 
 const DHL_SCOPES: { value: DhlScope; label: string }[] = [
