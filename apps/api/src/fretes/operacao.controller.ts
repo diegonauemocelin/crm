@@ -20,6 +20,7 @@ import { FretesRelatoriosService, REPORTS } from './relatorios.service'
 import { FretesResumoSemanalService } from './resumo-semanal.service'
 import { PoupancaService } from './poupanca.service'
 import { RastreioService } from './rastreio.service'
+import { TabelasService } from './tabelas.service'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const nullable = ValidateIf((_, v) => v !== null)
@@ -118,6 +119,13 @@ const cteFiltersOf = (q: CteListDto) => ({ unitId: q.filial, carrierId: q.transp
 class DiagDto {
   @IsOptional() @IsUUID() filial?: string
   @IsOptional() @IsUUID() transportadora?: string
+  @IsOptional() @Type(() => Number) @IsInt() @Min(7) @Max(365) dias?: number
+}
+
+class DiagFixDto {
+  @IsUUID() transportadora!: string
+  @IsString() @MaxLength(120) codigo!: string
+  @IsOptional() @IsUUID() filial?: string
   @IsOptional() @Type(() => Number) @IsInt() @Min(7) @Max(365) dias?: number
 }
 
@@ -225,6 +233,7 @@ export class FretesOperacaoController {
     private readonly weekly: FretesResumoSemanalService,
     private readonly wallet: PoupancaService,
     private readonly tracking: RastreioService,
+    private readonly tables: TabelasService,
   ) {}
 
   // ─────────── NF-e (XML) ───────────
@@ -348,6 +357,16 @@ export class FretesOperacaoController {
   @Get('ctes/diagnostico')
   diagnostico(@CurrentUser() user: AuthUser, @Query() q: DiagDto) {
     return this.ctes.diagnostico(user, { unitId: q.filial, carrierId: q.transportadora, days: q.dias })
+  }
+
+  /** Aplica a correção pronta de um achado do diagnóstico (recalculado aqui, não vem da tela) nas tabelas da transportadora. */
+  @Post('ctes/diagnostico/aplicar')
+  @HttpCode(200)
+  async applyDiagFix(@CurrentUser() user: AuthUser, @Body() d: DiagFixDto, @ReqContext() ctx: RequestCtx) {
+    const diag = await this.ctes.diagnostico(user, { unitId: d.filial, carrierId: d.transportadora, days: d.dias })
+    const finding = diag.carriers.find((c) => c.carrierId === d.transportadora)?.findings.find((f) => f.code === d.codigo)
+    if (!finding?.fix) throw new BadRequestException('Esse achado não está mais no diagnóstico (ou não tem correção automática). Atualize a tela.')
+    return this.tables.applyDiagFix(user, d.transportadora, finding.fix, d.filial, ctx)
   }
 
   @Get('ctes/parametros')

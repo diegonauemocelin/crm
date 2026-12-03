@@ -1,6 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ChevronDownIcon,
+  Loader2Icon,
+  SparklesIcon,
   MessageSquareWarningIcon,
   SearchCheckIcon,
   StethoscopeIcon,
@@ -10,6 +12,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { FilialSwitch } from "@/components/fretes/filial-switch";
 import {
+  Can,
   EmptyState,
   ErrorState,
   PageHeader,
@@ -19,7 +22,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useActiveUnit } from "@/lib/fretes";
 import { cn } from "@/lib/utils";
@@ -32,7 +35,9 @@ type Finding = {
   detail: string;
   count: number;
   examples: { id: string; number: string | null }[];
+  fix?: { kind: string; label: string };
 };
+type FixResult = { results: { tableId: string; tableName: string; versionId: string | null; version: number | null; ok: boolean; message: string }[] };
 type Carrier = {
   carrierId: string | null;
   carrierName: string;
@@ -299,6 +304,12 @@ function Diagnostico() {
                                   ))}
                                 </p>
                               )}
+                              {f.fix && c.carrierId && (
+                                <FixBox
+                                  fix={f.fix}
+                                  body={{ transportadora: c.carrierId, codigo: f.code, dias: days, ...(active.unitId ? { filial: active.unitId } : {}) }}
+                                />
+                              )}
                             </div>
                           );
                         })
@@ -316,3 +327,43 @@ function Diagnostico() {
 }
 
 const pct = (a: number, b: number) => `${b ? Math.round((a / b) * 100) : 0}%`;
+
+/** Correção que o diagnóstico aprendeu dos CT-es: aplica com um clique num rascunho de cada tabela, para conferir e publicar. */
+function FixBox({ fix, body }: { fix: { label: string }; body: Record<string, string | number> }) {
+  const apply = useMutation({
+    mutationFn: () => api.post<FixResult>("/fretes/ctes/diagnostico/aplicar", body),
+  });
+  const results = apply.data?.results ?? [];
+  return (
+    <div className="mt-2 rounded-md border border-dashed border-sky-500/50 bg-sky-500/5 p-2.5 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5">
+          <SparklesIcon className="size-4 text-sky-600 dark:text-sky-300" aria-hidden />
+          <span>
+            <span className="font-medium">Correção pronta:</span> {fix.label}
+          </span>
+        </span>
+        <Can module="fretes_tabelas" action="edit">
+          <Button size="sm" variant="outline" disabled={apply.isPending || apply.isSuccess} onClick={() => apply.mutate()} title="Cria (ou usa) o rascunho de cada tabela publicada desta transportadora e aplica a correção. Nada é publicado sozinho.">
+            {apply.isPending && <Loader2Icon className="animate-spin" aria-hidden />}
+            {apply.isSuccess ? "Aplicada no rascunho" : "Aplicar na tabela"}
+          </Button>
+        </Can>
+      </div>
+      {apply.error && <p className="mt-1.5 text-destructive">{errorMessage(apply.error)}</p>}
+      {results.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {results.map((r) => (
+            <li key={r.tableId} className={cn("text-xs", r.ok ? "" : "text-amber-700 dark:text-amber-300")}>
+              <Link to={`/fretes/tabelas/${r.tableId}`} className="font-medium text-primary hover:underline">
+                {r.tableName}
+              </Link>
+              : {r.message}
+              {r.ok && " Confira na aba Componentes e publique."}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
