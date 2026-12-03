@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseRows, type RegionCity } from '../src/fretes/importacao'
 import { privateIp } from '../src/fretes/download'
-import { htmlTableRows, ibgeByCity, parseIbgeSheet, parseRegionsSheet, ufByIbge } from '../src/fretes/regioes'
+import { htmlTableRows, ibgeByCity, parseCardsHtml, parseIbgeSheet, parseRegionsSheet, stateUrls, ufByIbge } from '../src/fretes/regioes'
 
 describe('fretes: regiões da transportadora', () => {
   it('lê a planilha Regiões (cidades pelo IBGE, prazo e dias de entrega)', () => {
@@ -91,5 +91,25 @@ describe('lista de cidades com a coluna UNIDADE e Nº dias (Alfa)', () => {
       ['', '4110409', 'INDIANOPOLIS', 'PR', '64 - CIANORTE', '-', '3', '87235000 a 87239999'],
     ])!
     expect(r.regions[0]).toMatchObject({ code: '64 - CIANORTE', ibge: '4110409', uf: 'PR', deadlineDays: 3 })
+  })
+})
+
+describe('cidades atendidas em cartões (site da transportadora)', () => {
+  const html = `<li class="estado"><a data-id="SC"><h3>Santa Catarina</h3></a></li><li><a data-id="SP"><h3>São Paulo</h3></a></li>
+    <div class="detalhes"><h6> Guarulhos - SÃO (Tarifa 400) </h6><p><b>Cidade: </b>Guarulhos - SP</p>
+    <ul class="list-unstyled"><li> - Guarulhos / SP </li><li> - São Paulo / SP </li></ul></div>
+    <div class="detalhes"><h6>Ribeirão Preto - RBP (Tarifa 430) / RBPI (Tarifa 450)</h6><ul><li>- Ribeirão Preto / SP</li></ul></div>`
+
+  it('lê a base, a tarifa e as cidades de cada unidade', () => {
+    const r = parseCardsHtml(html)!
+    expect(r).toHaveLength(3)
+    expect(r[0]).toMatchObject({ code: 'SÃO', city: 'Guarulhos', uf: 'SP', ibge: '3518800', note: 'Base Guarulhos (SÃO tarifa 400)' })
+    expect(r[2]).toMatchObject({ code: 'RBP', note: 'Base Ribeirão Preto (RBP tarifa 430 / RBPI tarifa 450)' })
+    expect(parseCardsHtml('<table><tr><td>x</td></tr></table>')).toBeNull()
+  })
+
+  it('acha as páginas dos outros estados', () => {
+    expect(stateUrls('https://site.com.br/cidades/?estado=SP', html)).toEqual(['https://site.com.br/cidades/?estado=SP', 'https://site.com.br/cidades/?estado=SC'])
+    expect(stateUrls('https://site.com.br/cidades/', html)).toEqual(['https://site.com.br/cidades/'])
   })
 })

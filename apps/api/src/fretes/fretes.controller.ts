@@ -469,6 +469,11 @@ export class FretesController {
     return this.painel.dashboard(user, { from: q.de, to: q.ate, unitId: q.filial })
   }
 
+  @Get('painel/decisao')
+  decision(@CurrentUser() user: AuthUser, @Query() q: DashboardDto) {
+    return this.painel.decision(user, { from: q.de, to: q.ate, unitId: q.filial })
+  }
+
   @Patch('filiais/:id')
   updateUnit(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UnitDto, @ReqContext() ctx: RequestCtx) {
     return this.painel.updateUnit(user, id, dto, ctx)

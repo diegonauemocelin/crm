@@ -150,12 +150,23 @@ export class MerchantFreteService implements OnApplicationBootstrap, OnModuleDes
       this.lastCall = at
       if (at > Date.now()) await sleep(at - Date.now())
       const token = await this.accessToken(tenantId)
-      const res = await fetch(`${MERCHANT_API}${path}`, {
-        method,
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(30_000),
-      })
+      let res: Response
+      try {
+        res = await fetch(`${MERCHANT_API}${path}`, {
+          method,
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+          body: body ? JSON.stringify(body) : undefined,
+          signal: AbortSignal.timeout(90_000),
+        })
+      } catch (e) {
+        // Google demorou ou a conexão caiu: tenta de novo (até 3 vezes) antes de desistir da rodada.
+        if (attempt < 3) {
+          this.logger.warn(`Merchant API sem resposta em ${method} ${path.split('?')[0]} (${(e as Error).message}): nova tentativa em ${(attempt + 1) * 10} s`)
+          await sleep((attempt + 1) * 10_000)
+          continue
+        }
+        throw new Error(`O Google Merchant Center não respondeu a tempo (${method} ${path.split('?')[0]}), mesmo depois de 3 novas tentativas. A rodada continua na próxima noite (ou clique em Atualizar agora).`)
+      }
       if ((res.status === 429 || res.status === 503) && attempt < waits.length) {
         const after = Number(res.headers.get('retry-after'))
         const wait = Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 120_000) : waits[attempt]!
@@ -196,9 +207,16 @@ export class MerchantFreteService implements OnApplicationBootstrap, OnModuleDes
       this.config(user.tenantId),
       this.settings.get<Ga4Settings>(user.tenantId, 'ga4', DEFAULT_GA4),
       this.prisma.merchantShippingItem.groupBy({ by: ['tenantId'], where: { tenantId: user.tenantId }, _count: { _all: true, sku: true, sentAt: true, error: true } }),
-      this.prisma.merchantShippingItem.findMany({ where: { tenantId: user.tenantId, OR: [{ sentAt: { not: null } }, { error: { not: null } }] }, orderBy: { updatedAt: 'desc' }, take: 30 }),
+      this.prisma.merchantShippingItem.findMany({ where: { tenantId: user.tenantId, sentAt: { not: null } }, orderBy: { sentAt: 'desc' }, take: 30 }),
     ])
     const c = counts[0]?._count
+    // Enviado de verdade: calculado sem erro (o produto com erro também ganha a data, para ir para o fim da fila).
+    const [okSent, reasons] = await Promise.all([
+      this.prisma.merchantShippingItem.count({ where: { tenantId: user.tenantId, sentAt: { not: null }, error: null } }),
+      this.prisma.$queryRaw<{ reason: string; n: bigint }[]>`
+        SELECT left(regexp_replace(error, '[(]SKU [^)]*[)]|[0-9]{5}-[0-9]{3}', '', 'g'), 160) AS reason, count(*) AS n
+        FROM merchant_shipping_items WHERE "tenantId" = ${user.tenantId}::uuid AND error IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 5`,
+    ])
     const [units, carriers] = await Promise.all([
       this.prisma.unit.findMany({ where: { tenantId: user.tenantId, active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, zip: true, city: true, state: true } }),
       this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, active: true, kind: 'TRANSPORTADORA' }, orderBy: { name: 'asc' }, select: { id: true, name: true }, take: 200 }),
@@ -212,7 +230,8 @@ export class MerchantFreteService implements OnApplicationBootstrap, OnModuleDes
       // Conta preparada com as regiões antigas (um estado inteiro): falta criar as de capital e interior.
       regionsOutdated: !!cfg.dataSource && !regionsReady(cfg),
       regionsMessage: cfg.dataSource && !regionsReady(cfg) ? REGIONS_OUTDATED_MSG : null,
-      totals: { products: c?._all ?? 0, withSku: c?.sku ?? 0, sent: c?.sentAt ?? 0, errors: c?.error ?? 0 },
+      totals: { products: c?._all ?? 0, withSku: c?.sku ?? 0, sent: okSent, errors: c?.error ?? 0 },
+      errorReasons: reasons.map((r) => ({ reason: r.reason.trim(), count: Number(r.n) })),
       estimate: estimateRun(cfg, cfg.source === 'crm' ? (c?.sku ?? 0) : Math.min(cfg.batchSize, c?.sku || cfg.batchSize)),
       units,
       carriers,
@@ -405,9 +424,16 @@ export class MerchantFreteService implements OnApplicationBootstrap, OnModuleDes
       }
       const store = await this.prisma.storeProduct.findMany({ where: { tenantId, active: true }, select: { externalId: true, code: true, path: true, url: true, price: true, stock: true, weightKg: true, heightCm: true, widthCm: true, lengthCm: true } })
       const bySku = new Map(store.map((s) => [s.externalId, s]))
+      // Só grava o que mudou (título ou ligação com a Magazord): a lista de "Últimos produtos" segue o cálculo, não a leitura.
+      const known = new Map(
+        (await this.prisma.merchantShippingItem.findMany({ where: { tenantId }, select: { offerId: true, contentLanguage: true, feedLabel: true, title: true, sku: true } })).map((k) => [`${k.offerId}|${k.contentLanguage}|${k.feedLabel}`, k]),
+      )
       for (const p of products) {
         if (!p.offerId || !p.contentLanguage || !p.feedLabel) continue
         const sku = matchSku({ offerId: p.offerId, link: p.productAttributes?.link }, store)
+        const title = p.productAttributes?.title?.slice(0, 300) ?? null
+        const old = known.get(`${p.offerId}|${p.contentLanguage}|${p.feedLabel}`)
+        if (old && old.sku === sku && old.title === title) continue
         const key = { tenantId_offerId_contentLanguage_feedLabel: { tenantId, offerId: p.offerId, contentLanguage: p.contentLanguage, feedLabel: p.feedLabel } }
         await this.prisma.merchantShippingItem.upsert({
           where: key,

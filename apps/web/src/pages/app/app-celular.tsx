@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PasskeySection } from '@/components/passkey'
-import { ActivityIcon, BarChart3Icon, TruckIcon, SunIcon, MoonIcon, CheckIcon, EyeIcon, BellIcon, BellOffIcon, CheckCheckIcon, ChevronRightIcon, DownloadIcon, LayoutGridIcon, Loader2Icon, LogOutIcon, MailIcon, MessageCircleIcon, MessageSquarePlusIcon, PresentationIcon, SearchIcon, ShareIcon, SquarePlusIcon, UserIcon, XIcon } from 'lucide-react'
+import { ActivityIcon, BarChart3Icon, CalculatorIcon, TruckIcon, SunIcon, MoonIcon, CheckIcon, EyeIcon, BellIcon, BellOffIcon, CheckCheckIcon, ChevronRightIcon, DownloadIcon, LayoutGridIcon, Loader2Icon, LogOutIcon, MailIcon, MessageCircleIcon, MessageSquarePlusIcon, PresentationIcon, SearchIcon, ShareIcon, SquarePlusIcon, UserIcon, XIcon } from 'lucide-react'
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -72,6 +72,7 @@ export function AppShell() {
       {!inThread && (
         <nav className="flex shrink-0 border-t bg-background pb-[env(safe-area-inset-bottom)]" aria-label="Menu do app">
           {can('chat') && <Tab to="/app" end icon={MessageCircleIcon} label="Conversas" />}
+          {can('fretes_cotacao', 'create') && <Tab to="/app/cotacao" icon={CalculatorIcon} label="Cotar" />}
           {can('fretes_coletas') && <Tab to="/app/coletas" icon={TruckIcon} label="Coletas" />}
           {panels.length > 0 && <Tab to="/app/paineis" icon={LayoutGridIcon} label="Painéis" />}
           <Tab to="/app/conta" icon={UserIcon} label="Conta" />

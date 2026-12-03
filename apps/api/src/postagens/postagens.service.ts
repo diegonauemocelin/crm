@@ -5,6 +5,7 @@ import { decrypt, encrypt, safeEqual } from '../common/crypto'
 import type { RequestCtx } from '../common/decorators'
 import { type Action, can } from '../common/permissions'
 import type { AuthUser } from '../common/types'
+import { createHash } from 'node:crypto'
 import { env } from '../config/env'
 import { EmailAiService } from '../email/ia.service'
 import { FilesService } from '../files/files.service'
@@ -17,7 +18,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { MailService } from '../settings/mail.service'
 import { SettingsService } from '../settings/settings.service'
 import { brDay, changeSummary, lastChanges, type NoticeKind, noticeText, pushHistory, reminderFor } from './avisos'
-import { IG_CALLBACK_PATH, IG_GRAPH, IG_TOKENS_KEY, type IgApp, type IgToken, InstagramLogin, authorizeUrl, needsRenewal, POSTAGENS_ACCOUNTS_KEY } from './instagram-login'
+import { IG_CALLBACK_PATH, IG_GRAPH, parseSignedRequest, IG_TOKENS_KEY, type IgApp, type IgToken, InstagramLogin, authorizeUrl, needsRenewal, POSTAGENS_ACCOUNTS_KEY } from './instagram-login'
 import { type AccountMetrics, MetaPublisher, type PostMetrics } from './meta'
 import {
   type Account,
@@ -138,6 +139,32 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
 
   // ---------- Contas conectadas pelo login do Instagram ----------
 
+  /**
+   * A Meta avisa que a pessoa removeu o app (desautorizar) ou pediu a exclusão dos dados: confere a assinatura com a
+   * chave secreta do app do Instagram, apaga o acesso e tira a conta da lista. Devolve o que a Meta pede na exclusão
+   * (endereço para acompanhar e código de confirmação).
+   */
+  async igRevoked(tenantId: string, signedRequest: string, kind: 'desautorizar' | 'exclusao') {
+    const app = await this.igApp(tenantId)
+    if (!app.secretEnc) throw new BadRequestException('App do Instagram não configurado.')
+    const data = parseSignedRequest(signedRequest, decrypt(app.secretEnc))
+    if (!data?.user_id) throw new BadRequestException('Pedido sem assinatura válida.')
+    const uid = data.user_id
+    const tokens = await this.igTokens(tenantId)
+    const ids = Object.entries(tokens)
+      .filter(([id, t]) => id === uid || t.scopedIds?.includes(uid))
+      .map(([id]) => id)
+    if (ids.length) {
+      for (const id of ids) delete tokens[id]
+      await this.settings.set(tenantId, IG_TOKENS_KEY, tokens)
+      const accounts = await this.accounts(tenantId)
+      await this.settings.set(tenantId, ACCOUNTS_KEY, { accounts: accounts.filter((a) => !(a.network === 'instagram' && ids.includes(a.externalId))) })
+    }
+    const code = createHash('sha256').update(`${tenantId}|${uid}|${kind}`).digest('hex').slice(0, 16)
+    await this.audit.log({ tenantId, action: kind === 'exclusao' ? 'postagens.instagram_exclusao' : 'postagens.instagram_desautorizado', entity: 'settings', entityId: IG_TOKENS_KEY, data: { contas: ids.length, codigo: code } })
+    return { url: `${env.appUrl}/privacidade#exclusao`, confirmation_code: code }
+  }
+
   igRedirectUri() {
     return `${env.appUrl}${IG_CALLBACK_PATH}`
   }
@@ -190,7 +217,7 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     if (r.accountType === 'PERSONAL') throw new BadRequestException(`A conta @${r.username} é pessoal. No Instagram, mude para conta profissional (Empresa ou Criador de conteúdo) e conecte de novo.`)
     const tokens = await this.igTokens(user.tenantId)
     const now = new Date().toISOString()
-    tokens[r.userId] = { tokenEnc: encrypt(r.token), username: r.username, expiresAt: r.expiresAt, issuedAt: now, connectedBy: user.name, lastError: null }
+    tokens[r.userId] = { tokenEnc: encrypt(r.token), username: r.username, expiresAt: r.expiresAt, issuedAt: now, connectedBy: user.name, lastError: null, scopedIds: r.scopedIds }
     await this.settings.set(user.tenantId, IG_TOKENS_KEY, tokens)
     const accounts = await this.accounts(user.tenantId)
     const name = r.username ? `@${r.username}` : `Instagram ${r.userId}`

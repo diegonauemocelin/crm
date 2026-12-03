@@ -14,6 +14,7 @@ import type { QuoteResult } from './cotacao.service'
 import { normalizeCep, normalizeUf, validCnpj } from './cep'
 import { todayUtc } from './tabelas.service'
 import { FREIGHT_ROLES, roleRows } from './perfis'
+import { decisionPanel, type DecisionFact } from './decisao'
 
 const FREIGHT_MODULES: FreightModule[] = ['fretes_painel', 'fretes_coletas', 'fretes_cotacao', 'fretes_tabelas', 'fretes_transportadoras', 'fretes_filiais', 'fretes_pedidos', 'fretes_cte', 'fretes_financeiro']
 const DAY = 86_400_000
@@ -135,6 +136,50 @@ export class PainelService {
   }
 
   /** Painel: só números calculados dos registros (cotações e tabelas). Cada número aponta para a lista que o forma. */
+  /** Painel de decisão: frete de vendas e compras, ICMS dos CT-es, economia, estados, transportadoras e meses (decisao.ts). */
+  async decision(user: AuthUser, f: { from?: string; to?: string; unitId?: string }) {
+    assertCan(user, 'fretes_painel', 'view')
+    const units = allowedUnits(user, 'fretes_painel')
+    if (f.unitId) assertUnit(user, 'fretes_painel', f.unitId)
+    const scope = f.unitId ? [f.unitId] : units
+    const to = f.to ? new Date(`${f.to}T00:00:00-03:00`) : new Date(todayUtc().getTime() + 3 * 3_600_000)
+    const from = f.from ? new Date(`${f.from}T00:00:00-03:00`) : new Date(to.getTime() - 29 * DAY)
+    const end = new Date(to.getTime() + DAY)
+    if (end.getTime() - from.getTime() > 400 * DAY) throw new BadRequestException('Período máximo de 400 dias.')
+    const rows = await this.prisma.$queryRaw<
+      { month: string; roles: string[]; ufIni: string | null; ufFim: string | null; carrier: string | null; total: Prisma.Decimal; cargo: Prisma.Decimal | null; weight: Prisma.Decimal | null; icmsValue: string | null; icmsCst: string | null; expected: Prisma.Decimal | null; difference: Prisma.Decimal | null; decision: string | null; approved: Prisma.Decimal | null; credit: Prisma.Decimal | null; contest: string | null; recStatus: string }[]
+    >`
+      SELECT to_char((c."issuedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS month, c."companyRoles" AS roles,
+             c."ufIni", c."ufFim", coalesce(fc.name, c."emitName", 'Sem transportadora') AS carrier, c.total, c."cargoValue" AS cargo, c.weight,
+             c.icms ->> 'value' AS "icmsValue", c.icms ->> 'cst' AS "icmsCst", c."expectedTotal" AS expected, c.difference, c.decision,
+             c."approvedValue" AS approved, c."creditValue" AS credit, c."contestStatus" AS contest, c."recStatus"
+        FROM freight_ctes c LEFT JOIN freight_carriers fc ON fc.id = c."carrierId"
+       WHERE c."tenantId" = ${user.tenantId}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."issuedAt" >= ${from} AND c."issuedAt" < ${end}
+         ${scope ? Prisma.sql`AND c."unitId" = ANY(${scope}::uuid[])` : Prisma.empty}
+       LIMIT 60000`
+    const n = (d: Prisma.Decimal | string | null) => (d === null || d === undefined || d === '' ? null : Number(d))
+    const facts: DecisionFact[] = rows.map((r) => ({
+      month: r.month,
+      roles: r.roles ?? [],
+      ufIni: r.ufIni,
+      ufFim: r.ufFim,
+      carrier: r.carrier ?? 'Sem transportadora',
+      total: Number(r.total),
+      cargo: n(r.cargo),
+      weight: n(r.weight),
+      icmsValue: n(r.icmsValue),
+      icmsCst: r.icmsCst,
+      expected: n(r.expected),
+      difference: n(r.difference),
+      decision: r.decision,
+      approved: n(r.approved),
+      credit: n(r.credit),
+      contest: r.contest,
+      recStatus: r.recStatus,
+    }))
+    return { period: { from: from.toISOString(), to: to.toISOString() }, ...decisionPanel(facts) }
+  }
+
   async dashboard(user: AuthUser, f: { from?: string; to?: string; unitId?: string }) {
     assertCan(user, 'fretes_painel', 'view')
     const units = allowedUnits(user, 'fretes_painel')

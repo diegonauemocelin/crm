@@ -235,3 +235,57 @@ export function parseRegionsSheet(rows: unknown[][], ibgeNames?: Map<string, str
   }
   return { regions: out, invalid }
 }
+
+/** Texto de um trecho de HTML: sem tags, entidades comuns e espaços repetidos. */
+const plain = (s: string) =>
+  s
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/**
+ * Página de cidades atendidas em cartões (como a da Zanotelli): cada unidade tem um título "Unidade - CÓDIGO (Tarifa N)"
+ * (às vezes vários códigos: "RBP (Tarifa 430) / RBPI (Tarifa 450)") e a lista "- Cidade / UF" das cidades que atende.
+ * O código da base vira o código da região e a tarifa vai na observação. Null quando a página não tem esse formato.
+ */
+export function parseCardsHtml(html: string): ParsedRegion[] | null {
+  const heads = [...html.matchAll(/<h6[^>]*>([\s\S]*?)<\/h6>/gi)]
+  if (!heads.length) return null
+  const out: ParsedRegion[] = []
+  heads.forEach((h, i) => {
+    const title = plain(h[1]!)
+    const codes = [...title.matchAll(/([A-ZÀ-Ý]{2,6})\s*\(\s*Tarifa\s*(\d+)\s*\)/g)]
+    const code = codes[0]?.[1] ?? /-\s*([A-ZÀ-Ý]{2,6})\s*$/.exec(title)?.[1]
+    if (!code) return
+    const tariffs = codes.map((c) => `${c[1]} tarifa ${c[2]}`).join(' / ')
+    const body = html.slice(h.index! + h[0].length, i + 1 < heads.length ? heads[i + 1]!.index : html.length)
+    const unit = title.replace(/\s*-\s*[A-ZÀ-Ý]{2,6}\s*\(.*$/, '').trim()
+    for (const li of body.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+      const m = /^-?\s*(.+?)\s*\/\s*([A-Z]{2})$/.exec(plain(li[1]!))
+      if (!m) continue
+      const city = m[1]!
+      const uf = m[2]!
+      const key = cityKey(city)
+      if (!key) continue
+      out.push({ code, ibge: ibgeByCity(uf, city), city, cityKey: key, uf, deadlineDays: null, businessDays: true, weekdays: [], pickup: null, contact: null, note: `Base ${unit}${tariffs ? ` (${tariffs})` : ''}`.slice(0, 300) })
+    }
+  })
+  return out.length ? out : null
+}
+
+/** Endereços dos estados de uma página de cidades atendidas com ?estado=XX (todas as UFs que a página oferece). */
+export function stateUrls(url: string, html: string): string[] {
+  const u = new URL(url)
+  if (!u.searchParams.has('estado')) return [url]
+  const ufs = new Set([u.searchParams.get('estado')!.toUpperCase()])
+  for (const m of html.matchAll(/[?&]estado=([A-Za-z]{2})\b|data-id="([A-Z]{2})"/g)) ufs.add((m[1] ?? m[2])!.toUpperCase())
+  return [...ufs].map((uf) => {
+    const x = new URL(url)
+    x.searchParams.set('estado', uf)
+    return x.toString()
+  })
+}
