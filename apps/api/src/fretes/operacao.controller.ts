@@ -188,6 +188,11 @@ class ReportDto {
   @IsOptional() @IsUUID() filial?: string
 }
 
+class SellerChannelDto {
+  @IsString() @MaxLength(120) seller!: string
+  @IsOptional() @nullable @IsString() @MaxLength(40) channel?: string | null
+}
+
 class WeeklyFreightDto {
   @IsBoolean() active!: boolean
   @IsInt() @Min(0) @Max(6) weekday!: number
@@ -522,6 +527,17 @@ export class FretesOperacaoController {
   @Get('gerencial')
   gerencial(@CurrentUser() user: AuthUser, @Query() q: GerencialDto) {
     return this.reports.gerencial(user, { from: q.de, to: q.ate, unitId: q.filial, carrierId: q.transportadora, uf: q.uf })
+  }
+
+  /** Custo do frete por canal de venda (site, Mercado Livre, vendedores...) sobre o valor das notas. */
+  @Get('canais')
+  channels(@CurrentUser() user: AuthUser, @Query() q: ReportDto) {
+    return this.reports.channels(user, { from: q.de, to: q.ate, unitId: q.filial })
+  }
+
+  @Put('canais/vendedor')
+  setSellerChannel(@CurrentUser() user: AuthUser, @Body() d: SellerChannelDto) {
+    return this.reports.setSellerChannel(user, d)
   }
 
   @Get('relatorios')
