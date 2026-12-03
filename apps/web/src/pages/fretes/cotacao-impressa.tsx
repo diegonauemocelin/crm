@@ -12,19 +12,19 @@ import { dateTime, dayBr, money } from '@/lib/format'
 import { fmtNum, formatCep, formatCnpj, type Quote, type QuoteResult } from '@/lib/fretes'
 
 // Cotação de frete impressa (A4): cabeçalho com o logo e os dados da filial que cotou, os dados da cotação e as opções
-// de frete, nas cores da marca. O botão Imprimir carrega esta página num quadro escondido e chama a impressão do navegador.
+// de frete, com o visual do sistema na versão escura (fundo, logo para fundo escuro e a cor da marca). O botão Imprimir carrega esta página num quadro escondido e chama a impressão do navegador.
 
 const CSS = `
 .cq-root { position: fixed; inset: 0; z-index: 60; overflow: auto; background: #e5e5e5; color: #0d0d0d; }
 .cq-bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: #fff; border-bottom: 1px solid #ddd; font-size: 13px; }
 .cq-bar label { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
-.cq { --cq-dark: #403d3e; --cq-light: #f2f2f2; width: 210mm; min-height: 297mm; margin: 16px auto; padding: 0 0 10mm; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.15); font: 11px/1.4 Arial, Helvetica, sans-serif; color: #0d0d0d; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.cq { --cq-dark: #171717; --cq-dark2: #262626; --cq-light: #f5f5f5; width: 210mm; min-height: 297mm; margin: 16px auto; padding: 0 0 10mm; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.15); font: 11px/1.4 Arial, Helvetica, sans-serif; color: #0d0d0d; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .cq-body { padding: 0 12mm; }
 .cq-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7mm 12mm 6mm; background: var(--cq-dark); color: #fff; border-bottom: 4px solid var(--cq-accent); }
 .cq-company { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .cq-logo { max-height: 52px; max-width: 210px; object-fit: contain; }
 .cq-company h1 { margin: 0; font-size: 13px; font-weight: 700; color: #fff; }
-.cq-company p { margin: 1px 0 0; color: #d9d6d7; font-size: 10px; }
+.cq-company p { margin: 1px 0 0; color: #a1a1a1; font-size: 10px; }
 .cq-title { text-align: right; white-space: nowrap; }
 .cq-title h2 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: .6px; color: var(--cq-accent); }
 .cq-title p { margin: 3px 0 0; color: #fff; }
@@ -38,7 +38,7 @@ const CSS = `
 .cq-k { display: block; font-size: 8.5px; text-transform: uppercase; color: #6b6768; letter-spacing: .4px; }
 .cq-v { font-weight: 600; }
 .cq table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid #d6d3d4; border-radius: 6px; overflow: hidden; }
-.cq th { padding: 6px 7px; background: var(--cq-dark); color: #fff; font-size: 8.5px; text-transform: uppercase; letter-spacing: .4px; text-align: left; }
+.cq th { padding: 6px 7px; background: var(--cq-dark2); color: #fff; font-size: 8.5px; text-transform: uppercase; letter-spacing: .4px; text-align: left; }
 .cq td { padding: 6px 7px; border-top: 1px solid #e6e4e5; vertical-align: top; }
 .cq tbody tr:nth-child(even) td { background: var(--cq-light); }
 .cq .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
