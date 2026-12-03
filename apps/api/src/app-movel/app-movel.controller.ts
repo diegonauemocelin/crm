@@ -94,6 +94,36 @@ export class AppMovelController {
     )
   }
 
+  /** Manifesto do app de Cotação do computador (instalado pelo Chrome/Edge): só a cotação de frete, em janela própria. */
+  @Public()
+  @Get('manifest-cotacao.webmanifest')
+  async manifestCotacao(@Res() res: Response) {
+    const b = await this.settings.branding(await this.tenants.defaultId())
+    const iconId = b.appIconFileId ?? null
+    const icon = iconId ? `/api/files/public/${iconId}` : FALLBACK_ICON
+    const type = iconId ? undefined : 'image/png'
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-cache')
+    res.send(
+      JSON.stringify({
+        id: '/cotacao-app',
+        name: `${b.shortName || b.appName} Cotação de frete`,
+        short_name: 'Cotação',
+        description: 'Cotação de frete no computador',
+        lang: 'pt-BR',
+        start_url: '/cotacao-app',
+        scope: '/cotacao-app',
+        display: 'standalone',
+        background_color: '#ffffff',
+        theme_color: b.brandColor || b.primaryColor,
+        icons: [
+          { src: icon, sizes: '192x192', ...(type ? { type } : {}), purpose: 'any' },
+          { src: icon, sizes: '512x512', ...(type ? { type } : {}), purpose: 'any' },
+        ],
+      }),
+    )
+  }
+
   /** Ícone da tela inicial do iPhone (o Safari não lê o manifesto). */
   @Public()
   @Get('icone.png')

@@ -104,6 +104,7 @@ const pages = {
   analises: () => page(() => import('@/pages/analises-page'), 'AnalisesPage'),
   chat: () => page(() => import('@/pages/chat-page'), 'ChatPage'),
   chatApp: () => page(() => import('@/pages/chat-app'), 'ChatAppPage'),
+  cotacaoApp: () => page(() => import('@/pages/cotacao-app'), 'CotacaoAppShell'),
   whatsappDashboard: () => page(() => import('@/pages/whatsapp-dashboard-page'), 'WhatsappDashboardPage'),
   agenda: () => page(() => import('@/pages/agenda-page'), 'AgendaPage'),
   emailDashboard: () => page(() => import('@/pages/email-dashboard-page'), 'EmailDashboardPage'),
@@ -242,6 +243,20 @@ function Protected() {
   // App instalado aberto no computador: o layout do WhatsApp Web (/chat-app), também pelo ícone do app do celular.
   // "Abrir o CRM completo" (menu do app de Chat) abre uma janela com o CRM inteiro.
   const fullCrm = fullCrmWindow(location.search)
+  // Impressão da cotação (iframe escondido): abre em qualquer janela, também nos apps instalados.
+  const stay = (
+    <>
+      <Outlet />
+      <ReauthDialog />
+    </>
+  )
+  if (location.pathname.endsWith('/imprimir')) return stay
+  // Janela do app de Cotação: fica só na cotação de frete.
+  if (!fullCrm && (location.pathname.startsWith('/cotacao-app') || (cotacaoAppWindow() && isInstalledApp()))) {
+    if (location.pathname.startsWith('/cotacao-app')) return stay
+    const quote = location.pathname.match(/^\/fretes\/cotacoes\/([0-9a-f-]{36})$/)?.[1]
+    return <Navigate to={quote ? `/cotacao-app/cotacoes/${quote}` : '/cotacao-app'} replace />
+  }
   // Dentro do app de Chat (janela instalada), abrir uma conversa (botão Conversar, aviso, link) fica no layout do
   // WhatsApp Web, como no WhatsApp: /chat?conversa=... vira /chat-app?conversa=...
   if (!fullCrm && isInstalledApp() && (isDesktopApp() || chatAppWindow()) && location.pathname === '/chat') {
@@ -316,6 +331,18 @@ const router = createBrowserRouter([
       { path: 'tv/executivo', element: <Lazy fullscreen>{pages.tvExecutivo()}</Lazy> },
       // App de Chat do computador (instalado pelo Chrome/Edge): só as conversas, com a cara do WhatsApp Web.
       { path: 'chat-app', element: <Lazy fullscreen>{pages.chatApp()}</Lazy> },
+      // App de Cotação do computador (instalado pelo Chrome/Edge): só a cotação de frete e o histórico.
+      {
+        path: 'cotacao-app',
+        element: <Lazy fullscreen>{pages.cotacaoApp()}</Lazy>,
+        children: [
+          { index: true, element: <Lazy>{pages.fretesCotacao()}</Lazy> },
+          { path: '/cotacao-app/cotacao', element: <Navigate to="/cotacao-app" replace /> },
+          { path: '/cotacao-app/cotacoes', element: <Lazy>{pages.fretesCotacoes()}</Lazy> },
+          { path: '/cotacao-app/cotacoes/:id', element: <Lazy>{pages.fretesCotacaoDetalhe()}</Lazy> },
+          { path: '*', element: <Navigate to="/cotacao-app" replace /> },
+        ],
+      },
       {
         // Caminhos completos (/app/...) nas telas de dentro: a trilha de ajuda cobre todas pelo começo /app.
         path: 'app',
@@ -341,6 +368,10 @@ const router = createBrowserRouter([
             ],
           },
           { path: '/app/coletas', element: <Lazy>{pages.appColetas()}</Lazy> },
+          // Cotação de frete no celular: as mesmas telas da Logística e Fretes, dentro do app.
+          { path: '/app/cotacao', element: <div className="p-3 pb-6"><Lazy>{pages.fretesCotacao()}</Lazy></div> },
+          { path: '/app/cotacoes', element: <div className="p-3 pb-6"><Lazy>{pages.fretesCotacoes()}</Lazy></div> },
+          { path: '/app/cotacoes/:id', element: <div className="p-3 pb-6"><Lazy>{pages.fretesCotacaoDetalhe()}</Lazy></div> },
           { path: '/app/conta', element: <Lazy>{pages.appConta()}</Lazy> },
           { path: '*', element: <Navigate to="/app" replace /> },
         ],
@@ -481,6 +512,15 @@ export default function App() {
   if (unavailable) return <Unavailable />
   if (loading) return <Loader fullscreen />
   return <RouterProvider router={router} />
+}
+
+/** Janela aberta pelo app de Cotação do computador (abriu /cotacao-app nesta janela). */
+function cotacaoAppWindow() {
+  try {
+    return sessionStorage.getItem('crm-cotacao-app') === '1'
+  } catch {
+    return false
+  }
 }
 
 /** Janela aberta pelo app de Chat do computador (abriu /chat-app nesta janela). */

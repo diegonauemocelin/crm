@@ -1707,6 +1707,25 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'cotacao-app',
+    title: 'App de Cotação de frete no computador',
+    routes: ['/cotacao-app'],
+    purpose: 'Para quem só cota frete: uma janela própria no computador com a cotação e o histórico, sem o resto do CRM.',
+    howItWorks: 'Instalado pelo Chrome ou pelo Edge, vira um ícone na área de trabalho e na barra de tarefas. A cotação é a mesma da Logística e Fretes (mesmas tabelas, regras, impressão e envio pelo WhatsApp) e segue as permissões do perfil. No celular, a cotação fica na aba Cotar do app.',
+    lessons: [
+      {
+        id: 'cotacao-app.instalar',
+        title: 'Instalar o app de Cotação',
+        steps: [
+          'No computador de quem cota, abra o endereço do sistema com /cotacao-app no fim (ex.: crm.empresa.com.br/cotacao-app) no Chrome ou no Edge e entre com o login da pessoa.',
+          'Clique no ícone de instalar, na barra de endereço (ou no menu ⋮ › Transmitir, salvar e compartilhar › Instalar página como app; no Edge: ⋯ › Aplicativos › Instalar este site como aplicativo).',
+          'O ícone Cotação fica na área de trabalho e no menu Iniciar; dá para fixar na barra de tarefas.',
+        ],
+        tip: 'O perfil da pessoa precisa da permissão de criar cotações de frete. O menu ⋮ do app tem Abrir o CRM completo, para quem usa outras telas.',
+      },
+    ],
+  },
+  {
     key: 'whatsapp-config',
     title: 'WhatsApp: números, setores e robô',
     module: 'whatsapp',

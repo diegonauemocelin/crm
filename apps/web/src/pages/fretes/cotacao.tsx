@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalculatorIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, RefreshCwIcon, MessageSquareTextIcon, SearchIcon, SparklesIcon, Trash2Icon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
 import { type FormEvent, Fragment, type ReactNode, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { FilialSwitch } from '@/components/fretes/filial-switch'
 import { SefazNotice } from '@/components/fretes/aviso-sefaz'
@@ -41,6 +41,15 @@ interface VolumeRow {
 }
 
 /** Caixa pelo número ou nome digitado: "12" acha "Caixa 12" ou "CX 12"; o nome inteiro também vale. */
+/**
+ * Começo dos caminhos da cotação: no CRM é /fretes; no app do celular (/app) e no app de Cotação do computador
+ * (/cotacao-app) as mesmas telas ficam dentro do app, sem cair no CRM completo.
+ */
+export function useQuoteBase() {
+  const { pathname } = useLocation()
+  return pathname.startsWith('/app') ? '/app' : pathname.startsWith('/cotacao-app') ? '/cotacao-app' : '/fretes'
+}
+
 function findBox(boxes: FreightBox[], typed: string): FreightBox | null {
   const t = typed.trim().toLowerCase()
   if (!t) return null
@@ -750,6 +759,7 @@ export function FretesCotacaoPage() {
 }
 
 function NewQuote() {
+  const base = useQuoteBase()
   const active = useActiveUnit()
   const ctx = active.ctx.data
   const { can, me } = useAuth()
@@ -912,7 +922,7 @@ function NewQuote() {
               <UploadIcon aria-hidden /> Cotação em lote
             </Button>
             <Button variant="outline" asChild>
-              <Link to="/fretes/cotacoes">
+              <Link to={`${base}/cotacoes`}>
                 <HistoryIcon aria-hidden /> Histórico
               </Link>
             </Button>
@@ -1921,6 +1931,7 @@ export function FretesCotacoesPage() {
 }
 
 function QuoteList() {
+  const base = useQuoteBase()
   const active = useActiveUnit()
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
@@ -1975,7 +1986,7 @@ function QuoteList() {
             <FilialSwitch active={active} />
             <Can module="fretes_cotacao" action="create">
               <Button asChild>
-                <Link to="/fretes/cotacao">
+                <Link to={`${base}/cotacao`}>
                   <CalculatorIcon aria-hidden /> Nova cotação
                 </Link>
               </Button>
@@ -2065,14 +2076,14 @@ function QuoteList() {
             </TableHeader>
             <TableBody>
               {list.data.items.map((r) => (
-                <TableRow key={r.id} className="cursor-pointer" onClick={() => navigate(`/fretes/cotacoes/${r.id}`)}>
+                <TableRow key={r.id} className="cursor-pointer" onClick={() => navigate(`${base}/cotacoes/${r.id}`)}>
                   {editable && (
                     <TableCell onClick={(e) => e.stopPropagation()}>
                       {r.status !== 'CANCELADA' && <Checkbox aria-label={`Marcar cotação ${r.code}`} checked={selected.has(r.id)} onCheckedChange={() => toggle(r.id)} />}
                     </TableCell>
                   )}
                   <TableCell className="font-medium">
-                    <Link to={`/fretes/cotacoes/${r.id}`} onClick={(e) => e.stopPropagation()}>
+                    <Link to={`${base}/cotacoes/${r.id}`} onClick={(e) => e.stopPropagation()}>
                       {r.code}
                     </Link>
                   </TableCell>
