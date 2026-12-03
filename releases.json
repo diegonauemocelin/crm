@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.5",
+      "date": "2026-12-03",
+      "title": "Várias transportadoras do SSW e componentes editáveis durante a cópia",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Fretes › Filiais e integrações: várias transportadoras do sistema SSW na cotação online (ex.: Fabris além da TW), cada uma com domínio, login e senha próprios."
+        },
+        {
+          "type": "melhoria",
+          "text": "Fretes › Tabelas: componentes e parâmetros da versão podem ser alterados enquanto as regras ainda estão sendo copiadas; importar e publicar continuam esperando a cópia terminar."
+        }
+      ]
+    },
+    {
       "version": "3.1.4",
       "date": "2026-12-02",
       "title": "XMLs dos CT-es para o Tcar, venda × compra e aviso de cancelados",
