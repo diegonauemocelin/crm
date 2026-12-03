@@ -15,7 +15,7 @@ import { UF_LIST } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 
-type Mode = 'PERCENT_NF' | 'PERCENT_NF_ACIMA' | 'REPASSE' | 'DESCONTO' | 'GRATIS' | 'ACRESCIMO'
+type Mode = 'PERCENT_NF' | 'PERCENT_NF_ACIMA' | 'REPASSE' | 'DESCONTO' | 'GRATIS' | 'ACRESCIMO' | 'DESPACHO'
 interface Campaign {
   id?: string
   name: string
@@ -37,6 +37,7 @@ const MODES: { value: Mode; label: string; hint: string }[] = [
   { value: 'REPASSE', label: '% da nota (repasse da transportadora)', hint: 'O cliente paga o % da nota que a transportadora cobra (ex.: para uma cidade). A empresa não banca: vale mesmo acima da tabela. Escolha a cidade em Cidades.' },
   { value: 'DESCONTO', label: 'Desconto na tabela', hint: 'Desconto deste % sobre o valor calculado pela tabela.' },
   { value: 'GRATIS', label: 'Frete grátis', hint: 'O cliente não paga frete.' },
+  { value: 'DESPACHO', label: 'Despacho por terceiro (custo da empresa, R$)', hint: 'Valor que a empresa paga a quem leva a carga até a transportadora (ex.: Jadlog sem coleta). Soma no frete da opção, também nas cotações online, e o repasse ao cliente vem por cima. O CT-e da transportadora é conferido sem esse valor.' },
   {
     value: 'ACRESCIMO',
     label: 'Acréscimo na tabela (reajuste)',
@@ -82,6 +83,7 @@ export function FretesCampanhasPage() {
   const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
   const rule = (c: Campaign) => {
     const pct = `${c.value.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
+    if (c.mode === 'DESPACHO') return `Despacho por terceiro: + ${money(c.value)} no frete`
     return c.mode === 'GRATIS' ? 'Frete grátis' : c.mode === 'DESCONTO' ? `${pct} de desconto na tabela` : c.mode === 'ACRESCIMO' ? `Reajuste: tabela + ${pct}` : c.mode === 'REPASSE' ? `${pct} da nota (repasse)` : c.mode === 'PERCENT_NF_ACIMA' ? `${pct} da nota quando o frete passar de ${c.tableAbove ? money(c.tableAbove) : '—'}` : `${pct} da nota`
   }
   const dayBr = (d: string | null) => (d ? d.split('-').reverse().join('/') : null)
@@ -182,7 +184,7 @@ export function FretesCampanhasPage() {
                   </div>
                   {c.mode !== 'GRATIS' && (
                     <div className="space-y-1.5">
-                      <Label htmlFor={`v-${i}`}>{c.mode === 'DESCONTO' ? '% de desconto' : c.mode === 'ACRESCIMO' ? '% de acréscimo' : '% da nota'}</Label>
+                      <Label htmlFor={`v-${i}`}>{c.mode === 'DESPACHO' ? 'Valor do despacho (R$)' : c.mode === 'DESCONTO' ? '% de desconto' : c.mode === 'ACRESCIMO' ? '% de acréscimo' : '% da nota'}</Label>
                       <Input id={`v-${i}`} inputMode="decimal" value={String(c.value)} disabled={!editable} onChange={(e) => set(i, { value: Number(e.target.value.replace(',', '.')) || 0 })} />
                     </div>
                   )}

@@ -24,7 +24,7 @@ import { FEE_LABEL, FEE_ORDER, type FeeCode } from './taxas'
 import { ibgeByCity } from './regioes'
 import { internalRateFrom, parseCteXml, type RateLearning } from './cte'
 import { IntegracoesService } from './integracoes.service'
-import { bestCampaign, CAMPAIGNS_KEY, cleanCampaigns, type FreightCampaign } from './campanhas'
+import { bestCampaign, CAMPAIGNS_KEY, carrierIdByName, cleanCampaigns, dropOffCampaign, type FreightCampaign } from './campanhas'
 import { type OnlineQuote, packageOf } from './integracoes'
 import { parseNumber } from './importacao'
 import { TcarService } from '../tcar/tcar.service'
@@ -998,9 +998,20 @@ export class CotacaoService {
     const campaigns = (await this.step('campanhas de frete', this.campaigns(user.tenantId))).filter((c) => c.active)
     if (campaigns.length) {
       const date = p.quoteDate.toISOString().slice(0, 10)
+      // Cotação online não tem transportadora do CRM: acha pelo nome (ex.: "Jadlog"), para valer a campanha dela.
+      const online = results.some((r) => !r.carrierId)
+      const crmCarriers = online ? await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, kind: 'TRANSPORTADORA' }, select: { id: true, name: true } }) : []
       for (const r of results) {
         if (r.status !== 'OK' || r.total === null) continue
-        r.campaign = bestCampaign(campaigns, { carrierId: r.carrierId, destUf: p.destUf, destCity: p.destCity, cargoValue: d.cargoValue, date }, r.total)
+        const target = { carrierId: r.carrierId || carrierIdByName(crmCarriers, r.carrierName) || '', destUf: p.destUf, destCity: p.destCity, cargoValue: d.cargoValue, date }
+        // Despacho por terceiro (campanha): custo da empresa somado ao frete, antes do que cobrar do cliente.
+        const drop = r.dropOff ? null : dropOffCampaign(campaigns, target)
+        if (drop) {
+          r.dropOff = { cost: drop.value, provider: drop.name }
+          r.components = [...r.components, { code: DROP_OFF_CODE, name: `Despacho até a transportadora (${drop.name})`, cteName: null, value: drop.value, inTax: false, formula: '', skipped: false, missing: [] }]
+          r.total = Math.round((r.total + drop.value) * 100) / 100
+        }
+        r.campaign = bestCampaign(campaigns, target, r.total)
       }
     }
     results.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || (a.total ?? Infinity) - (b.total ?? Infinity) || (a.deadlineDays ?? 999) - (b.deadlineDays ?? 999))

@@ -82,3 +82,18 @@ describe('acréscimo na tabela (reajuste)', () => {
     expect(cleanCampaigns([{ name: 'Reajuste', mode: 'ACRESCIMO', value: '12,5' }], () => '00000000-0000-0000-0000-000000000001')[0]).toMatchObject({ mode: 'ACRESCIMO', value: 12.5 })
   })
 })
+
+describe('campanha de despacho por terceiro', () => {
+  it('vale por transportadora (também online, pelo nome) e não vira preço ao cliente', async () => {
+    const { bestCampaign, carrierIdByName, cleanCampaigns, campaignLabel, dropOffCampaign } = await import('../src/fretes/campanhas')
+    const [c] = cleanCampaigns([{ name: 'Leva até a Jadlog', mode: 'DESPACHO', value: '12,50', carrierIds: ['jad'] }], () => '00000000-0000-0000-0000-000000000001')
+    expect(c).toMatchObject({ mode: 'DESPACHO', value: 12.5 })
+    expect(campaignLabel(c!)).toMatch(/despacho por terceiro de R\$\s?12,50/)
+    const t = { carrierId: 'jad', destUf: 'SP', destCity: 'Campinas', cargoValue: 500, date: '2026-12-03' }
+    expect(dropOffCampaign([c!], t)?.value).toBe(12.5)
+    expect(dropOffCampaign([c!], { ...t, carrierId: 'outra' })).toBeNull()
+    expect(bestCampaign([c!], t, 65.41)).toBeNull()
+    expect(carrierIdByName([{ id: 'jad', name: 'JADLOG LOGISTICA S.A.' }, { id: 'tw', name: 'TW Transportes' }], 'Jadlog')).toBe('jad')
+    expect(carrierIdByName([{ id: 'jad', name: 'Jadlog' }], 'Correios')).toBeNull()
+  })
+})
