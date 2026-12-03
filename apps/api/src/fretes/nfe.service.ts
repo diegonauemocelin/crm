@@ -38,7 +38,7 @@ export class NfeService {
     private readonly mlTaxes: MarketplaceTaxService,
   ) {}
 
-  /** CNPJs da empresa: filiais (Fretes › Filiais) e o certificado da captura na SEFAZ. */
+  /** CNPJs da empresa: filiais (Logística e Fretes › Filiais) e o certificado da captura na SEFAZ. */
   private async ownUnits(tenantId: string) {
     const [units, sefaz] = await Promise.all([
       this.prisma.unit.findMany({ where: { tenantId }, select: { id: true, cnpj: true, isHeadquarters: true, zip: true, active: true } }),
@@ -59,7 +59,7 @@ export class NfeService {
     }
     const T = user.tenantId
     const { units, cnpjs } = await this.ownUnits(T)
-    if (!cnpjs.size) throw new BadRequestException('Cadastre o CNPJ das filiais em Fretes › Filiais: só entram notas emitidas pela empresa.')
+    if (!cnpjs.size) throw new BadRequestException('Cadastre o CNPJ das filiais em Logística e Fretes › Filiais: só entram notas emitidas pela empresa.')
     const allowed = allowedUnits(user, 'fretes_pedidos')
     const importId = randomUUID()
     const counts: NfeImportCounts = { novas: 0, existentes: 0, canceladas: 0, ignoradas: 0, erros: 0, pedidosCriados: 0, ctesLigados: 0 }
@@ -125,7 +125,7 @@ export class NfeService {
           continue
         }
         if (/<(?:\w+:)?infCte[\s>]/.test(d.text)) {
-          issue(d.name, 'É um CT-e: importe em Fretes › CT-e.', 'ignorada')
+          issue(d.name, 'É um CT-e: importe em Logística e Fretes › CT-e.', 'ignorada')
           continue
         }
         let nf: NfeData
@@ -250,7 +250,7 @@ export class NfeService {
           ...fromNf,
           invoiceKey: nf.key,
           status: carrierId ? 'AGUARDANDO_COLETA' : 'AGUARDANDO_COTACAO',
-          notes: carrierId || !nf.carrierCnpj ? null : `Transportadora da nota (CNPJ ${nf.carrierCnpj}${nf.carrierName ? `, ${nf.carrierName}` : ''}) não está cadastrada em Fretes › Transportadoras.`,
+          notes: carrierId || !nf.carrierCnpj ? null : `Transportadora da nota (CNPJ ${nf.carrierCnpj}${nf.carrierName ? `, ${nf.carrierName}` : ''}) não está cadastrada em Logística e Fretes › Transportadoras.`,
           createdById: '00000000-0000-0000-0000-000000000000',
           createdByName: by,
         },

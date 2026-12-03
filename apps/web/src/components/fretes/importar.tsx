@@ -409,7 +409,7 @@ function ImportWizard({ table, onClose, onDone }: { table: FreightTable; onClose
                   </p>
                 )}
                 {isFeesSheet && !feeCode ? (
-                  <p className="text-xs">O nome do arquivo não diz qual taxa é (TDA, TDE, TDC, TVD, EMEX ou TRT). Renomeie (ex.: …_TDE.xlsx) ou importe em Fretes › Transportadoras.</p>
+                  <p className="text-xs">O nome do arquivo não diz qual taxa é (TDA, TDE, TDC, TVD, EMEX ou TRT). Renomeie (ex.: …_TDE.xlsx) ou importe em Logística e Fretes › Transportadoras.</p>
                 ) : (
                   <Button type="button" size="sm" disabled={sendToCarrier.isPending} onClick={() => sendToCarrier.mutate(isFeesSheet ? 'taxas' : 'regioes')}>
                     {sendToCarrier.isPending && <Loader2Icon className="animate-spin" aria-hidden />} {isFeesSheet ? `Importar como lista ${feeCode} da transportadora` : 'Importar como regiões da transportadora'}

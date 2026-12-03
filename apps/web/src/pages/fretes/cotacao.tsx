@@ -1124,7 +1124,7 @@ function NewQuote() {
                         setUnitId(unit.id)
                         setOriginZip(unit.zip ? maskCep(unit.zip) : '')
                         toast.info(`Filial de origem: ${unit.name} (CNPJ do orçamento).`)
-                      } else if (emit) toast.warning(`O CNPJ do orçamento (${emit.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}) não é de nenhuma filial cadastrada em Fretes › Filiais: confira a filial de origem.`)
+                      } else if (emit) toast.warning(`O CNPJ do orçamento (${emit.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}) não é de nenhuma filial cadastrada em Logística e Fretes › Filiais: confira a filial de origem.`)
                     }}
                   />
                   {can('fretes_tabelas', 'edit') && <BoxesButton />}

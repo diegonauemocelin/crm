@@ -55,7 +55,7 @@ const isoDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/S
 const brDate = (s: string) => s.split('-').reverse().join('/')
 const usd = (v: number) => `US$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
-/** Página em Atendimento Comercial › Análise das perdas (IA). Só gestores (a API confere). */
+/** Página em Atendimento e Vendas › Análise das perdas (IA). Só gestores (a API confere). */
 export function PerdasIaPage() {
   return (
     <div>

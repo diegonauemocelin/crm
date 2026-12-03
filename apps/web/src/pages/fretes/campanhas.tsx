@@ -47,7 +47,7 @@ const MODES: { value: Mode; label: string; hint: string }[] = [
 
 const blank = (): Campaign => ({ name: '', active: true, mode: 'GRATIS', value: 0, carrierIds: [], ufs: [], cities: [], minCargoValue: null, tableAbove: null, startsOn: null, endsOn: null })
 
-/** Fretes › Campanhas de frete: o que cobrar do cliente por transportadora e destino. Aparece na cotação. */
+/** Logística e Fretes › Campanhas de frete: o que cobrar do cliente por transportadora e destino. Aparece na cotação. */
 export function FretesCampanhasPage() {
   const { can } = useAuth()
   const editable = can('fretes_tabelas', 'edit')

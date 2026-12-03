@@ -498,7 +498,7 @@ export function pricingTips(t: TipInput): Tip[] {
   const out: Tip[] = []
   const m = t.margin
   if (m.cost === null) out.push({ level: 'alerta', code: 'sem_custo', text: 'Informe o custo do SKU para calcular a margem.' })
-  if (m.tax === null) out.push({ level: 'alerta', code: 'sem_imposto', text: 'Sem imposto: importe os XML das vendas do Mercado Envios em Fretes › Pedidos ou informe a alíquota nas configurações desta tela.' })
+  if (m.tax === null) out.push({ level: 'alerta', code: 'sem_imposto', text: 'Sem imposto: importe os XML das vendas do Mercado Envios em Logística e Fretes › Pedidos ou informe a alíquota nas configurações desta tela.' })
   if (m.margin !== null && m.margin < 0) out.push({ level: 'alerta', code: 'prejuizo', text: `Vendendo com prejuízo de ${brl(-m.margin)} por unidade.` })
   if (m.marginPct !== null && m.marginPct < t.minMarginPct) {
     const goal = t.targetMarginPct ?? t.minMarginPct

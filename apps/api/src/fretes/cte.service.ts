@@ -122,7 +122,7 @@ export class CteService implements OnApplicationBootstrap {
     return { ...DEFAULT_REC, ...(await this.settings.get<RecSettings>(tenantId, REC_KEY, DEFAULT_REC)) }
   }
 
-  /** Confronto NF-e × CT-e de vários CT-es de uma vez (notas importadas por XML em Fretes › Pedidos). */
+  /** Confronto NF-e × CT-e de vários CT-es de uma vez (notas importadas por XML em Logística e Fretes › Pedidos). */
   async confrontFor(tenantId: string, ctes: Prisma.FreightCteGetPayload<object>[]) {
     const keys = [...new Set(ctes.flatMap((c) => c.nfeKeys))]
     const [nfes, rec] = await Promise.all([keys.length ? this.prisma.freightNfe.findMany({ where: { tenantId, key: { in: keys } } }) : [], this.recSettings(tenantId)])
@@ -449,7 +449,7 @@ export class CteService implements OnApplicationBootstrap {
       if (!carrier.reconcile)
         await this.prisma.freightCte.updateMany({
           where: { id: { in: ids }, recStatus: { in: ['PENDENTE', 'SEM_REFERENCIA'] }, decision: null },
-          data: { recStatus: 'FORA', recTypes: [], recSource: null, expectedTotal: null, difference: null, recDetail: { reason: `${carrier.name} está marcada para não conciliar CT-e (Fretes › Transportadoras).` } as Prisma.InputJsonValue, recAt: new Date() },
+          data: { recStatus: 'FORA', recTypes: [], recSource: null, expectedTotal: null, difference: null, recDetail: { reason: `${carrier.name} está marcada para não conciliar CT-e (Logística e Fretes › Transportadoras).` } as Prisma.InputJsonValue, recAt: new Date() },
         })
     }
     return created
@@ -464,7 +464,7 @@ export class CteService implements OnApplicationBootstrap {
     if (carrier && !carrier.reconcile) {
       await this.prisma.freightCte.update({
         where: { id },
-        data: { recStatus: 'FORA', recTypes: [], recSource: null, expectedTotal: null, difference: null, recDetail: { reason: `${carrier.name} está marcada para não conciliar CT-e (Fretes › Transportadoras).` } as Prisma.InputJsonValue, recAt: new Date() },
+        data: { recStatus: 'FORA', recTypes: [], recSource: null, expectedTotal: null, difference: null, recDetail: { reason: `${carrier.name} está marcada para não conciliar CT-e (Logística e Fretes › Transportadoras).` } as Prisma.InputJsonValue, recAt: new Date() },
       })
       return
     }

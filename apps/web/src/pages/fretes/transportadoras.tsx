@@ -264,7 +264,7 @@ function PickupsEditor({ value, onChange, units }: { value: PickupForm[]; onChan
       <div className="flex items-center justify-between gap-2">
         <div>
           <Label>Coletas (painel de TV)</Label>
-          <p className="text-xs text-muted-foreground">Até que horas o comercial pode tirar pedido para ir nesta coleta e a hora em que a transportadora chega. Aparece em Fretes › Painel de coletas (TV). Para tirar uma coleta, use Remover e salve a transportadora.</p>
+          <p className="text-xs text-muted-foreground">Até que horas o comercial pode tirar pedido para ir nesta coleta e a hora em que a transportadora chega. Aparece em Logística e Fretes › Painel de coletas (TV). Para tirar uma coleta, use Remover e salve a transportadora.</p>
         </div>
         <Button type="button" size="sm" variant="outline" onClick={() => onChange([...value, { unitId: null, days: [1, 2, 3, 4, 5], cutoff: '15:00', pickup: '16:00', minutes: 30, note: null }])}>
           <PlusIcon aria-hidden /> Coleta
@@ -524,7 +524,7 @@ function CarrierSheet({ carrier, onClose }: { carrier: Carrier | null; onClose: 
                     <input type="checkbox" className="mt-1" checked={f.pickupBySchedule} onChange={(e) => set('pickupBySchedule', e.target.checked)} />
                     <span>
                       <span className="font-medium">Coleta só com agendamento</span>
-                      <span className="block text-xs text-muted-foreground">A transportadora só vem quando a expedição agenda (Fretes › Agendar coletas, manhã ou tarde). Os horários fixos dela não aparecem no painel da TV.</span>
+                      <span className="block text-xs text-muted-foreground">A transportadora só vem quando a expedição agenda (Logística e Fretes › Agendar coletas, manhã ou tarde). Os horários fixos dela não aparecem no painel da TV.</span>
                     </span>
                   </label>
                 )}

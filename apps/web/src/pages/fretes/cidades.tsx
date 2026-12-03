@@ -26,7 +26,7 @@ interface CityRow {
   note: string | null
 }
 
-/** Fretes › Cidades atendidas: por transportadora, as bases de entrega com as cidades, o prazo e as listas de taxas. */
+/** Logística e Fretes › Cidades atendidas: por transportadora, as bases de entrega com as cidades, o prazo e as listas de taxas. */
 export function FretesCidadesPage() {
   const [params, setParams] = useSearchParams()
   const carriers = useQuery({ queryKey: ['fretes', 'transportadoras', '', 'active'], queryFn: () => api.get<{ id: string; name: string }[]>('/fretes/transportadoras?situacao=active') })
@@ -54,7 +54,7 @@ export function FretesCidadesPage() {
             </SelectContent>
           </Select>
         </div>
-        {carriers.data && !carriers.data.length && <EmptyState icon={MapPinnedIcon} title="Nenhuma transportadora ativa" description="Cadastre a transportadora em Fretes › Transportadoras." />}
+        {carriers.data && !carriers.data.length && <EmptyState icon={MapPinnedIcon} title="Nenhuma transportadora ativa" description="Cadastre a transportadora em Logística e Fretes › Transportadoras." />}
         {carrierId && <CitiesPanel carrierId={carrierId} />}
       </div>
     </RequirePermission>

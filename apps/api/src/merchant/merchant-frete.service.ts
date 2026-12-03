@@ -232,7 +232,7 @@ export class MerchantFreteService implements OnApplicationBootstrap, OnModuleDes
     if (next.source === 'crm') {
       const unit = await this.prisma.unit.findFirst({ where: { id: next.unitId!, tenantId: user.tenantId }, select: { zip: true, name: true } })
       if (!unit) throw new BadRequestException('Filial de origem inválida.')
-      if (!unit.zip) throw new BadRequestException(`Cadastre o CEP de expedição da filial ${unit.name} (Fretes › Filiais) para calcular o frete pelo CRM.`)
+      if (!unit.zip) throw new BadRequestException(`Cadastre o CEP de expedição da filial ${unit.name} (Logística e Fretes › Filiais) para calcular o frete pelo CRM.`)
     }
     // CEPs por estado/região conferidos na base dos Correios (pelo ViaCEP, com cache): CEP que não existe faz a loja
     // recusar a simulação (ex.: 29010-000). Sem resposta da consulta, aceita (não dá para conferir agora). Capital e
@@ -421,7 +421,7 @@ export class MerchantFreteService implements OnApplicationBootstrap, OnModuleDes
       if (crm) {
         const unit = cfg.unitId ? await this.prisma.unit.findFirst({ where: { id: cfg.unitId, tenantId }, select: { zip: true, name: true } }) : null
         if (!unit) throw new Error('Escolha a filial de origem do frete calculado pelo CRM.')
-        if (!unit.zip) throw new Error(`Cadastre o CEP de expedição da filial ${unit.name} (Fretes › Filiais) para calcular o frete pelo CRM.`)
+        if (!unit.zip) throw new Error(`Cadastre o CEP de expedição da filial ${unit.name} (Logística e Fretes › Filiais) para calcular o frete pelo CRM.`)
       }
       const items = await this.prisma.merchantShippingItem.findMany({
         where: { tenantId, sku: { not: null } },

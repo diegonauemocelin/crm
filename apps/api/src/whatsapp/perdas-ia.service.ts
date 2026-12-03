@@ -129,7 +129,7 @@ export class PerdasIaService {
     to.setUTCDate(to.getUTCDate() + 1)
     if (!(from < to)) throw new BadRequestException('Período inválido.')
     if (to.getTime() - from.getTime() > 92 * 86_400_000) throw new BadRequestException('Escolha um período de até 3 meses.')
-    if (!(await this.apiKey(user.tenantId))) throw new BadRequestException('Falta a chave da Anthropic (Claude). Cadastre em Atendimento Comercial › Análise das perdas (IA).')
+    if (!(await this.apiKey(user.tenantId))) throw new BadRequestException('Falta a chave da Anthropic (Claude). Cadastre em Atendimento e Vendas › Análise das perdas (IA).')
     const busy = await this.prisma.lossAiReport.findFirst({ where: { tenantId: user.tenantId, status: 'GERANDO', createdAt: { gt: new Date(Date.now() - STALE_MS) } } })
     if (busy) throw new BadRequestException('Já tem uma análise sendo gerada. Aguarde terminar.')
     const label = `${day(from)} a ${day(new Date(to.getTime() - 1))}`
@@ -151,14 +151,14 @@ export class PerdasIaService {
   async forCycle(tenantId: string, cycle: { key: string; from: Date; to: Date; label: string }): Promise<string | 'wait'> {
     let row = await this.prisma.lossAiReport.findFirst({ where: { tenantId, cycleKey: cycle.key }, orderBy: { createdAt: 'desc' } })
     if (!row) {
-      if (!(await this.apiKey(tenantId))) return '🤖 Análise das perdas com IA: falta a chave da Anthropic (Claude) em Atendimento Comercial › Análise das perdas (IA).'
+      if (!(await this.apiKey(tenantId))) return '🤖 Análise das perdas com IA: falta a chave da Anthropic (Claude) em Atendimento e Vendas › Análise das perdas (IA).'
       row = await this.create(tenantId, { from: cycle.from, to: cycle.to, label: cycle.label, cycleKey: cycle.key }, { id: null, name: 'Resumo semanal' })
       void this.run(row.id)
       return 'wait'
     }
     const r = this.fixStale(row)
     if (r.status === 'GERANDO') return 'wait'
-    if (r.status === 'ERRO') return `🤖 Análise das perdas com IA não saiu: ${r.error ?? 'erro'}. Gere de novo em Atendimento Comercial › Análise das perdas (IA).`
+    if (r.status === 'ERRO') return `🤖 Análise das perdas com IA não saiu: ${r.error ?? 'erro'}. Gere de novo em Atendimento e Vendas › Análise das perdas (IA).`
     if (!r.total) return '🤖 Análise das perdas com IA: nenhuma perda registrada no período.'
     return lossAiWhatsapp(r.result as unknown as LossReportResult, r.total, r.omitted)
   }
@@ -210,7 +210,7 @@ export class PerdasIaService {
         return
       }
       const apiKey = await this.apiKey(row.tenantId)
-      if (!apiKey) return void (await fail('Falta a chave da Anthropic (Claude) em Atendimento Comercial › Análise das perdas (IA).'))
+      if (!apiKey) return void (await fail('Falta a chave da Anthropic (Claude) em Atendimento e Vendas › Análise das perdas (IA).'))
       const payload = buildLossPayload(items)
       const { raw, input, output } = await this.callClaude(apiKey, row.model, payload.content)
       const result = restoreLossReport(raw, payload)
@@ -271,7 +271,7 @@ class LossAiConfigDto {
   @ApiPropertyOptional({ enum: LOSS_AI_MODELS }) @IsOptional() @IsIn(LOSS_AI_MODELS) model?: string
 }
 
-/** Análise das perdas com IA, em Atendimento Comercial (só gestores). */
+/** Análise das perdas com IA, em Atendimento e Vendas (só gestores). */
 @ApiTags('Relatórios')
 @Controller('relatorios/perdas-ia')
 export class PerdasIaController {

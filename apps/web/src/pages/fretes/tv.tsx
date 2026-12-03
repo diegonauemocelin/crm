@@ -99,7 +99,7 @@ function Board({ q, children, linkHint }: { q: { data?: PanelData; error: Error 
           <p className="text-xl font-semibold text-white">Nenhuma coleta pendente hoje</p>
           {linkHint && (
             <p className="mt-1">
-              Cadastre os horários em <Link to="/fretes/transportadoras" className="underline">Fretes › Transportadoras</Link> › Coletas (ponto de corte e hora da coleta).
+              Cadastre os horários em <Link to="/fretes/transportadoras" className="underline">Logística e Fretes › Transportadoras</Link> › Coletas (ponto de corte e hora da coleta).
             </p>
           )}
         </div>

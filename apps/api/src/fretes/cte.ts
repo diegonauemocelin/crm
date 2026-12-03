@@ -179,7 +179,7 @@ export function companyRoles(cte: Pick<CteData, 'tomadorDoc' | 'senderDoc' | 're
 /**
  * Transportadora que ainda não está cadastrada e emitiu CT-e para a empresa: cadastro automático com o nome (fantasia,
  * senão a razão social), o CNPJ e a cidade de quem emitiu. Entra desligada da cotação, da coleta e da conciliação:
- * a empresa liga o que quiser em Fretes › Transportadoras. Null quando o CT-e não traz um CNPJ válido.
+ * a empresa liga o que quiser em Logística e Fretes › Transportadoras. Null quando o CT-e não traz um CNPJ válido.
  */
 export function autoCarrierFromCte(c: Pick<CteData, 'emitCnpj' | 'emitName' | 'emitFant' | 'emitCity' | 'emitUf' | 'number' | 'issuedAt'>) {
   const cnpj = (c.emitCnpj ?? '').replace(/\D/g, '')

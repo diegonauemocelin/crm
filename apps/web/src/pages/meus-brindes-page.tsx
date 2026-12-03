@@ -19,7 +19,7 @@ interface Mine {
 const monthLabel = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
 const dateBR = (d: string) => d.split('-').reverse().join('/')
 
-/** Atendimento Comercial › Meus brindes: o vendedor consulta o saldo do mês, o que usou e para quem. */
+/** Atendimento e Vendas › Meus brindes: o vendedor consulta o saldo do mês, o que usou e para quem. */
 export function MeusBrindesPage() {
   const [month, setMonth] = useState(() => todaySP().slice(0, 7))
   const q = useQuery({ queryKey: ['brindes', 'meus', month], queryFn: () => api.get<Mine>(`/marketing/brindes/meus?mes=${month}`) })

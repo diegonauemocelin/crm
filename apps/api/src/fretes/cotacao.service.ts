@@ -736,7 +736,7 @@ export class CotacaoService {
   }
 
   /**
-   * Cotação online (Melhor Envio e Correios, quando ligados em Fretes › Integrações): entra na lista junto com as
+   * Cotação online (Melhor Envio e Correios, quando ligados em Logística e Fretes › Integrações): entra na lista junto com as
    * tabelas, para comparar. Não tem tabela no CRM, então não fica como opção escolhida do pedido.
    */
   private async onlineResults(tenantId: string, p: Awaited<ReturnType<CotacaoService['prepare']>>, d: QuoteInput): Promise<QuoteResult[]> {
@@ -994,7 +994,7 @@ export class CotacaoService {
       }
     }
     if (!lean) results.push(...(await this.step('cotação online das transportadoras', this.onlineResults(user.tenantId, p, d), 45_000)))
-    // Campanhas de frete (Fretes › Campanhas): quanto cobrar do cliente em cada opção.
+    // Campanhas de frete (Logística e Fretes › Campanhas): quanto cobrar do cliente em cada opção.
     const campaigns = (await this.step('campanhas de frete', this.campaigns(user.tenantId))).filter((c) => c.active)
     if (campaigns.length) {
       const date = p.quoteDate.toISOString().slice(0, 10)

@@ -749,7 +749,7 @@ export class MarketingService {
           !merchant.merchantId ? 'desligado' : merchant.lastError ? 'erro' : !merchant.preparedAt ? 'atencao' : !merchant.enabled ? 'desligado' : stale(merchant.lastRunAt, 36) ? 'atencao' : 'ok',
           merchant.lastRunAt,
           !merchant.merchantId
-            ? 'Configure em Marketing Inteligente › Frete no Google Shopping.'
+            ? 'Configure em Resultados de Marketing › Frete no Google Shopping.'
             : merchant.lastError
               ? `Erro: ${merchant.lastError}`
               : !merchant.preparedAt
@@ -826,7 +826,7 @@ function assistSource(cfg: AssistIntegration, st: AssistState, src: SrcFn, stale
 function sefazSource(rows: { lastRunAt: Date | null; lastStatus: string | null; lastMessage: string | null; certValidTo: Date | null; intervalHours: number }[], src: SrcFn) {
   const name = 'SEFAZ: CT-e dos fretes'
   const metrics = 'CT-e emitidos contra a empresa, para a conciliação dos fretes'
-  if (!rows.length) return src('sefaz_cte', name, 'desligado', null, 'Configure o certificado A1 em Fretes › Filiais e integrações › SEFAZ.', metrics)
+  if (!rows.length) return src('sefaz_cte', name, 'desligado', null, 'Configure o certificado A1 em Logística e Fretes › Filiais e integrações › SEFAZ.', metrics)
   const now = Date.now()
   const expired = rows.filter((r) => r.certValidTo && r.certValidTo.getTime() < now)
   const expiring = rows.filter((r) => r.certValidTo && r.certValidTo.getTime() >= now && r.certValidTo.getTime() < now + 30 * 86_400_000)
@@ -834,7 +834,7 @@ function sefazSource(rows: { lastRunAt: Date | null; lastStatus: string | null; 
   const last = rows.map((r) => r.lastRunAt?.getTime() ?? 0).reduce((a, b) => Math.max(a, b), 0)
   const status: HealthStatus = expired.length || failed.length ? 'erro' : expiring.length ? 'atencao' : 'ok'
   const detail = expired.length
-    ? 'Certificado A1 vencido: envie o novo em Fretes › Filiais e integrações › SEFAZ.'
+    ? 'Certificado A1 vencido: envie o novo em Logística e Fretes › Filiais e integrações › SEFAZ.'
     : failed.length
       ? `Última captura com erro: ${failed[0]!.lastMessage ?? failed[0]!.lastStatus}`
       : expiring.length

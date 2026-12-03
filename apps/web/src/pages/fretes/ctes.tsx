@@ -794,7 +794,7 @@ function ImportCtes({ onClose }: { onClose: () => void }) {
     },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['fretes'] })
-      toast.success(`${r.imported} CT-e(s) importado(s), ${r.linked} ligado(s) a pedidos.${r.carriersCreated ? ` ${r.carriersCreated} transportadora(s) nova(s) cadastrada(s): configure em Fretes › Transportadoras.` : ''}`)
+      toast.success(`${r.imported} CT-e(s) importado(s), ${r.linked} ligado(s) a pedidos.${r.carriersCreated ? ` ${r.carriersCreated} transportadora(s) nova(s) cadastrada(s): configure em Logística e Fretes › Transportadoras.` : ''}`)
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
@@ -1068,7 +1068,7 @@ function CteDetail() {
                     <TableCell>Total</TableCell>
                     <TableCell className="text-right tabular-nums">{money(c.expectedTotal)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(c.total)}</TableCell>
-                    <TableCell className="text-right tabular-nums" title="Frete destacado no XML da nota (vFrete); importe o XML em Fretes › Pedidos">
+                    <TableCell className="text-right tabular-nums" title="Frete destacado no XML da nota (vFrete); importe o XML em Logística e Fretes › Pedidos">
                       {(() => {
                         const v = c.nfeConfront?.checks.find((k) => k.code === 'FRETE')?.nfe
                         return typeof v === 'number' && v > 0 ? money(v) : '—'

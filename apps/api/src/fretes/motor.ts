@@ -307,7 +307,7 @@ export function calculate(components: ComponentDef[], settings: CalcSettings, ma
 /**
  * Alíquota do ICMS do frete, nesta ordem: a da regra (coluna da tabela), a fixada na versão (interestadual ou no mesmo
  * estado) e, sem nenhuma, a da legislação: interestadual pela Resolução do Senado 22/1989 e interna pela tabela de
- * alíquotas por UF da empresa (Fretes → Filiais). Sem alíquota interna cadastrada, o ICMS não é calculado.
+ * alíquotas por UF da empresa (Logística e Fretes → Filiais). Sem alíquota interna cadastrada, o ICMS não é calculado.
  */
 export function icmsRateFor(rule: RuleLike, settings: CalcSettings, input: Pick<CalcInput, 'sameState' | 'originUf' | 'destUf' | 'internalRates' | 'forceIcmsRate'>): { rate: number | null; source: string | null; note?: string; missing?: string } {
   if (input.forceIcmsRate !== undefined) return { rate: input.forceIcmsRate, source: null }
@@ -318,7 +318,7 @@ export function icmsRateFor(rule: RuleLike, settings: CalcSettings, input: Pick<
     const uf = input.destUf ?? input.originUf
     const internal = uf ? input.internalRates?.[uf] : undefined
     if (internal !== undefined) return { rate: internal, source: `alíquota interna de ${uf} cadastrada` }
-    return { rate: null, source: null, missing: `Frete dentro de ${uf ?? 'um mesmo estado'} sem alíquota interna cadastrada (Fretes → Filiais → ICMS): ICMS não calculado.` }
+    return { rate: null, source: null, missing: `Frete dentro de ${uf ?? 'um mesmo estado'} sem alíquota interna cadastrada (Logística e Fretes → Filiais → ICMS): ICMS não calculado.` }
   }
   if (settings.icmsRate !== null && settings.icmsRate !== undefined) return { rate: settings.icmsRate, source: null }
   const inter = interstateIcms(input.originUf, input.destUf)

@@ -64,7 +64,7 @@ export const TRAIL: TrailModule[] = [
         steps: [
           'Em Meu perfil, ajuste seu nome e a foto.',
           'Escolha o tema (claro, escuro ou do sistema) e, se liberado, um dos 4 modelos: Moderno (menu ao lado) ou Clássico (menu no topo), com as telas de sempre ou com as telas novas (Minha fila, quadro de pré-vendas e chat com painel do cliente).',
-          'No modelo Por sistema, depois do login você escolhe onde vai trabalhar (Atendimento, Marketing...) e o menu mostra só as telas dele. Para trocar, use o botão do sistema no topo do menu; marque Entrar direto no último sistema usado para pular a escolha.',
+          'No modelo Por sistema, depois do login você escolhe onde vai trabalhar (Atendimento e Vendas, Marketing, Logística e Fretes...) e o menu mostra só as telas dele. Para trocar, use o botão do sistema no topo do menu; marque Entrar direto no último sistema usado para pular a escolha.',
           'Se você usa o chat, defina como seu nome aparece nas mensagens do WhatsApp (ex.: Diego - Vendas).',
         ],
       },
@@ -101,7 +101,7 @@ export const TRAIL: TrailModule[] = [
         id: 'inicio.ler',
         title: 'Ler o painel do dia',
         steps: [
-          'Abra Dashboards → Início.',
+          'Abra Painéis → Início.',
           'Veja os cartões de leads, atendimentos e vendas do dia e a comparação com o período anterior.',
           'Os relatórios marcados com Mostrar no Painel aparecem logo abaixo (marque em Relatórios).',
         ],
@@ -130,7 +130,7 @@ export const TRAIL: TrailModule[] = [
         id: 'prevenda.registrar',
         title: 'Registrar um atendimento',
         steps: [
-          'Abra Atendimento Comercial → Pré-Vendas e clique em Novo atendimento.',
+          'Abra Atendimento e Vendas → Pré-Vendas e clique em Novo atendimento.',
           'Preencha nome, telefone, origem do lead, marca da máquina e tipo de peça.',
           'Escolha a unidade e o vendedor e salve.',
           'Contatos que chegam por formulário, botão de WhatsApp ou chat já entram sozinhos: confira e complete.',
@@ -239,7 +239,7 @@ export const TRAIL: TrailModule[] = [
         id: 'prospeccao.buscar',
         title: 'Fazer uma busca',
         steps: [
-          'Abra Atendimento Comercial → Busca de leads.',
+          'Abra Atendimento e Vendas → Busca de leads.',
           'Informe a cidade/UF ou o CEP, o raio em km, o segmento e as palavras-chave (e o perfil ideal, se quiser). Clique em Buscar empresas.',
           'Em 1 a 4 minutos aparece a lista com a nota de cada empresa e o motivo. Use Conferir WhatsApp para saber quais celulares têm WhatsApp.',
           'Clique em Virar lead para mandar a empresa para a base (origem Prospecção), Descartar ou Não contatar.',
@@ -260,7 +260,7 @@ export const TRAIL: TrailModule[] = [
         id: 'perdasia.gerar',
         title: 'Gerar a análise',
         steps: [
-          'Abra Atendimento Comercial → Análise das perdas (IA). Na primeira vez, cole a chave da Anthropic (Claude Console › Chaves › Criar chave) e salve.',
+          'Abra Atendimento e Vendas → Análise das perdas (IA). Na primeira vez, cole a chave da Anthropic (Claude Console › Chaves › Criar chave) e salve.',
           'Escolha o período (de/até) e clique em Gerar análise. Leva alguns minutos; a tela atualiza sozinha.',
           'Leia o resumo e as decisões sugeridas e confira a lista perda por perda (busque por cliente, código ou peça). Use Imprimir para salvar em PDF.',
           'Para receber toda semana no WhatsApp dos gestores, marque “Análise das perdas com IA” no Resumo do vendedor (Marketing › Relatórios e alertas).',
@@ -281,7 +281,7 @@ export const TRAIL: TrailModule[] = [
         id: 'posvenda.acompanhar',
         title: 'Fazer o acompanhamento',
         steps: [
-          'Abra Atendimento Comercial → Pós-Vendas: as vendas da Pré-Venda viram acompanhamentos.',
+          'Abra Atendimento e Vendas → Pós-Vendas: as vendas da Pré-Venda viram acompanhamentos.',
           'Abra cada um no prazo, faça o contato e registre a situação do pós-venda e a observação do contato.',
           'Os atrasados aparecem destacados: comece por eles.',
         ],
@@ -301,7 +301,7 @@ export const TRAIL: TrailModule[] = [
         id: 'chat.responder',
         title: 'Responder uma conversa',
         steps: [
-          'Abra Atendimento Comercial → Chat WhatsApp e escolha a conversa (as não lidas ficam em negrito, com o número verde).',
+          'Abra Atendimento e Vendas → Chat WhatsApp e escolha a conversa (as não lidas ficam em negrito, com o número verde).',
           'Escreva e aperte Enter para enviar (Shift + Enter quebra a linha).',
           'Use o clipe para enviar foto ou arquivo e o microfone para gravar áudio.',
           'Passe o mouse na mensagem: Responder (cita a mensagem), reagir com emoji, encaminhar e, nas suas, Corrigir ou apagar.',
@@ -394,7 +394,7 @@ export const TRAIL: TrailModule[] = [
         id: 'agenda.usar',
         title: 'Manter a agenda em dia',
         steps: [
-          'Abra Atendimento Comercial → Agenda de contatos e escolha o número (ou Todos os números).',
+          'Abra Atendimento e Vendas → Agenda de contatos e escolha o número (ou Todos os números).',
           'Busque o contato e mude o tipo: Cliente, Colega de trabalho, Fornecedor ou Outro.',
           'Importe a agenda do celular (arquivo .vcf ou planilha do Google Contatos) para não classificar um por um.',
           'Abrir conversa no chat leva direto ao WhatsApp do contato.',
@@ -443,7 +443,7 @@ export const TRAIL: TrailModule[] = [
         id: 'produtos.buscar',
         title: 'Buscar uma peça',
         steps: [
-          'Abra Atendimento Comercial → Consulta de produtos.',
+          'Abra Atendimento e Vendas → Consulta de produtos.',
           'Digite o código, a referência, o código de fábrica ou parte do título.',
           'Para buscar só num campo, escolha em “Buscar em” (ex.: Código de fábrica).',
           'As 10 primeiras peças têm o estoque atualizado na Tcar na hora; nas outras, use o botão de atualizar.',
@@ -463,7 +463,7 @@ export const TRAIL: TrailModule[] = [
       {
         id: 'fretes.painel',
         title: 'Acompanhar os fretes',
-        steps: ['Abra Fretes → Painel de fretes.', 'Escolha o período e a filial (ou "Todas as filiais").', 'Clique num número para abrir a lista que o forma.', 'Tabelas vencidas ou vencendo em 30 dias aparecem no aviso amarelo.'],
+        steps: ['Abra Logística e Fretes → Painel de fretes.', 'Escolha o período e a filial (ou "Todas as filiais").', 'Clique num número para abrir a lista que o forma.', 'Tabelas vencidas ou vencendo em 30 dias aparecem no aviso amarelo.'],
       },
     ],
   },
@@ -479,7 +479,7 @@ export const TRAIL: TrailModule[] = [
         id: 'fretes.cotar',
         title: 'Fazer uma cotação',
         steps: [
-          'Abra Fretes → Cotação de frete. A filial de origem e o CEP de expedição vêm preenchidos.',
+          'Abra Logística e Fretes → Cotação de frete. A filial de origem e o CEP de expedição vêm preenchidos.',
           'Digite o CEP de destino (a cidade aparece sozinha), o tipo de destinatário e o valor da NF.',
           'Informe o peso total ou os volumes com peso e medidas em centímetros.',
           'Clique em Calcular fretes. Abra a seta de cada opção para ver a composição do preço.',
@@ -496,7 +496,7 @@ export const TRAIL: TrailModule[] = [
       {
         id: 'fretes.historico',
         title: 'Conferir uma cotação antiga',
-        steps: ['Abra Fretes → Histórico de cotações e busque pelo número, pedido, cliente, cidade ou CEP.', 'Na cotação, clique em Reproduzir com as versões originais: o sistema recalcula e compara.', 'Use Imprimir para gerar o comprovante.'],
+        steps: ['Abra Logística e Fretes → Histórico de cotações e busque pelo número, pedido, cliente, cidade ou CEP.', 'Na cotação, clique em Reproduzir com as versões originais: o sistema recalcula e compara.', 'Use Imprimir para gerar o comprovante.'],
       },
     ],
   },
@@ -512,7 +512,7 @@ export const TRAIL: TrailModule[] = [
         id: 'fretes.importar',
         title: 'Importar a planilha da transportadora',
         steps: [
-          'Abra Fretes → Tabelas de frete → Nova tabela, escolha a transportadora, a vigência e as filiais, e salve.',
+          'Abra Logística e Fretes → Tabelas de frete → Nova tabela, escolha a transportadora, a vigência e as filiais, e salve.',
           'Na aba Histórico de Importação, clique em Importar tabela da transportadora e envie o Excel ou CSV (ao criar uma tabela nova, a importação já abre depois de salvar).',
           'Confira o que é cada coluna. Colunas como "Até 10 kg" viram faixas de peso.',
           'Clique em Validar, leia os erros e alertas por linha e confirme.',
@@ -545,7 +545,7 @@ export const TRAIL: TrailModule[] = [
         title: 'Registrar e acompanhar um envio',
         steps: [
           'Na cotação com transportadora escolhida, clique em Gerar pedido e informe pedido, NF e a chave da NF-e.',
-          'Ou abra Fretes → Pedidos e expedição → Novo pedido (ou Importar planilha do ERP).',
+          'Ou abra Logística e Fretes → Pedidos e expedição → Novo pedido (ou Importar planilha do ERP).',
           'Clique no pedido e atualize a situação: coleta, despachado, em trânsito, ocorrência, entregue.',
           'Use o filtro Atrasados para ver as entregas com previsão vencida.',
         ],
@@ -563,14 +563,14 @@ export const TRAIL: TrailModule[] = [
       {
         id: 'fretes.cte-importar',
         title: 'Importar CT-es',
-        steps: ['Abra Fretes → CT-e → Importar XML.', 'Envie os XMLs ou um .zip com eles. Repetidos são pulados pela chave.', 'Leia o resumo: novos, ligados a pedidos, ignorados e o motivo.'],
+        steps: ['Abra Logística e Fretes → CT-e → Importar XML.', 'Envie os XMLs ou um .zip com eles. Repetidos são pulados pela chave.', 'Leia o resumo: novos, ligados a pedidos, ignorados e o motivo.'],
         tip: 'O CT-e de frete dentro do estado também atualiza a alíquota interna de ICMS da UF.',
       },
       {
         id: 'fretes.cte-sefaz',
         title: 'Captura automática na SEFAZ',
         steps: [
-          'Abra Fretes → Filiais e integrações → SEFAZ: captura de CT-e.',
+          'Abra Logística e Fretes → Filiais e integrações → SEFAZ: captura de CT-e.',
           'Envie o certificado A1 (e-CNPJ) da matriz e a senha: o CRM confere a senha, o CNPJ e a validade.',
           'Escolha a busca automática (a cada 4, 8, 12 ou 24 horas) e quantos dias para trás (até 7).',
           'Clique em Buscar agora para a primeira busca e confira as Últimas buscas.',
@@ -581,7 +581,7 @@ export const TRAIL: TrailModule[] = [
         id: 'fretes.conciliar',
         title: 'Decidir um CT-e divergente',
         steps: [
-          'Abra Fretes → Conciliação e clique no número do CT-e.',
+          'Abra Logística e Fretes → Conciliação e clique no número do CT-e.',
           'Confira a tabela de componentes: esperado, cobrado e diferença.',
           'Se faltar o pedido, busque e clique em Ligar: a conciliação é refeita.',
           'Escolha aprovar o cobrado, aprovar o esperado contestando a diferença, ou contestar tudo, com o motivo.',
@@ -602,7 +602,7 @@ export const TRAIL: TrailModule[] = [
         id: 'fretes.fatura',
         title: 'Lançar e pagar uma fatura',
         steps: [
-          'Abra Fretes → Faturas de frete → Lançar fatura.',
+          'Abra Logística e Fretes → Faturas de frete → Lançar fatura.',
           'Escolha a transportadora, informe número, vencimento e valor.',
           'Cole os números dos CT-es da fatura e clique em Filtrar; marque os CT-es.',
           'Na fatura, clique em Aprovar para pagamento e, depois de pagar, em Registrar pagamento.',
@@ -622,7 +622,7 @@ export const TRAIL: TrailModule[] = [
       {
         id: 'fretes.relatorios',
         title: 'Tirar um relatório',
-        steps: ['Abra Fretes → Relatórios de frete.', 'Escolha o relatório, o período e a filial.', 'Clique em CSV para abrir no Excel.'],
+        steps: ['Abra Logística e Fretes → Relatórios de frete.', 'Escolha o relatório, o período e a filial.', 'Clique em CSV para abrir no Excel.'],
       },
     ],
   },
@@ -637,13 +637,13 @@ export const TRAIL: TrailModule[] = [
       {
         id: 'fretes.transportadora',
         title: 'Cadastrar uma transportadora',
-        steps: ['Abra Fretes → Transportadoras → Nova transportadora.', 'Informe o CNPJ, a razão social, os contatos e as filiais atendidas.', 'Depois cadastre a tabela de frete dela em Tabelas de frete.'],
+        steps: ['Abra Logística e Fretes → Transportadoras → Nova transportadora.', 'Informe o CNPJ, a razão social, os contatos e as filiais atendidas.', 'Depois cadastre a tabela de frete dela em Tabelas de frete.'],
       },
       {
         id: 'fretes.filiais',
         title: 'Dados das filiais',
         steps: [
-          'Abra Fretes → Filiais e integrações.',
+          'Abra Logística e Fretes → Filiais e integrações.',
           'Confira o CNPJ e o CEP de expedição de cada filial e salve.',
           'Para dar acesso a mais de uma filial, use "Outras unidades que acessa" no cadastro do usuário.',
           'O Administrador pode criar os perfis prontos (Gestor de logística, Operador de expedição, Financeiro de fretes) e ajustá-los em Configurações.',
@@ -756,7 +756,7 @@ export const TRAIL: TrailModule[] = [
         id: 'carrinhos.recuperar',
         title: 'Recuperar um carrinho',
         steps: [
-          'Abra E-commerce → Carrinhos abandonados: os abandonados aparecem primeiro.',
+          'Abra Loja Virtual → Carrinhos abandonados: os abandonados aparecem primeiro.',
           'Clique em WhatsApp: a mensagem já vem com o nome, os produtos, o link e o cupom.',
           'Marque o contato feito para a equipe não repetir.',
         ],
@@ -776,7 +776,7 @@ export const TRAIL: TrailModule[] = [
         id: 'catalogo.usar',
         title: 'Usar o catálogo',
         steps: [
-          'Abra E-commerce → Catálogo: produtos da Magazord, copiados todo dia de madrugada.',
+          'Abra Loja Virtual → Catálogo: produtos da Magazord, copiados todo dia de madrugada.',
           'Ordene por “Mais vistos no site” ou “Mais colocados no carrinho” para ver o que está em alta.',
           'Copie o link do produto para mandar ao cliente.',
         ],
@@ -856,7 +856,7 @@ export const TRAIL: TrailModule[] = [
         id: 'email.resultado',
         title: 'Ver o resultado',
         steps: [
-          'Abra Dashboards → Resultados do e-mail.',
+          'Abra Painéis → Resultados do e-mail.',
           'Veja entregues, abertura, cliques, descadastros e as vendas de quem clicou.',
           'Use o mapa de horários para agendar os próximos envios.',
         ],
@@ -916,7 +916,7 @@ export const TRAIL: TrailModule[] = [
         id: 'seo.produto',
         title: 'Melhorar um produto',
         steps: [
-          'Abra E-commerce → SEO dos produtos e clique em Analisar catálogo (a primeira leitura demora).',
+          'Abra Loja Virtual → SEO dos produtos e clique em Analisar catálogo (a primeira leitura demora).',
           'Filtre pelas notas mais baixas ou por um problema e abra o produto.',
           'Clique em Sugerir com IA (se quiser, escreva uma instrução) e confira cada campo.',
           'Marque os campos que vão para a loja e clique em Enviar para a loja.',
@@ -947,7 +947,7 @@ export const TRAIL: TrailModule[] = [
         id: 'concorrentes-ecommerce.site',
         title: 'Incluir um concorrente',
         steps: [
-          'Abra E-commerce → Concorrentes, cole o endereço do site e clique em Incluir site.',
+          'Abra Loja Virtual → Concorrentes, cole o endereço do site e clique em Incluir site.',
           'Espere a leitura (alguns minutos): o card mostra quantos produtos têm preço.',
           'Em Produtos dos concorrentes, deixe "Só os que batem com os meus" ligado para ver a comparação.',
         ],
@@ -1042,7 +1042,7 @@ export const TRAIL: TrailModule[] = [
         id: 'meus-brindes.consultar',
         title: 'Consultar meus brindes',
         steps: [
-          'Abra Atendimento Comercial → Meus brindes.',
+          'Abra Atendimento e Vendas → Meus brindes.',
           'Cada cartão mostra quantos brindes de cada tipo ainda estão livres no mês e quantos você já usou.',
           'Em "Para quem foi", veja a data, o código do cliente e o brinde de cada entrega. Troque o mês no alto da tela para ver meses anteriores.',
         ],
@@ -1220,7 +1220,7 @@ export const TRAIL: TrailModule[] = [
         id: 'relatorios.ao-vivo',
         title: 'Acompanhar as vendas em tempo real',
         steps: [
-          'Abra Dashboards → Vendas em tempo real. A tela se atualiza sozinha a cada 30 segundos.',
+          'Abra Painéis → Vendas em tempo real. A tela se atualiza sozinha a cada 30 segundos.',
           'Escolha Tudo junto ou só Atendimento, E-commerce ou Marketplace.',
           'Compare o vendido hoje com ontem até a mesma hora e veja as vendas por hora.',
           'Em Últimas vendas, a venda que acabou de entrar pisca na lista.',
@@ -1292,7 +1292,7 @@ export const TRAIL: TrailModule[] = [
         id: 'ads.ler',
         title: 'Ler o painel',
         steps: [
-          'Abra Dashboards → Google Ads e escolha o período.',
+          'Abra Painéis → Google Ads e escolha o período.',
           'Compare campanhas e palavras-chave por custo por lead e por venda.',
           'Acompanhe o saldo estimado para saber quando recarregar.',
         ],
@@ -1301,7 +1301,7 @@ export const TRAIL: TrailModule[] = [
   },
   {
     key: 'marketing',
-    title: 'Marketing Inteligente',
+    title: 'Resultados de Marketing',
     module: 'mi_executivo',
     routes: ['/marketing', '/tv/executivo'],
     purpose: 'Investimento, leads, atendimento, vendas e retorno de todos os canais num lugar só, para decidir com números.',
@@ -1312,7 +1312,7 @@ export const TRAIL: TrailModule[] = [
         id: 'mkt.ler',
         title: 'Ler o dashboard executivo',
         steps: [
-          'Abra Marketing Inteligente → Dashboard executivo e escolha o período (ou as datas).',
+          'Abra Resultados de Marketing → Dashboard executivo e escolha o período (ou as datas).',
           'Cada card mostra o valor, a variação contra o período anterior (verde quando melhora) e a tendência.',
           'Clique numa linha das tabelas (campanha, vendedor, região, marca) para filtrar a tela inteira por ela; use “Limpar filtros” para voltar.',
           'ROAS = faturamento atribuído ÷ investimento em mídia. ROI estimado usa a margem configurada (padrão 30%) e os custos fixos.',
@@ -1334,7 +1334,7 @@ export const TRAIL: TrailModule[] = [
         id: 'mkt.relatorios',
         title: 'Relatórios por e-mail, PDF/Excel e alertas',
         steps: [
-          'Abra Marketing Inteligente → Relatórios e alertas → Novo relatório.',
+          'Abra Resultados de Marketing → Relatórios e alertas → Novo relatório.',
           'Cadastre os e-mails, a frequência (todo dia, semana ou mês), o dia e o horário, o período, o que vai no relatório e se vai anexo em PDF ou Excel.',
           'Use Prévia para ver o e-mail com os dados de hoje e Enviar agora para mandar na hora. Na aba Baixar agora, gere o PDF ou o Excel com os filtros da tela.',
           'Na aba Alertas, crie avisos (gasto perto do limite, CPL subindo, campanha sem lead, leads sem atendimento, meta atrasada, dados desatualizados) e clique em Testar agora para ver se dispararia hoje.',
@@ -1354,7 +1354,7 @@ export const TRAIL: TrailModule[] = [
         id: 'mkt.google',
         title: 'Google Ads: termos de pesquisa e negativas',
         steps: [
-          'Em Marketing Inteligente → Google Ads, aba Termos de pesquisa: o que as pessoas digitaram antes de clicar.',
+          'Em Resultados de Marketing → Google Ads, aba Termos de pesquisa: o que as pessoas digitaram antes de clicar.',
           'As sugestões de negativas mostram termos com palavra de alerta (emprego, curso, grátis…) ou com gasto e nenhuma conversão. Marque Negativar ou Manter.',
           'Baixe a lista de negativas aprovadas e aplique no Google Ads: o CRM nunca altera a conta.',
           'As outras abas mostram tipo de campanha, dispositivo, rede, região, anúncios e as páginas de destino com os leads do CRM.',
@@ -1385,7 +1385,7 @@ export const TRAIL: TrailModule[] = [
         id: 'mkt.instagram',
         title: 'Instagram: perfis, horários e concorrentes',
         steps: [
-          'Abra Marketing Inteligente › Instagram. No topo, escolha “Visão geral” (todos os perfis conectados) ou um perfil só.',
+          'Abra Resultados de Marketing › Instagram. No topo, escolha “Visão geral” (todos os perfis conectados) ou um perfil só.',
           'Visão geral, Conteúdo e Stories mostram seguidores, alcance, interações, publicações e cada story (guardado a cada 6 horas, antes de sumir).',
           'Melhores horários cruza as horas em que os seguidores estão online com o alcance das publicações e sugere os 3 melhores horários.',
           'Tráfego e leads separa anúncio de orgânico e mostra as visitas ao site. Lead é só quem preencheu formulário: seguidores, curtidas e mensagens não entram na base de leads.',
@@ -1409,7 +1409,7 @@ export const TRAIL: TrailModule[] = [
         title: 'Ligar o frete no Google Shopping',
         steps: [
           'No Merchant Center, em Configurações › Pessoas e acesso, adicione como Administrador o e-mail da conta de serviço mostrado na tela (o mesmo do Google Analytics).',
-          'Em Marketing Inteligente › Frete no Google Shopping, informe o número da conta do Merchant Center, o prazo para postar e salve.',
+          'Em Resultados de Marketing › Frete no Google Shopping, informe o número da conta do Merchant Center, o prazo para postar e salve.',
           'Clique em Preparar a conta: o CRM cria os estados (faixas de CEP) e a fonte "CRM - Frete por estado", ligada à fonte de produtos da Magazord.',
           'Ligue "Atualizar o frete toda noite" e, se quiser começar já, clique em Atualizar agora.',
         ],
@@ -1459,7 +1459,7 @@ export const TRAIL: TrailModule[] = [
         id: 'mktp.painel',
         title: 'Ler o painel do Mercado Livre Ads',
         steps: [
-          'Abra Marketplaces → Mercado Livre Ads (ou Dashboards → Mercado Livre Ads) e escolha o período.',
+          'Abra Marketplaces → Mercado Livre Ads (ou Painéis → Mercado Livre Ads) e escolha o período.',
           'Investimento e receita atribuída vêm comparados com o período anterior. ROAS = receita ÷ investimento (não é lucro); ACOS = investimento ÷ receita (quanto menor, melhor).',
           'Escolha uma campanha no seletor para ver só ela. As abas mostram as campanhas, os anúncios com mais investimento e o Display Ads.',
           'Baixe qualquer tabela em CSV pelo botão no canto (precisa da permissão Exportar).',
@@ -1516,7 +1516,7 @@ export const TRAIL: TrailModule[] = [
     routes: ['/marketplaces/precos'],
     purpose: 'Ver a margem de cada anúncio do Mercado Livre e mudar preço, criar desconto e cupom sem sair do CRM, sempre com revisão antes.',
     howItWorks:
-      'O CRM lê do Mercado Livre o preço de venda, a promoção ativa, a tarifa (API de custos por vender), o custo do frete grátis e as vendas dos últimos 60 dias. O imposto vem das notas de venda entregues pelo Mercado Envios (importadas em Fretes › Pedidos): primeiro a carga do SKU, depois a do NCM, a média geral e, por último, a alíquota manual. O custo é o que você informa (à mão, em massa ou por planilha): o custo contábil da Tcar nunca é copiado. Margem = preço − tarifa − frete − imposto − outras taxas − custo − custo fixo. Toda alteração passa por uma revisão (antes → depois e a margem), vai em segundo plano, um anúncio por segundo, e fica no histórico com Desfazer.',
+      'O CRM lê do Mercado Livre o preço de venda, a promoção ativa, a tarifa (API de custos por vender), o custo do frete grátis e as vendas dos últimos 60 dias. O imposto vem das notas de venda entregues pelo Mercado Envios (importadas em Logística e Fretes › Pedidos): primeiro a carga do SKU, depois a do NCM, a média geral e, por último, a alíquota manual. O custo é o que você informa (à mão, em massa ou por planilha): o custo contábil da Tcar nunca é copiado. Margem = preço − tarifa − frete − imposto − outras taxas − custo − custo fixo. Toda alteração passa por uma revisão (antes → depois e a margem), vai em segundo plano, um anúncio por segundo, e fica no histórico com Desfazer.',
     lessons: [
       {
         id: 'precos.custos',
@@ -1526,7 +1526,7 @@ export const TRAIL: TrailModule[] = [
           'Em Configurações da tela, informe a margem mínima, a margem alvo, o custo fixo por venda, outras taxas e, se não houver notas, a alíquota manual.',
           'Digite o custo na coluna Custo, use Custo em massa (valor ou % do preço) ou importe a planilha com as colunas SKU e custo.',
         ],
-        tip: 'Para o imposto real, importe os XML das vendas em Fretes › Pedidos: o CRM usa só as notas do Mercado Envios e recalcula a cada importação.',
+        tip: 'Para o imposto real, importe os XML das vendas em Logística e Fretes › Pedidos: o CRM usa só as notas do Mercado Envios e recalcula a cada importação.',
       },
       {
         id: 'precos.alterar',
@@ -1629,7 +1629,7 @@ export const TRAIL: TrailModule[] = [
         id: 'wadash.ler',
         title: 'Ler o painel de atendimento',
         steps: [
-          'Abra Dashboards → Atendimento WhatsApp.',
+          'Abra Painéis → Atendimento WhatsApp.',
           'Veja a 1ª resposta típica em horário comercial e quantos ficaram sem resposta.',
           'Em “Esperando resposta agora”, abra as conversas mais antigas.',
           'O mapa de calor mostra quando os clientes mais escrevem: use para escalar a equipe.',

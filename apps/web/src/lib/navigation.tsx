@@ -94,7 +94,7 @@ export const SETTINGS_MODULES = ['configuracoes', 'cadastros', 'usuarios', 'perf
 /** Menu único, usado pelos dois layouts (Moderno e Clássico). Cada item respeita a permissão do perfil. */
 export const NAVIGATION: NavGroup[] = [
   {
-    title: 'Dashboards',
+    title: 'Painéis',
     items: [
       { title: 'Início', to: '/', icon: LayoutDashboardIcon },
       { title: 'Vendas em tempo real', to: '/vendas-ao-vivo', icon: ActivityIcon, module: 'relatorios' },
@@ -113,7 +113,7 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    title: 'Atendimento Comercial',
+    title: 'Atendimento e Vendas',
     items: [
       { title: 'Pré-Vendas', to: '/pre-vendas', icon: HeadsetIcon, module: 'pre_vendas' },
       { title: 'Pós-Vendas', to: '/pos-vendas', icon: ClipboardListIcon, module: 'pos_vendas' },
@@ -127,13 +127,13 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    title: 'CRM',
+    title: 'Clientes',
     items: [
       { title: 'Base de leads', to: '/leads', icon: UsersRoundIcon, module: 'leads' },
     ],
   },
   {
-    title: 'E-commerce',
+    title: 'Loja Virtual',
     items: [
       { title: 'Catálogo', to: '/catalogo', icon: PackageIcon, module: 'catalogo' },
       { title: 'Carrinhos abandonados', to: '/carrinhos', icon: ShoppingCartIcon, module: 'carrinhos' },
@@ -155,7 +155,7 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
-    title: 'Marketing Inteligente',
+    title: 'Resultados de Marketing',
     items: [
       { title: 'Visão geral', to: '/marketing', icon: GaugeIcon, module: 'mi_executivo' },
       { title: 'Dashboard executivo', to: '/marketing/executivo', icon: PresentationIcon, module: 'mi_executivo' },
@@ -200,7 +200,7 @@ export const NAVIGATION: NavGroup[] = [
   },
   {
     // Módulo separado de fretes: cada pessoa vê as suas filiais; quem tem acesso a todas vê a visão global.
-    title: 'Fretes',
+    title: 'Logística e Fretes',
     items: [
       { title: 'Painel de fretes', to: '/fretes', icon: GaugeIcon, module: 'fretes_painel' },
       { title: 'Painel de coletas (TV)', to: '/fretes/painel-tv', icon: MonitorIcon, anyOf: ['fretes_painel', 'fretes_coletas'] },

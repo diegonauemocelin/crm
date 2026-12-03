@@ -9,7 +9,7 @@ import { PRECOS_TAX_KEY } from './margem'
 const WINDOW_DAYS = 365
 
 /**
- * Impostos das vendas do Mercado Livre: a importação de XML de NF-e (Fretes › Pedidos) chama record() para cada nota
+ * Impostos das vendas do Mercado Livre: a importação de XML de NF-e (Logística e Fretes › Pedidos) chama record() para cada nota
  * autorizada; as do Mercado Envios ficam guardadas com os impostos por item e as médias são recalculadas no fim.
  */
 @Injectable()
@@ -21,7 +21,7 @@ export class MarketplaceTaxService {
     private readonly settings: SettingsService,
   ) {}
 
-  /** CNPJs das transportadoras cadastradas com o nome Mercado Envios (Fretes › Transportadoras), se houver. */
+  /** CNPJs das transportadoras cadastradas com o nome Mercado Envios (Logística e Fretes › Transportadoras), se houver. */
   async knownCnpjs(tenantId: string) {
     const rows = await this.prisma.freightCarrier.findMany({ where: { tenantId, OR: ['mercado envios', 'ebazar'].flatMap((t) => [{ name: { contains: t, mode: 'insensitive' as const } }, { legalName: { contains: t, mode: 'insensitive' as const } }]) }, select: { cnpj: true } })
     return rows.map((r) => r.cnpj)

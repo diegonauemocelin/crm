@@ -254,7 +254,7 @@ export function recommendations(x: RecInput): Recommendation[] {
       problem: `${nt.count} termos de pesquisa gastaram ${brl(nt.cost)} sem conversão.`,
       evidence: [`Exemplos: ${nt.examples.slice(0, 5).join(', ')}`, `Investimento em mídia no período: ${brl(x.now.mediaCost)}`],
       impact: 'Verba indo para buscas que não viram contato. Negativar o que não é cliente libera investimento para os termos que trazem venda.',
-      action: 'Revisar a lista em Marketing Inteligente › Google Ads › Termos de pesquisa, marcar o que negativar e aplicar no Google Ads (o CRM não altera a conta).',
+      action: 'Revisar a lista em Resultados de Marketing › Google Ads › Termos de pesquisa, marcar o que negativar e aplicar no Google Ads (o CRM não altera a conta).',
       metric: 'Custo dos termos sem conversão',
       validate: 'Comparar o gasto em termos sem conversão e o CPL nas 2 semanas seguintes.',
       source: 'Google Ads (script ampliado)',

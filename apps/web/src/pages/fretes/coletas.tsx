@@ -100,7 +100,7 @@ function Schedules() {
                 </ToggleGroup>
               </div>
               {!d.carriers.length ? (
-                <EmptyState icon={TruckIcon} title="Nenhuma transportadora de coleta" description="Cadastre as transportadoras em Fretes › Transportadoras (com a opção Coleta)." />
+                <EmptyState icon={TruckIcon} title="Nenhuma transportadora de coleta" description="Cadastre as transportadoras em Logística e Fretes › Transportadoras (com a opção Coleta)." />
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {d.carriers.map((c) => {

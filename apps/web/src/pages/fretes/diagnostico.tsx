@@ -171,7 +171,7 @@ function Diagnostico() {
         <EmptyState
           icon={StethoscopeIcon}
           title="Nenhum CT-e conciliado no período"
-          description="Importe os XMLs dos CT-es (Fretes › CT-e) para o sistema comparar com as tabelas."
+          description="Importe os XMLs dos CT-es (Logística e Fretes › CT-e) para o sistema comparar com as tabelas."
         />
       ) : (
         <>

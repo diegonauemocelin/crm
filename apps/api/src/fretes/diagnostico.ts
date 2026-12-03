@@ -107,7 +107,7 @@ export function diagnoseCarrier(list: DiagCte[]): DiagFinding[] {
   for (const [k, cs] of rates) {
     if (cs.length < MIN) continue
     const [uf, exp, got] = k.split('|')
-    out.push({ code: `ALIQUOTA_${uf}`, action: 'AJUSTAR', title: `Alíquota de ICMS para ${uf}: a tabela usa ${exp}%, o CT-e cobra ${got}%`, detail: `${cs.length} CT-e(s) para ${uf}. Ajuste a alíquota em Fretes › Filiais › ICMS do frete (ou nos parâmetros da versão da tabela).`, count: cs.length, examples: ex(cs) })
+    out.push({ code: `ALIQUOTA_${uf}`, action: 'AJUSTAR', title: `Alíquota de ICMS para ${uf}: a tabela usa ${exp}%, o CT-e cobra ${got}%`, detail: `${cs.length} CT-e(s) para ${uf}. Ajuste a alíquota em Logística e Fretes › Filiais › ICMS do frete (ou nos parâmetros da versão da tabela).`, count: cs.length, examples: ex(cs) })
   }
 
   // 4) Taxa cobrada que a tabela não tem. Se no mesmo CT-e há um componente esperado e não cobrado de valor parecido,
