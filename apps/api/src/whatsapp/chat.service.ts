@@ -254,10 +254,23 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     const hidden = await this.prisma.whatsappConversation.findUnique({ where: { numberId_jid: { numberId: n.id, jid: lid } } })
     if (!hidden || hidden.id === conv?.id) return conv && conv.lid !== lid ? this.prisma.whatsappConversation.update({ where: { id: conv.id }, data: { lid } }) : conv
     if (!conv) return this.prisma.whatsappConversation.update({ where: { id: hidden.id }, data: { jid, lid, ...(phone ? { phone } : {}) } })
-    await this.prisma.whatsappMessage.updateMany({ where: { conversationId: hidden.id }, data: { conversationId: conv.id } })
-    await this.prisma.whatsappReminder.updateMany({ where: { conversationId: hidden.id }, data: { conversationId: conv.id } })
     const later = hidden.lastMessageAt && (!conv.lastMessageAt || hidden.lastMessageAt > conv.lastMessageAt)
-    await this.prisma.whatsappConversation.delete({ where: { id: hidden.id } })
+    // A mesma mensagem pode ter chegado nas duas conversas (pelo @lid e pelo telefone): a cópia da conversa escondida
+    // sai antes de mover, senão a regra "uma mensagem por conversa" do banco recusa a junção inteira.
+    const hiddenIds = (await this.prisma.whatsappMessage.findMany({ where: { conversationId: hidden.id }, select: { waId: true } })).map((m) => m.waId)
+    const dup: string[] = []
+    for (let i = 0; i < hiddenIds.length; i += 1000) {
+      const rows = await this.prisma.whatsappMessage.findMany({ where: { conversationId: conv.id, waId: { in: hiddenIds.slice(i, i + 1000) } }, select: { waId: true } })
+      dup.push(...rows.map((m) => m.waId))
+    }
+    const labels = await this.prisma.whatsappConversationLabel.findMany({ where: { conversationId: hidden.id }, select: { labelId: true } })
+    await this.prisma.$transaction(async (tx) => {
+      if (dup.length) await tx.whatsappMessage.deleteMany({ where: { conversationId: hidden.id, waId: { in: dup } } })
+      await tx.whatsappMessage.updateMany({ where: { conversationId: hidden.id }, data: { conversationId: conv.id } })
+      await tx.whatsappReminder.updateMany({ where: { conversationId: hidden.id }, data: { conversationId: conv.id } })
+      if (labels.length) await tx.whatsappConversationLabel.createMany({ data: labels.map((l) => ({ conversationId: conv.id, labelId: l.labelId })), skipDuplicates: true })
+      await tx.whatsappConversation.delete({ where: { id: hidden.id } })
+    })
     return this.prisma.whatsappConversation.update({
       where: { id: conv.id },
       data: { lid, unread: { increment: hidden.unread }, ...(!conv.photoFileId && hidden.photoFileId ? { photoFileId: hidden.photoFileId, photoCheckedAt: hidden.photoCheckedAt } : {}), ...(hidden.lastInboundAt && (!conv.lastInboundAt || hidden.lastInboundAt > conv.lastInboundAt) ? { lastInboundAt: hidden.lastInboundAt } : {}), ...(later ? { lastMessageAt: hidden.lastMessageAt, lastPreview: hidden.lastPreview, lastFromMe: hidden.lastFromMe, status: hidden.status === 'ABERTA' ? 'ABERTA' : conv.status } : {}) },
