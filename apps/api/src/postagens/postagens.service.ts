@@ -884,7 +884,7 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     const blocks = texts.map((t) => t.lines.join('\n'))
     const link = `${env.appUrl}/postagens${posts.length === 1 ? `?postagem=${first.id}` : ''}`
     const intro = posts.length > 1 ? `${by} criou ${posts.length} postagens para você produzir:` : ''
-    await this.mail.send(first.tenantId, {
+    await this.mail.sendNotice(first.tenantId, {
       to: u.email,
       subject: `${subject} - ${branding.appName}`,
       text: `Olá, ${u.name}.\n\n${intro ? `${intro}\n\n` : ''}${blocks.join('\n\n')}\n\n${link}`,

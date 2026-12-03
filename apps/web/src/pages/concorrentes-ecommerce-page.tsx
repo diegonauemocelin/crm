@@ -54,7 +54,7 @@ const HOW: Record<Site['platform'], string> = {
   BLOQUEADO: 'o site bloqueia a leitura automática',
 }
 
-/** E-commerce › Concorrentes: sites de outras lojas e o preço dos produtos deles comparado com os da loja. */
+/** Loja Virtual › Concorrentes: sites de outras lojas e o preço dos produtos deles comparado com os da loja. */
 export function ConcorrentesEcommercePage() {
   usePageTitle('Concorrentes do e-commerce')
   return (

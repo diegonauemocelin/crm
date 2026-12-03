@@ -56,7 +56,7 @@ export interface ParsedRule {
   note: string | null
 }
 
-/** Cidade de uma região da transportadora (Fretes › Transportadoras › Regiões). */
+/** Cidade de uma região da transportadora (Logística e Fretes › Transportadoras › Regiões). */
 export interface RegionCity {
   city: string
   cityKey: string
@@ -376,7 +376,7 @@ export function parseRows(rows: unknown[][], mapping: ColumnMap[], firstLine: nu
       else ibgeCities.push({ uf: u, city: name.charAt(0).toUpperCase() + name.slice(1), cityKey: cityKey(name)!, deadlineDays: null })
     }
     const regionCities = ibgeCities.length ? ibgeCities : regionCode ? regions?.get(regionCode) : undefined
-    if (regionCode && cepStart === null && !city && !regions?.size) errs.push('A transportadora não tem regiões importadas: importe a planilha Regiões em Fretes › Transportadoras.')
+    if (regionCode && cepStart === null && !city && !regions?.size) errs.push('A transportadora não tem regiões importadas: importe a planilha Regiões em Logística e Fretes › Transportadoras.')
     else if (regionCode && cepStart === null && !city && !regionCities?.length) errs.push(`Região ${regionCode} não está nas regiões da transportadora.`)
     if (cepStart === null && !uf && !city && !regionCode && !ibgeCodes.length) errs.push('Linha sem destino (CEP, cidade, IBGE, UF ou região).')
     if (city && !uf && cepStart === null) warn(`Cidade ${city} sem UF: pode coincidir com cidade de mesmo nome em outro estado.`)

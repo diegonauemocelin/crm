@@ -22,7 +22,7 @@ export function NfeConfrontView({ c }: { c: NfeConfront }) {
         </Badge>
         {c.notes.length > 0 && <span className="text-xs text-muted-foreground">{c.notes.map((n) => `NF ${n.number ?? n.key.slice(25, 34)}${n.found ? '' : ' (não importada)'}`).join(' · ')}</span>}
       </div>
-      {c.status === 'SEM_NOTA' && <p className="text-xs text-muted-foreground">Importe o XML da nota em Fretes › Pedidos para conferir peso, valor, volumes e destino.</p>}
+      {c.status === 'SEM_NOTA' && <p className="text-xs text-muted-foreground">Importe o XML da nota em Logística e Fretes › Pedidos para conferir peso, valor, volumes e destino.</p>}
       {c.checks.length > 0 && (
         <table className="w-full text-xs">
           <thead>

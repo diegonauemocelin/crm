@@ -955,7 +955,7 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
   async recomputeTaxes(user: AuthUser, ctx: RequestCtx) {
     const r = await this.taxes.recompute(user.tenantId)
     await this.audit.byUser(user, ctx, 'marketplace_precos.impostos_recalculados', 'setting', undefined, { notas: r.notes })
-    return { ok: true, message: r.notes ? `Impostos recalculados com ${r.notes} nota(s) do Mercado Envios.` : 'Nenhuma nota do Mercado Envios importada ainda (Fretes › Pedidos › Importar XML).' }
+    return { ok: true, message: r.notes ? `Impostos recalculados com ${r.notes} nota(s) do Mercado Envios.` : 'Nenhuma nota do Mercado Envios importada ainda (Logística e Fretes › Pedidos › Importar XML).' }
   }
 
   // ---------- Prévia e envio ----------

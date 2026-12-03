@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common'
@@ -69,6 +70,9 @@ class RenameDto {
 }
 
 const IMAGE_SLOTS = { logo: 'logoFileId', 'logo-dark': 'logoDarkFileId', favicon: 'faviconFileId', 'app-icon': 'appIconFileId' } as const
+
+/** ?tipo=avisos: o servidor de envio das notificações do CRM; sem nada, o principal. */
+const which = (tipo?: string): 'principal' | 'avisos' => (tipo === 'avisos' ? 'avisos' : 'principal')
 
 function smtpView(s: SmtpSettings) {
   const { passwordEnc, ...rest } = s
@@ -151,18 +155,20 @@ export class SettingsController {
 
   @Get('settings/smtp')
   @RequirePermission('configuracoes', 'view')
-  async getSmtp(@CurrentUser() user: AuthUser) {
-    return smtpView(await this.settings.smtp(user.tenantId))
+  async getSmtp(@CurrentUser() user: AuthUser, @Query('tipo') tipo?: string) {
+    return smtpView(await this.settings.smtp(user.tenantId, which(tipo)))
   }
 
   @Put('settings/smtp')
   @RequirePermission('configuracoes', 'edit')
-  async putSmtp(@CurrentUser() user: AuthUser, @Body() dto: SmtpDto, @ReqContext() ctx: RequestCtx) {
-    const current = await this.settings.smtp(user.tenantId)
+  async putSmtp(@CurrentUser() user: AuthUser, @Body() dto: SmtpDto, @ReqContext() ctx: RequestCtx, @Query('tipo') tipo?: string) {
+    const kind = which(tipo)
+    const current = await this.settings.smtp(user.tenantId, kind)
     const { password, ...rest } = dto
     const next: SmtpSettings = { ...current, ...rest, passwordEnc: password ? encrypt(password) : current.passwordEnc }
-    await this.settings.set(user.tenantId, 'smtp', next)
-    await this.audit.byUser(user, ctx, 'settings.smtp_updated', 'settings', 'smtp', {
+    const key = kind === 'avisos' ? 'smtp_avisos' : 'smtp'
+    await this.settings.set(user.tenantId, key, next)
+    await this.audit.byUser(user, ctx, 'settings.smtp_updated', 'settings', key, {
       host: dto.host,
       port: dto.port,
       security: dto.security,
@@ -178,8 +184,8 @@ export class SettingsController {
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @RequirePermission('configuracoes', 'edit')
-  async testConnection(@CurrentUser() user: AuthUser, @Body() dto: SmtpDto) {
-    const { config, password } = await this.merge(user.tenantId, dto)
+  async testConnection(@CurrentUser() user: AuthUser, @Body() dto: SmtpDto, @Query('tipo') tipo?: string) {
+    const { config, password } = await this.merge(user.tenantId, dto, which(tipo))
     try {
       await this.mail.verify(config, password)
       return { ok: true, message: 'Conexão e autenticação realizadas com sucesso.' }
@@ -192,8 +198,8 @@ export class SettingsController {
   @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @RequirePermission('configuracoes', 'edit')
-  async testEmail(@CurrentUser() user: AuthUser, @Body() dto: TestEmailDto, @ReqContext() ctx: RequestCtx) {
-    const { config, password } = await this.merge(user.tenantId, dto)
+  async testEmail(@CurrentUser() user: AuthUser, @Body() dto: TestEmailDto, @ReqContext() ctx: RequestCtx, @Query('tipo') tipo?: string) {
+    const { config, password } = await this.merge(user.tenantId, dto, which(tipo))
     const branding = await this.settings.branding(user.tenantId)
     try {
       await this.mail.sendWith(
@@ -217,8 +223,8 @@ export class SettingsController {
     }
   }
 
-  private async merge(tenantId: string, dto: SmtpDto) {
-    const current = await this.settings.smtp(tenantId)
+  private async merge(tenantId: string, dto: SmtpDto, kind: 'principal' | 'avisos') {
+    const current = await this.settings.smtp(tenantId, kind)
     const { password, ...rest } = dto
     return { config: { ...current, ...rest } as SmtpSettings, password: password || undefined }
   }

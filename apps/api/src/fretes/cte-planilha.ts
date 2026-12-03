@@ -1,4 +1,4 @@
-// Planilha dos CT-es (Fretes › CT-e e Conciliação › Exportar Excel), com os filtros da tela. Função pura, testada em
+// Planilha dos CT-es (Logística e Fretes › CT-e e Conciliação › Exportar Excel), com os filtros da tela. Função pura, testada em
 // test/cte-planilha.spec.ts.
 
 export const CTE_SHEET_HEADER = [

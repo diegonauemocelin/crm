@@ -158,7 +158,7 @@ export class MarketingReportsService implements OnApplicationBootstrap, OnModule
       }
       for (const to of emailReady ? sch.emails : []) {
         try {
-          await this.mail.send(tenantId, { to, subject: b.subject, html: b.html, text: b.text, attachments: b.attachments })
+          await this.mail.sendNotice(tenantId, { to, subject: b.subject, html: b.html, text: b.text, attachments: b.attachments })
           sentTo++
         } catch (err) {
           ok = false

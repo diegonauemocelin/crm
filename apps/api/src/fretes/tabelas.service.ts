@@ -22,6 +22,7 @@ import {
   USAGES,
 } from './catalogo'
 import { cityKey, formatCep, normalizeCep, normalizeUf } from './cep'
+import { applyFix, type DiagFix } from './diagnostico'
 import { checkFormula } from './formula'
 import type { RuleLike } from './motor'
 
@@ -556,6 +557,52 @@ export class TabelasService implements OnApplicationBootstrap {
       ...(settings ? { parametros: settings } : {}),
     })
     return this.version(user, tableId, versionId)
+  }
+
+  /**
+   * Correção do Diagnóstico das tabelas aplicada com um clique: em cada tabela publicada da transportadora (que concilia
+   * CT-es, nas filiais do usuário), no rascunho aberto ou num rascunho novo (cópia da publicada). Não publica: a tela
+   * leva a cada rascunho para conferir e publicar.
+   */
+  async applyDiagFix(user: AuthUser, carrierId: string, fix: DiagFix, unitId: string | undefined, ctx: RequestCtx) {
+    assertCan(user, 'fretes_tabelas', 'edit')
+    const tables = await this.prisma.freightTable.findMany({
+      where: {
+        tenantId: user.tenantId,
+        carrierId,
+        status: 'ATIVA',
+        publishedVersionId: { not: null },
+        usage: { in: ['COTACAO_CONCILIACAO', 'CONCILIACAO'] },
+        ...unitListWhere(allowedUnits(user, 'fretes_tabelas')),
+        ...(unitId ? { OR: [{ unitIds: { isEmpty: true } }, { unitIds: { has: unitId } }] } : {}),
+      },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    })
+    if (!tables.length) throw new BadRequestException('Nenhuma tabela publicada desta transportadora que concilie CT-es (nas suas filiais).')
+    const results: { tableId: string; tableName: string; versionId: string | null; version: number | null; ok: boolean; message: string }[] = []
+    for (const t of tables) {
+      try {
+        let draft = await this.prisma.freightTableVersion.findFirst({ where: { tableId: t.id, status: 'RASCUNHO' } })
+        const created = !draft
+        if (!draft) {
+          const v = await this.newVersion(user, t.id, undefined, ctx, { note: `Correção do Diagnóstico: ${fix.label}`.slice(0, 300) })
+          draft = await this.prisma.freightTableVersion.findUniqueOrThrow({ where: { id: v.id } })
+        }
+        const r = applyFix(componentsOf(draft.components), settingsOf(draft.settings), fix)
+        if ('error' in r) {
+          if (created) await this.discard(user, t.id, draft.id, ctx).catch(() => undefined)
+          results.push({ tableId: t.id, tableName: t.name, versionId: created ? null : draft.id, version: created ? null : draft.number, ok: false, message: r.error })
+          continue
+        }
+        await this.updateVersion(user, t.id, draft.id, { components: r.components, settings: r.settings }, ctx)
+        results.push({ tableId: t.id, tableName: t.name, versionId: draft.id, version: draft.number, ok: true, message: `${r.summary} (rascunho da versão ${draft.number}${created ? ', criado agora' : ''}).` })
+      } catch (e) {
+        results.push({ tableId: t.id, tableName: t.name, versionId: null, version: null, ok: false, message: (e as Error).message })
+      }
+    }
+    await this.audit.byUser(user, ctx, 'frete.diagnostico.correcao', 'freight_carrier', carrierId, { correcao: fix, tabelas: results.map((x) => ({ tabela: x.tableName, versao: x.version, ok: x.ok })) })
+    return { results }
   }
 
   /** Publica o rascunho: a publicada anterior fica como substituída (guardada para auditoria e para reproduzir cotações). */

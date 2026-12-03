@@ -120,7 +120,7 @@ const OPTIONS: (ModelChoice & { title: string; text: string })[] = [
     layout: 'SISTEMAS',
     screens: 'NOVO',
     title: 'Por sistema (novo visual)',
-    text: 'Depois do login, escolhe o sistema (Atendimento, Marketing...); o menu mostra só as telas dele, com troca rápida no topo. Telas novas.',
+    text: 'Depois do login, escolhe o sistema (Atendimento e Vendas, Marketing, Logística e Fretes...); o menu mostra só as telas dele, com troca rápida no topo. Telas novas.',
   },
 ]
 

@@ -178,6 +178,17 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     return rest
   }
 
+  /** O serviço de WhatsApp (Evolution) responde? null quando não está ativado neste servidor. */
+  async serviceOnline(): Promise<{ online: boolean; error: string | null } | null> {
+    if (!this.client) return null
+    try {
+      await this.client.health()
+      return { online: true, error: null }
+    } catch (err) {
+      return { online: false, error: (err as Error).message }
+    }
+  }
+
   async list(user: AuthUser) {
     const numbers = await this.prisma.whatsappNumber.findMany({ where: { tenantId: user.tenantId, deletedAt: null }, orderBy: { createdAt: 'asc' } })
     let service: { configured: boolean; online: boolean; version: string | null; error: string | null } = { configured: !!this.client, online: false, version: null, error: null }

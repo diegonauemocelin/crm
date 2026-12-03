@@ -1,5 +1,5 @@
 /**
- * Impostos aprendidos das NF-e de venda do Mercado Livre (transportador "Mercado Envios"), importadas em Fretes ›
+ * Impostos aprendidos das NF-e de venda do Mercado Livre (transportador "Mercado Envios"), importadas em Logística e Fretes ›
  * Pedidos. Para cada nota: carga efetiva = impostos ÷ valor dos produtos, por item (SKU = cProd e NCM). Na margem vale a
  * taxa do SKU, depois a do NCM, depois a média geral e, por último, a alíquota manual. Funções puras (sem banco).
  *

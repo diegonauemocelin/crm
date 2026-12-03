@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalculatorIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, PrinterIcon, RefreshCwIcon, MessageSquareTextIcon, SearchIcon, SparklesIcon, Trash2Icon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
+import { CalculatorIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, RefreshCwIcon, MessageSquareTextIcon, SearchIcon, SparklesIcon, Trash2Icon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
 import { type FormEvent, Fragment, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -26,6 +26,7 @@ import { dateTime, dayBr, money, pctOf } from '@/lib/format'
 import { fmtNum, formatCep, maskCep, parseBr, type Quote, QUOTE_STATUS, type QuoteResult, RESULT_STATUS, useActiveUnit } from '@/lib/fretes'
 import { cn } from '@/lib/utils'
 import { carrierQuoteText } from '@/lib/fretes-texto'
+import { PrintQuoteButton } from './cotacao-impressa'
 
 interface VolumeRow {
   quantity: string
@@ -1123,7 +1124,7 @@ function NewQuote() {
                         setUnitId(unit.id)
                         setOriginZip(unit.zip ? maskCep(unit.zip) : '')
                         toast.info(`Filial de origem: ${unit.name} (CNPJ do orçamento).`)
-                      } else if (emit) toast.warning(`O CNPJ do orçamento (${emit.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}) não é de nenhuma filial cadastrada em Fretes › Filiais: confira a filial de origem.`)
+                      } else if (emit) toast.warning(`O CNPJ do orçamento (${emit.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')}) não é de nenhuma filial cadastrada em Logística e Fretes › Filiais: confira a filial de origem.`)
                     }}
                   />
                   {can('fretes_tabelas', 'edit') && <BoxesButton />}
@@ -1620,11 +1621,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
               <DownloadIcon aria-hidden /> Exportar
             </Button>
           </Can>
-          <Button size="sm" variant="outline" asChild>
-            <a href={`/fretes/cotacoes/${quote.id}/imprimir`} target="_blank" rel="noopener noreferrer">
-              <PrinterIcon aria-hidden /> Imprimir
-            </a>
-          </Button>
+          <PrintQuoteButton id={quote.id} size="sm" />
         </div>
       </CardHeader>
       <CardContent>
@@ -2182,11 +2179,7 @@ function QuoteDetail() {
             <Button variant="outline" onClick={() => reproduce.mutate()} disabled={reproduce.isPending}>
               {reproduce.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <RefreshCwIcon aria-hidden />} Reproduzir com as versões originais
             </Button>
-            <Button variant="outline" asChild>
-              <a href={`/fretes/cotacoes/${d.id}/imprimir`} target="_blank" rel="noopener noreferrer">
-                <PrinterIcon aria-hidden /> Imprimir
-              </a>
-            </Button>
+            <PrintQuoteButton id={d.id} />
             {d.status === 'SELECIONADA' && (
               <Can module="fretes_pedidos" action="create">
                 <Button onClick={() => setOrdering(true)}>

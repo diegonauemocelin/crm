@@ -1,5 +1,5 @@
 /**
- * Visual "Por sistema": o menu é dividido em sistemas (Atendimento, Marketing...). Depois do login, quem tem mais de um
+ * Visual "Por sistema": o menu é dividido em sistemas (Atendimento e Vendas, Marketing, Logística e Fretes...). Depois do login, quem tem mais de um
  * escolhe onde vai trabalhar; dentro dele, o menu mostra só as telas daquele sistema, com troca rápida no topo.
  * Regras sem React nem ícones (testadas em apps/api/test/sistemas.spec.ts).
  */
@@ -13,14 +13,14 @@ export interface SistemaDef {
 }
 
 export const SISTEMAS: SistemaDef[] = [
-  { id: 'atendimento', nome: 'Atendimento', descricao: 'Chat do WhatsApp, pré-venda, pós-venda e agenda de contatos.', grupos: ['Atendimento Comercial'] },
-  { id: 'dashboards', nome: 'Dashboards', descricao: 'Início, vendas em tempo real, atendimento e relatórios.', grupos: ['Dashboards', 'Análise'] },
-  { id: 'crm', nome: 'CRM e leads', descricao: 'Base de clientes e leads, com origem, código e vendedor.', grupos: ['CRM'] },
+  { id: 'atendimento', nome: 'Atendimento e Vendas', descricao: 'Chat do WhatsApp, pré-venda, pós-venda e agenda de contatos.', grupos: ['Atendimento e Vendas'] },
+  { id: 'dashboards', nome: 'Painéis', descricao: 'Início, vendas em tempo real, atendimento e relatórios.', grupos: ['Painéis', 'Análise'] },
+  { id: 'crm', nome: 'Clientes', descricao: 'Base de clientes e leads, com origem, código e vendedor.', grupos: ['Clientes'] },
   { id: 'marketing', nome: 'Marketing', descricao: 'E-mail, landing pages, postagens, captura e automações.', grupos: ['Marketing'] },
-  { id: 'mi', nome: 'Marketing Inteligente', descricao: 'Anúncios, Instagram, SEO, funil e recomendações da IA.', grupos: ['Marketing Inteligente'] },
-  { id: 'ecommerce', nome: 'E-commerce', descricao: 'Catálogo, carrinhos abandonados e SEO dos produtos.', grupos: ['E-commerce'] },
+  { id: 'mi', nome: 'Resultados de Marketing', descricao: 'Anúncios, Instagram, SEO, funil e recomendações da IA.', grupos: ['Resultados de Marketing'] },
+  { id: 'ecommerce', nome: 'Loja Virtual', descricao: 'Catálogo, carrinhos abandonados e SEO dos produtos.', grupos: ['Loja Virtual'] },
   { id: 'marketplaces', nome: 'Marketplaces', descricao: 'Mercado Livre Ads e o Assistente das perguntas.', grupos: ['Marketplaces'] },
-  { id: 'fretes', nome: 'Fretes', descricao: 'Cotação de frete, tabelas das transportadoras, CT-e, faturas e conciliação.', grupos: ['Fretes'] },
+  { id: 'fretes', nome: 'Logística e Fretes', descricao: 'Cotação de frete, tabelas das transportadoras, CT-e, faturas e conciliação.', grupos: ['Logística e Fretes'] },
   { id: 'admin', nome: 'Administração', descricao: 'Configurações, usuários, perfis e auditoria.', grupos: ['Administração'] },
 ]
 

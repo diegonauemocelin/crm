@@ -285,7 +285,7 @@ export class AuthService {
         ? `Você recebeu acesso ao ${branding.appName}. Clique no botão abaixo para criar sua senha.`
         : 'Recebemos um pedido para redefinir sua senha. Se não foi você, ignore este e-mail.'
     try {
-      await this.mail.send(tenantId, {
+      await this.mail.sendNotice(tenantId, {
         to: email,
         subject: title,
         text: `Olá, ${name}.\n\n${intro}\n\n${link}\n\nO link expira em ${ttlHours} hora(s).`,

@@ -1,15 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
-import { ActivityIcon, AlertTriangleIcon, CheckCircle2Icon, CpuIcon, DatabaseIcon, HardDriveIcon, MemoryStickIcon, MessageCircleIcon, ServerIcon, XCircleIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ActivityIcon, AlertTriangleIcon, BellRingIcon, Loader2Icon, SendIcon, CheckCircle2Icon, CpuIcon, DatabaseIcon, HardDriveIcon, MemoryStickIcon, MessageCircleIcon, ServerIcon, XCircleIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import { Navigate } from 'react-router'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 import { ErrorState, PageHeader, TableSkeleton } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { type ChartConfig, ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { api } from '@/lib/api'
+import { api, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 
@@ -102,6 +107,8 @@ export function MonitorPage() {
             <Stat icon={DatabaseIcon} label="Banco" value={d.now.dbMs === null ? 'fora' : `${d.now.dbMs} ms`} sub="tempo de resposta" level={d.systems.find((s) => s.key === 'db')?.level} />
             <Stat icon={ServerIcon} label="Servidor ligado" value={`${d.now.serverUptimeH} h`} sub="desde o último reinício" />
           </div>
+
+          <ServerAlertsCard />
 
           <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
             <Card>
@@ -263,5 +270,72 @@ export function MonitorPage() {
         </div>
       )}
     </>
+  )
+}
+
+interface ServerAlerts {
+  emails: string[]
+  memPct: number
+  diskPct: number
+  backup: boolean
+}
+
+/** Avisos do servidor: quem recebe por e-mail (além do celular dos administradores) e os limites. */
+function ServerAlertsCard() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['monitor-avisos'], queryFn: () => api.get<ServerAlerts>('/monitoramento/avisos') })
+  const [f, setF] = useState<ServerAlerts & { text: string }>({ emails: [], memPct: 90, diskPct: 85, backup: true, text: '' })
+  useEffect(() => {
+    if (q.data) setF({ ...q.data, text: q.data.emails.join(', ') })
+  }, [q.data])
+  const save = useMutation({
+    mutationFn: () => api.put<ServerAlerts>('/monitoramento/avisos', { emails: f.text.split(/[\s,;]+/).filter(Boolean), memPct: f.memPct, diskPct: f.diskPct, backup: f.backup }),
+    onSuccess: (d) => {
+      qc.setQueryData(['monitor-avisos'], d)
+      toast.success(d.emails.length ? `Avisos salvos: ${d.emails.length} e-mail(s).` : 'Avisos salvos (sem e-mail: só no celular dos administradores).')
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const test = useMutation({
+    mutationFn: () => api.post<{ message: string }>('/monitoramento/avisos/teste', {}),
+    onSuccess: (r) => toast.success(r.message),
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <BellRingIcon className="size-4" aria-hidden /> Avisos do servidor
+        </CardTitle>
+        <CardDescription>
+          Memória ou disco acima do limite, WhatsApp (Evolution) sem responder ou backup atrasado: avisa no celular dos administradores e nos e-mails abaixo, repete enquanto continuar e avisa quando volta ao normal. O WhatsApp parado é reiniciado sozinho pelo vigia do servidor. Os e-mails saem pelo remetente das notificações (Configurações › Servidor de e-mail › Notificações do CRM).
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4 md:grid-cols-[minmax(0,2fr)_7rem_7rem_auto] md:items-end">
+        <div className="space-y-2">
+          <Label htmlFor="av-emails">E-mails que recebem os avisos</Label>
+          <Input id="av-emails" placeholder="ti@empresa.com.br, gestor@empresa.com.br" value={f.text} onChange={(e) => setF({ ...f, text: e.target.value })} disabled={!q.data} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="av-mem">Memória (%)</Label>
+          <Input id="av-mem" type="number" min={50} max={99} value={f.memPct} onChange={(e) => setF({ ...f, memPct: Number(e.target.value) })} disabled={!q.data} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="av-disk">Disco (%)</Label>
+          <Input id="av-disk" type="number" min={50} max={99} value={f.diskPct} onChange={(e) => setF({ ...f, diskPct: Number(e.target.value) })} disabled={!q.data} />
+        </div>
+        <label className="flex h-9 items-center gap-2 text-sm">
+          <Switch checked={f.backup} onCheckedChange={(v) => setF({ ...f, backup: v })} disabled={!q.data} /> Backup atrasado
+        </label>
+        <div className="flex flex-wrap gap-2 md:col-span-4">
+          <Button onClick={() => save.mutate()} disabled={!q.data || save.isPending}>
+            {save.isPending && <Loader2Icon className="animate-spin" aria-hidden />} Salvar avisos
+          </Button>
+          <Button variant="outline" onClick={() => test.mutate()} disabled={!q.data?.emails.length || test.isPending}>
+            {test.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <SendIcon aria-hidden />} Enviar e-mail de teste
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   )
 }

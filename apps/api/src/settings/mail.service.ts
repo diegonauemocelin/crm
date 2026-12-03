@@ -75,9 +75,15 @@ export class MailService {
     })
   }
 
+  /** E-mail a clientes (programa de fidelidade etc.): pelo servidor de envio principal. */
   async send(tenantId: string, message: MailMessage) {
     const config = await this.settings.smtp(tenantId)
     await this.sendWith(config, message)
+  }
+
+  /** Notificação do CRM para a equipe (senha, avisos, resumos, alertas do servidor): pelo remetente das notificações. */
+  async sendNotice(tenantId: string, message: MailMessage) {
+    await this.sendWith(await this.settings.smtpNotices(tenantId), message)
   }
 
   async sendWith(config: SmtpSettings, message: MailMessage, password?: string) {

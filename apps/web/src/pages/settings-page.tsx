@@ -327,14 +327,38 @@ interface SmtpView {
 
 type TestResult = { ok: boolean; message: string } | null
 
+type SmtpKind = 'principal' | 'avisos'
+
+/** Dois remetentes: o principal (campanhas e e-mails a clientes) e o das notificações do CRM para a equipe. */
 export function SmtpTab() {
-  const query = useQuery({ queryKey: ['settings-smtp'], queryFn: () => api.get<SmtpView>('/settings/smtp') })
-  if (query.error) return <ErrorState error={query.error} onRetry={() => query.refetch()} />
-  if (!query.data) return <TableSkeleton rows={5} />
-  return <SmtpEditor initial={query.data} />
+  const [kind, setKind] = useState<SmtpKind>('principal')
+  const query = useQuery({ queryKey: ['settings-smtp', kind], queryFn: () => api.get<SmtpView>(`/settings/smtp${kind === 'avisos' ? '?tipo=avisos' : ''}`) })
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Qual remetente">
+        {(
+          [
+            ['principal', 'Campanhas e clientes'],
+            ['avisos', 'Notificações do CRM'],
+          ] as const
+        ).map(([k, label]) => (
+          <Button key={k} type="button" role="tab" aria-selected={kind === k} size="sm" variant={kind === k ? 'default' : 'outline'} onClick={() => setKind(k)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      {kind === 'avisos' && (
+        <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
+          E-mail próprio para as notificações do sistema à equipe: convites e senha, avisos do servidor e do WhatsApp, resumos e relatórios internos, postagens para aprovar. Crie a conta no seu provedor de e-mail (ex.: notificacoes@seudominio) e preencha abaixo. Enquanto não estiver configurado, as notificações saem pelo remetente de Campanhas e clientes.
+        </p>
+      )}
+      {query.error ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : !query.data ? <TableSkeleton rows={5} /> : <SmtpEditor key={kind} kind={kind} initial={query.data} />}
+    </div>
+  )
 }
 
-function SmtpEditor({ initial }: { initial: SmtpView }) {
+function SmtpEditor({ initial, kind }: { initial: SmtpView; kind: SmtpKind }) {
+  const qs = kind === 'avisos' ? '?tipo=avisos' : ''
   const { me, can } = useAuth()
   const canEdit = can('configuracoes', 'edit')
   const qc = useQueryClient()
@@ -370,8 +394,8 @@ function SmtpEditor({ initial }: { initial: SmtpView }) {
     try {
       const res =
         kind === 'conn'
-          ? await api.post<TestResult>('/settings/smtp/test-connection', payload())
-          : await api.post<TestResult>('/settings/smtp/test-email', { ...payload(), to: testTo })
+          ? await api.post<TestResult>(`/settings/smtp/test-connection${qs}`, payload())
+          : await api.post<TestResult>(`/settings/smtp/test-email${qs}`, { ...payload(), to: testTo })
       setResult(res)
     } catch (err) {
       setResult({ ok: false, message: errorMessage(err) })
@@ -385,8 +409,8 @@ function SmtpEditor({ initial }: { initial: SmtpView }) {
     setBusy('save')
     setError(null)
     try {
-      const saved = await api.put<SmtpView>('/settings/smtp', payload())
-      qc.setQueryData(['settings-smtp'], saved)
+      const saved = await api.put<SmtpView>(`/settings/smtp${qs}`, payload())
+      qc.setQueryData(['settings-smtp', kind], saved)
       setForm(saved)
       setPassword('')
       toast.success('Servidor de e-mail salvo.')
@@ -402,8 +426,8 @@ function SmtpEditor({ initial }: { initial: SmtpView }) {
       <Card>
         <form onSubmit={save}>
           <CardHeader>
-            <CardTitle>Servidor de envio (SMTP)</CardTitle>
-            <CardDescription>Usado para convites, recuperação de senha e, nas próximas fases, para as campanhas de e-mail marketing.</CardDescription>
+            <CardTitle>{kind === 'avisos' ? 'Remetente das notificações do CRM' : 'Servidor de envio (SMTP)'}</CardTitle>
+            <CardDescription>{kind === 'avisos' ? 'Convites, senha, avisos do servidor, resumos e relatórios internos.' : 'Campanhas de e-mail marketing, carrinho abandonado e e-mails aos clientes (e as notificações, quando não há remetente próprio para elas).'}</CardDescription>
           </CardHeader>
           <CardContent className="mt-4 space-y-4">
             {canEdit && (

@@ -7,6 +7,8 @@
 #   sudo bash deploy/whatsapp.sh limite 40                   -> números conectados ao mesmo tempo (até 40; cada um usa ~150 MB)
 #   sudo bash deploy/whatsapp.sh atualizar                   -> instala a versão estável mais nova da Evolution (só 2.x), com volta automática
 #   sudo bash deploy/whatsapp.sh atualizacao-automatica ligar|desligar  -> confere toda semana (domingo, 4h)
+#   sudo bash deploy/whatsapp.sh vigia ligar|desligar        -> a cada 2 min confere se a Evolution responde e reinicia sozinha
+#                                                               quando ela não responde 2 vezes seguidas (o deploy.sh liga)
 #
 # A Evolution não publica porta nenhuma: só a API do CRM fala com ela, pela rede interna do Docker.
 
@@ -21,6 +23,7 @@ VERSAO_PADRAO="v2.3.7"
 # Memória livre mínima para ligar (Evolution + Redis com 3 números conectados usam por volta de 400-600 MB).
 MEMORIA_MINIMA_MB=700
 CRON="/etc/cron.d/usaparts-crm-whatsapp"
+CRON_VIGIA="/etc/cron.d/usaparts-crm-whatsapp-vigia"
 
 memoria_livre_mb() { awk '/MemAvailable/ { printf "%d", $2 / 1024 }' /proc/meminfo; }
 
@@ -60,6 +63,8 @@ cmd_status() {
   dc ps evolution evolution-redis 2>/dev/null || true
   diagnostico_quedas
   if [ -f "$CRON" ]; then ok "Atualização automática ligada (domingo, 4h)"; else echo "  Atualização automática: desligada"; fi
+  if [ -f "$CRON_VIGIA" ]; then ok "Vigia ligado (reinicia a Evolution quando ela para de responder)"; else echo "  Vigia: desligado (ligue com: sudo bash deploy/whatsapp.sh vigia ligar)"; fi
+  [ -f "$ESTADO/whatsapp-vigia.log" ] && { echo "  Últimos reinícios automáticos:"; grep -a "reiniciou\|não voltou" "$ESTADO/whatsapp-vigia.log" | tail -n 5 | sed 's/^/    /' || true; }
 }
 
 # Por que os números caem: reinícios e falta de memória do contêiner e erros de conexão no log.
@@ -193,6 +198,50 @@ cmd_auto() {
   esac
 }
 
+# Vigia (roda pelo cron a cada 2 min): a Evolution não respondeu 2 vezes seguidas → reinicia, no máximo 1 vez a cada
+# 15 minutos (se não voltar, o CRM avisa por e-mail e no celular; aí é olhar o status e o raio-x).
+cmd_vigiar() {
+  whatsapp_ativo || exit 0
+  exec 9>"$ESTADO/whatsapp-vigia.lock"
+  flock -n 9 || exit 0
+  local falhas_arq="$ESTADO/whatsapp-vigia.falhas" ultimo_arq="$ESTADO/whatsapp-vigia.ultimo" agora falhas ultimo
+  agora="$(date +%s)"
+  if [ -n "$(versao_rodando)" ]; then rm -f "$falhas_arq"; exit 0; fi
+  falhas=$(( $(cat "$falhas_arq" 2>/dev/null || echo 0) + 1 ))
+  echo "$falhas" > "$falhas_arq"
+  echo "$(date -Iseconds) sem resposta ($falhas): $(diagnostico) · memória livre $(memoria_livre_mb) MB"
+  [ "$falhas" -ge 2 ] || exit 0
+  ultimo="$(cat "$ultimo_arq" 2>/dev/null || echo 0)"
+  if [ $(( agora - ultimo )) -lt 900 ]; then echo "$(date -Iseconds) aguardando: reiniciou há menos de 15 min"; exit 0; fi
+  echo "$agora" > "$ultimo_arq"
+  dc restart evolution >/dev/null 2>&1 || dc up -d evolution >/dev/null 2>&1 || true
+  if aguardar_evolution; then
+    rm -f "$falhas_arq"
+    registrar "whatsapp-reiniciado-vigia" "$(versao_rodando)"
+    echo "$(date -Iseconds) reiniciou: Evolution no ar de novo"
+  else
+    echo "$(date -Iseconds) não voltou depois de reiniciar: $(diagnostico)"
+  fi
+}
+
+cmd_vigia() {
+  case "${1:-}" in
+    ligar)
+      printf '%s\n' "# Vigia da Evolution API (WhatsApp do CRM): reinicia quando para de responder. Criado por deploy/whatsapp.sh." \
+        "*/2 * * * * root bash $RAIZ/deploy/whatsapp.sh vigiar >> $ESTADO/whatsapp-vigia.log 2>&1" > "$CRON_VIGIA"
+      chmod 644 "$CRON_VIGIA"
+      rm -f "$ESTADO/whatsapp-vigia.desligado"
+      ok "Vigia ligado: confere a cada 2 minutos (log em $ESTADO/whatsapp-vigia.log)."
+      ;;
+    desligar)
+      rm -f "$CRON_VIGIA"
+      touch "$ESTADO/whatsapp-vigia.desligado"
+      ok "Vigia desligado."
+      ;;
+    *) fatal "Use: vigia ligar | desligar" ;;
+  esac
+}
+
 case "${1:-status}" in
   status) cmd_status ;;
   ativar) cmd_ativar "${2:-}" ;;
@@ -201,5 +250,7 @@ case "${1:-status}" in
   atualizar) cmd_atualizar ;;
   reiniciar) cmd_reiniciar ;;
   atualizacao-automatica) cmd_auto "${2:-}" ;;
-  *) fatal "Comando desconhecido: $1 (use status, reiniciar, ativar, desativar, limite, atualizar ou atualizacao-automatica)" ;;
+  vigia) cmd_vigia "${2:-}" ;;
+  vigiar) cmd_vigiar ;;
+  *) fatal "Comando desconhecido: $1 (use status, reiniciar, ativar, desativar, limite, atualizar, atualizacao-automatica ou vigia)" ;;
 esac
