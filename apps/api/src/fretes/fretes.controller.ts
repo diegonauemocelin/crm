@@ -142,6 +142,8 @@ class DhlDto {
 }
 
 class SswDto {
+  @IsOptional() @IsInt() @Min(0) @Max(10) index?: number
+  @IsOptional() @IsBoolean() remove?: boolean
   @IsOptional() @IsBoolean() enabled?: boolean
   @IsOptional() @IsString() @MaxLength(60) name?: string
   @IsOptional() @IsString() @MaxLength(10) domain?: string
