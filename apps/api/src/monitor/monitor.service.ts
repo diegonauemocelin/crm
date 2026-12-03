@@ -3,6 +3,9 @@ import { promises as fs, statfsSync } from 'node:fs'
 import { cpus, freemem, loadavg, totalmem, uptime } from 'node:os'
 import { join } from 'node:path'
 import { PushService } from '../app-movel/push.service'
+import { TenantService } from '../prisma/prisma.module'
+import { MailService } from '../settings/mail.service'
+import { SettingsService } from '../settings/settings.service'
 import type { AuthUser } from '../common/types'
 import { env } from '../config/env'
 import { PrismaService } from '../prisma/prisma.service'
@@ -10,7 +13,7 @@ import { SystemService } from '../system/system.service'
 import { ChatService } from '../whatsapp/chat.service'
 import { isOpen } from '../whatsapp/envio'
 import { WhatsappService } from '../whatsapp/whatsapp.service'
-import { bucket, cpuPercent, cpuTimes, type CpuTimes, type Level, numberLevel, RequestCounter, usageLevel } from './monitor'
+import { bucket, cpuPercent, cpuTimes, type CpuTimes, DEFAULT_SERVER_ALERTS, type Level, normalizeServerAlerts, numberLevel, RequestCounter, type ServerAlertConfig, usageLevel, type WatchState, watchStep } from './monitor'
 
 const SAMPLE_MS = 60_000
 const KEEP_MS = 7 * 86_400_000
@@ -40,8 +43,14 @@ export class MonitorService implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly system: SystemService,
     private readonly whatsapp: WhatsappService,
     private readonly chat: ChatService,
+    private readonly settings: SettingsService,
+    private readonly mail: MailService,
+    private readonly tenants: TenantService,
     @Optional() private readonly push?: PushService,
   ) {}
+
+  /** Situação do vigia de cada item do servidor (memória, disco, WhatsApp, backup). */
+  private readonly watch = new Map<string, WatchState>()
 
   onApplicationBootstrap() {
     this.timer = setInterval(() => void this.sample().catch((e: unknown) => this.logger.warn(`Amostra: ${(e as Error).message}`)), SAMPLE_MS)
@@ -94,6 +103,73 @@ export class MonitorService implements OnApplicationBootstrap, OnModuleDestroy {
     })
     await this.prisma.monitorSample.deleteMany({ where: { at: { lt: new Date(Date.now() - KEEP_MS) } } })
     await this.alertNumbers().catch((e: unknown) => this.logger.warn(`Aviso dos números: ${(e as Error).message}`))
+    await this.alertServer(Math.round((used / total) * 1000) / 10).catch((e: unknown) => this.logger.warn(`Aviso do servidor: ${(e as Error).message}`))
+  }
+
+  async alertConfig(user: AuthUser) {
+    this.assertAdmin(user)
+    return this.settings.get<ServerAlertConfig>(user.tenantId, 'monitor_avisos', DEFAULT_SERVER_ALERTS)
+  }
+
+  async saveAlertConfig(user: AuthUser, v: Partial<ServerAlertConfig>) {
+    this.assertAdmin(user)
+    return this.settings.set(user.tenantId, 'monitor_avisos', normalizeServerAlerts(v))
+  }
+
+  /** E-mail de teste para quem recebe os avisos (confere o remetente das notificações). */
+  async testAlert(user: AuthUser) {
+    const cfg = await this.alertConfig(user)
+    if (!cfg.emails.length) throw new ForbiddenException('Cadastre ao menos um e-mail para receber os avisos.')
+    await this.sendAlert(user.tenantId, cfg, { title: 'Teste dos avisos do servidor', body: 'Este é um teste. Quando a memória ou o disco do servidor passarem do limite, o WhatsApp (Evolution) parar de responder ou o backup atrasar, o aviso chega neste e-mail e no celular dos administradores.' }, false)
+    return { ok: true, message: `E-mail de teste enviado para ${cfg.emails.join(', ')}.` }
+  }
+
+  private async sendAlert(tenantId: string, cfg: ServerAlertConfig, m: { title: string; body: string }, push = true) {
+    const branding = await this.settings.branding(tenantId)
+    const url = '/administracao/monitoramento'
+    if (push && this.push) {
+      const admins = (await this.prisma.user.findMany({ where: { tenantId, active: true, deletedAt: null, role: { isSystem: true } }, select: { id: true } })).map((u) => u.id)
+      if (admins.length) await this.push.notify(tenantId, admins, { title: m.title, body: m.body, url, tag: `servidor-${m.title}` }).catch(() => undefined)
+    }
+    for (const to of cfg.emails) {
+      await this.mail
+        .sendNotice(tenantId, {
+          to,
+          subject: `${m.title} - ${branding.appName}`,
+          text: `${m.body}\n\n${env.appUrl}${url}`,
+          html: this.mail.simpleTemplate(branding, { title: m.title, greeting: 'Aviso automático do servidor.', body: m.body, buttonLabel: 'Abrir o Monitoramento', buttonUrl: `${env.appUrl}${url}` }),
+        })
+        .catch((e: unknown) => this.logger.warn(`E-mail do aviso para ${to}: ${(e as Error).message}`))
+    }
+  }
+
+  /**
+   * Vigia do servidor (a cada amostra): memória acima do limite por 10 min, disco acima do limite, WhatsApp (Evolution)
+   * sem responder por 6 min (o vigia da VPS reinicia antes, em ~4 min) e backup com mais de 30 h. Avisa no celular dos
+   * administradores e nos e-mails cadastrados, repete a cada 6 h enquanto continuar e avisa quando volta ao normal.
+   */
+  private async alertServer(memPct: number) {
+    const tenantId = await this.tenants.defaultId()
+    const cfg = await this.settings.get<ServerAlertConfig>(tenantId, 'monitor_avisos', DEFAULT_SERVER_ALERTS)
+    const now = Date.now()
+    const disk = this.disk()
+    const wa = await this.whatsapp.serviceOnline()
+    const backup = cfg.backup && env.backupDir ? await this.lastBackup() : null
+    const backupAgeH = backup?.last ? (now - backup.last.at.getTime()) / 3_600_000 : null
+    const HOUR = 3_600_000
+    const checks: { key: string; bad: boolean; after: number; repeat: number; problem: string; normal: string }[] = [
+      { key: 'mem', bad: memPct >= cfg.memPct, after: 10 * 60_000, repeat: 6 * HOUR, problem: `Memória do servidor em ${memPct}% há mais de 10 minutos (limite ${cfg.memPct}%). O sistema e o WhatsApp podem ficar lentos ou cair. No servidor: sudo bash deploy/raio-x.sh para ver quem está usando.`, normal: `Memória do servidor voltou ao normal (${memPct}%).` },
+      { key: 'disk', bad: disk.pct !== null && disk.pct >= cfg.diskPct, after: 0, repeat: 12 * HOUR, problem: `Disco do servidor em ${disk.pct}% (limite ${cfg.diskPct}%), ${disk.freeGb} GB livres. Com o disco cheio o banco e os backups param. Libere espaço (imagens antigas, logs) ou aumente o disco.`, normal: `Disco do servidor voltou ao normal (${disk.pct}%).` },
+      { key: 'whatsapp', bad: wa !== null && !wa.online, after: 6 * 60_000, repeat: 2 * HOUR, problem: `O serviço de WhatsApp (Evolution) não responde há mais de 6 minutos${wa?.error ? ` (${wa.error})` : ''}. O vigia do servidor tenta reiniciar sozinho; se continuar, no servidor: sudo bash deploy/whatsapp.sh status.`, normal: 'O serviço de WhatsApp voltou a responder. Confira em Monitoramento se os números reconectaram.' },
+      { key: 'backup', bad: backupAgeH !== null && backupAgeH > 30, after: 0, repeat: 24 * HOUR, problem: `O backup diário não roda há ${Math.round(backupAgeH ?? 0)} horas. Confira no servidor: sudo bash deploy/backup-agora.sh.`, normal: 'O backup diário voltou a rodar.' },
+    ]
+    for (const c of checks) {
+      const r = watchStep(this.watch.get(c.key) ?? { since: null, alertedAt: null }, c.bad, now, c.after, c.repeat)
+      this.watch.set(c.key, r.state)
+      if (!r.send) continue
+      const names: Record<string, string> = { mem: 'Memória', disk: 'Disco', whatsapp: 'WhatsApp', backup: 'Backup' }
+      await this.sendAlert(tenantId, cfg, { title: r.send === 'problema' ? `Servidor: ${names[c.key]} com problema` : `Servidor: ${names[c.key]} normal`, body: r.send === 'problema' ? c.problem : c.normal })
+    }
   }
 
   /** Situação de cada número da empresa (com a última mensagem recebida e o movimento do dia). */

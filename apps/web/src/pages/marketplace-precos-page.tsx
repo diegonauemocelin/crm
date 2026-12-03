@@ -1198,7 +1198,7 @@ function SettingsDialog({ canEdit, onClose }: { canEdit: boolean; onClose: () =>
         <Card className="gap-2 p-4 text-sm">
           <p className="font-medium">Impostos pelas notas de venda</p>
           <p className="text-muted-foreground">
-            O CRM lê as NF-e importadas em Fretes › Pedidos (Importar XML) e usa só as entregues pelo Mercado Envios: carga = ICMS, FCP, ST, DIFAL, IPI, PIS e COFINS ÷ valor dos produtos (notas a partir de 01/01/2027: CBS, IBS e Imposto Seletivo no lugar do PIS/COFINS). Ordem: SKU, NCM, média geral e, por último, a alíquota manual. Reimportar um .zip antigo também ensina. Só as notas dos últimos 12 meses entram na média.
+            O CRM lê as NF-e importadas em Logística e Fretes › Pedidos (Importar XML) e usa só as entregues pelo Mercado Envios: carga = ICMS, FCP, ST, DIFAL, IPI, PIS e COFINS ÷ valor dos produtos (notas a partir de 01/01/2027: CBS, IBS e Imposto Seletivo no lugar do PIS/COFINS). Ordem: SKU, NCM, média geral e, por último, a alíquota manual. Reimportar um .zip antigo também ensina. Só as notas dos últimos 12 meses entram na média.
           </p>
           {t && (
             <p>

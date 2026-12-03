@@ -973,7 +973,7 @@ export function Rules({ editable }: { editable: boolean }) {
   )
 }
 
-/** Colegas, fornecedores e outros contatos: ficam na Agenda de contatos (Atendimento Comercial). */
+/** Colegas, fornecedores e outros contatos: ficam na Agenda de contatos (Atendimento e Vendas). */
 function AgendaLink() {
   return (
     <Card>

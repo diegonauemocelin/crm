@@ -34,7 +34,7 @@ class LinkSkuDto {
   @ValidateIf((_, v) => v !== null && v !== '') @IsString() @MaxLength(80) sku!: string | null
 }
 
-/** E-commerce › Concorrentes: sites de outras lojas e o preço dos produtos deles pelo código de referência. */
+/** Loja Virtual › Concorrentes: sites de outras lojas e o preço dos produtos deles pelo código de referência. */
 @ApiTags('E-commerce')
 @Controller('ecommerce/concorrentes')
 export class EcommerceConcorrentesController {

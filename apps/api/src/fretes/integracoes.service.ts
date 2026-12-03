@@ -311,7 +311,7 @@ export class IntegracoesService {
 
   private async braspress(c: IntegrationsConfig['braspress'], d: { from: string; to: string; senderDoc: string | null; recipientDoc: string | null }, p: PackageInput): Promise<OnlineQuote[]> {
     const base: OnlineQuote = { source: 'BRASPRESS', serviceId: c.modal, carrier: 'Braspress', service: c.modal === 'A' ? 'Aéreo' : 'Rodoviário', price: null, deadlineDays: null, error: null }
-    if (!d.senderDoc) return [{ ...base, error: 'Cadastre o CNPJ da filial de origem (Fretes › Filiais) para cotar na Braspress.' }]
+    if (!d.senderDoc) return [{ ...base, error: 'Cadastre o CNPJ da filial de origem (Logística e Fretes › Filiais) para cotar na Braspress.' }]
     if (!d.recipientDoc) return [{ ...base, error: 'Informe o CPF/CNPJ do destinatário para cotar na Braspress.' }]
     const basic = Buffer.from(`${c.user}:${decrypt(c.passwordEnc!)}`).toString('base64')
     const res = await fetch(BRASPRESS_URL, { method: 'POST', headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(braspressBody({ senderDoc: d.senderDoc, recipientDoc: d.recipientDoc, from: d.from, to: d.to, modal: c.modal }, p)), signal: AbortSignal.timeout(TIMEOUT_MS) })
@@ -320,7 +320,7 @@ export class IntegracoesService {
       // Mostra o que a Braspress respondeu e o CNPJ que foi como remetente (o acesso da API é ligado ao CNPJ do cliente).
       const said = parseBraspress(body).error
       const cnpj = d.senderDoc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
-      return [{ ...base, error: `Braspress recusou o acesso (HTTP 401)${said ? `: ${said}` : ''}. Remetente enviado: CNPJ ${cnpj}. Confira o usuário e a senha da API em Fretes › Filiais e integrações e se esse CNPJ está liberado no acesso da Braspress.` }]
+      return [{ ...base, error: `Braspress recusou o acesso (HTTP 401)${said ? `: ${said}` : ''}. Remetente enviado: CNPJ ${cnpj}. Confira o usuário e a senha da API em Logística e Fretes › Filiais e integrações e se esse CNPJ está liberado no acesso da Braspress.` }]
     }
     const r = parseBraspress(body)
     return [{ ...base, price: res.ok ? r.price : null, deadlineDays: r.deadlineDays, error: res.ok ? r.error : (r.error ?? `HTTP ${res.status}`) }]
@@ -442,15 +442,15 @@ export class IntegracoesService {
   async dhlInternationalQuote(tenantId: string, origin: DhlPlace, dest: DhlPlace, p: PackageInput): Promise<OnlineQuote[]> {
     const c = await this.config(tenantId)
     const d = { ...DEFAULT_DHL, ...(c.dhl ?? {}) }
-    if (!d.enabled || !d.apiSecretEnc) throw new BadRequestException('A DHL Express não está ligada (Fretes › Filiais › Cotação online).')
-    if (!dhlInternational(d.scope)) throw new BadRequestException('A DHL Express está configurada só para envios nacionais. Para cotar envios internacionais, mude a abrangência em Fretes › Filiais › Cotação online.')
+    if (!d.enabled || !d.apiSecretEnc) throw new BadRequestException('A DHL Express não está ligada (Logística e Fretes › Filiais › Cotação online).')
+    if (!dhlInternational(d.scope)) throw new BadRequestException('A DHL Express está configurada só para envios nacionais. Para cotar envios internacionais, mude a abrangência em Logística e Fretes › Filiais › Cotação online.')
     return this.dhlRates(d, origin, dest, true, p).catch((e: unknown) => [{ source: 'DHL' as const, serviceId: '', carrier: 'DHL Express', service: '', price: null, deadlineDays: null, error: `DHL Express: ${(e as Error).message}`.slice(0, 200) }])
   }
 
   /** Só os Correios (contrato), para a resposta automática de frete no Mercado Livre. Erro quando não está configurado. */
   async correiosQuote(tenantId: string, from: string, to: string, p: PackageInput): Promise<OnlineQuote[]> {
     const c = await this.config(tenantId)
-    if (!c.correios.enabled || !c.correios.accessCodeEnc) throw new Error('A cotação dos Correios não está ligada (Fretes › Filiais › Cotação online).')
+    if (!c.correios.enabled || !c.correios.accessCodeEnc) throw new Error('A cotação dos Correios não está ligada (Logística e Fretes › Filiais › Cotação online).')
     return this.correios(tenantId, c.correios, from, to, p)
   }
 

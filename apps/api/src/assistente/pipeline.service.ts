@@ -205,7 +205,7 @@ export class AssistPipelineService {
   // ---------- Frete (Correios ou Magazord) ----------
 
   /**
-   * Cotação para o anúncio e o CEP. Correios: contrato da empresa (Fretes › Filiais), com o peso e as medidas da
+   * Cotação para o anúncio e o CEP. Correios: contrato da empresa (Logística e Fretes › Filiais), com o peso e as medidas da
    * embalagem do anúncio e o preço como valor declarado; PAC, SEDEX... Magazord: SKU do anúncio → simulação de frete.
    */
   async quoteFreight(tenantId: string, item: AssistItem | null, cep: string, settings: AiSettings): Promise<{ options: FreightOption[]; raw: unknown; source: string }> {

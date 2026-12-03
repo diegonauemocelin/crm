@@ -177,7 +177,7 @@ export class BrindesService {
   }
 
   /**
-   * Meus brindes (Atendimento Comercial): o vendedor ligado ao usuário consulta o saldo do mês, o que usou e para
+   * Meus brindes (Atendimento e Vendas): o vendedor ligado ao usuário consulta o saldo do mês, o que usou e para
    * quem. Só leitura e só dele: não depende da permissão do Controle de brindes.
    */
   async mine(user: AuthUser, monthIn?: string) {

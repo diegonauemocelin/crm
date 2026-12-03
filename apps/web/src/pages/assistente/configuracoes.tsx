@@ -351,7 +351,7 @@ function SettingsForm({ part }: { part: 'respostas' | 'motor' }) {
         <CardHeader>
           <CardTitle className="text-base">Frete nas perguntas</CardTitle>
           <CardDescription>
-            Pergunta de frete com CEP é respondida com as opções de envio e os prazos. Pelos Correios: contrato da empresa (ligado em Fretes › Filiais › Cotação online), com o peso e as medidas da embalagem do
+            Pergunta de frete com CEP é respondida com as opções de envio e os prazos. Pelos Correios: contrato da empresa (ligado em Logística e Fretes › Filiais › Cotação online), com o peso e as medidas da embalagem do
             anúncio e o preço como valor declarado (PAC, SEDEX...). Pela Magazord: a simulação de frete da loja (o SKU do anúncio precisa ser o mesmo da Magazord).
           </CardDescription>
         </CardHeader>

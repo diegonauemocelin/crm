@@ -2,6 +2,45 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.6",
+      "date": "2026-12-03",
+      "title": "Central Usaparts, PDFs dos CT-e, frete por canal e vigia do servidor",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Central Usaparts: novo nome do sistema e da tela de entrada; sistemas renomeados para Atendimento e Vendas, Painéis, Clientes, Resultados de Marketing, Loja Virtual e Logística e Fretes, em todos os visuais do menu."
+        },
+        {
+          "type": "novo",
+          "text": "Logística e Fretes › CT-e: Baixar PDFs (DACTE) de tudo o que está no filtro, salvos numa pasta escolhida (ou num .zip), como já era com os XMLs."
+        },
+        {
+          "type": "novo",
+          "text": "Logística e Fretes › Relatórios: frete por canal de venda (site, Mercado Livre, outros marketplaces, vendedores), sobre o valor das notas, por mês, filial e transportadora; o canal de cada vendedor pode ser trocado na tela."
+        },
+        {
+          "type": "novo",
+          "text": "Logística e Fretes › Diagnóstico: a conciliação agora sugere a correção pronta (ICMS, nome no CT-e, reajuste, desligar, taxa nova ou acréscimo) e aplica com um clique num rascunho da tabela."
+        },
+        {
+          "type": "novo",
+          "text": "Monitoramento › Avisos do servidor: aviso no celular e por e-mail quando a memória ou o disco passam do limite, o WhatsApp cai ou o backup atrasa; o WhatsApp (Evolution) é reiniciado sozinho quando para de responder."
+        },
+        {
+          "type": "novo",
+          "text": "Configurações › Servidor de e-mail: remetente próprio para as notificações do CRM (avisos internos), separado do que envia campanhas e e-mails para clientes."
+        },
+        {
+          "type": "novo",
+          "text": "Logística e Fretes: campanha de despacho por terceiro (custo da empresa para levar até a transportadora), somada ao frete também nas cotações online."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação: Imprimir sem abrir outra janela (não cai mais no app do Chat), com versão interna ou para o cliente, no visual escuro do sistema com a logo e a cor da marca."
+        }
+      ]
+    },
+    {
       "version": "3.1.5",
       "date": "2026-12-03",
       "title": "Várias transportadoras do SSW e componentes editáveis durante a cópia",

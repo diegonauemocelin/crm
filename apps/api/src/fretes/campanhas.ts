@@ -13,15 +13,18 @@ export const CAMPAIGNS_KEY = 'fretes.campanhas'
  * GRATIS: frete grátis para o cliente.
  * ACRESCIMO: reajuste, o cliente paga a tabela + este % (deixa o frete mais caro num período, para todas ou algumas
  *   transportadoras). Só muda o que cobrar do cliente: a conferência do CT-e segue comparando com a tabela.
+ * DESPACHO: custo da empresa, em R$, para um terceiro levar a carga até a transportadora (ex.: Jadlog sem coleta). Soma
+ *   no frete da opção (tabela ou cotação online) como "Despacho até a transportadora"; não é preço ao cliente, e o CT-e
+ *   da transportadora é conferido sem esse valor.
  */
-export type CampaignMode = 'PERCENT_NF' | 'PERCENT_NF_ACIMA' | 'REPASSE' | 'DESCONTO' | 'GRATIS' | 'ACRESCIMO'
+export type CampaignMode = 'PERCENT_NF' | 'PERCENT_NF_ACIMA' | 'REPASSE' | 'DESCONTO' | 'GRATIS' | 'ACRESCIMO' | 'DESPACHO'
 
 export interface FreightCampaign {
   id: string
   name: string
   active: boolean
   mode: CampaignMode
-  /** % (sobre a nota ou de desconto); ignorado no frete grátis. */
+  /** % (sobre a nota ou de desconto); ignorado no frete grátis; R$ no despacho. */
   value: number
   /** Transportadoras (ids); vazio = todas. */
   carrierIds: string[]
@@ -54,9 +57,9 @@ export function cleanCampaigns(raw: unknown, newId: () => string): FreightCampai
   return list.slice(0, 100).flatMap((x): FreightCampaign[] => {
     const o = (x ?? {}) as Record<string, unknown>
     const name = String(o.name ?? '').trim().slice(0, 80)
-    const mode = o.mode === 'PERCENT_NF' || o.mode === 'PERCENT_NF_ACIMA' || o.mode === 'REPASSE' || o.mode === 'DESCONTO' || o.mode === 'GRATIS' || o.mode === 'ACRESCIMO' ? o.mode : null
+    const mode = o.mode === 'PERCENT_NF' || o.mode === 'PERCENT_NF_ACIMA' || o.mode === 'REPASSE' || o.mode === 'DESCONTO' || o.mode === 'GRATIS' || o.mode === 'ACRESCIMO' || o.mode === 'DESPACHO' ? o.mode : null
     if (!name || !mode) return []
-    const value = mode === 'GRATIS' ? 0 : Math.min(100, Math.max(0, num(o.value) ?? 0))
+    const value = mode === 'GRATIS' ? 0 : mode === 'DESPACHO' ? Math.round(Math.min(100_000, Math.max(0, num(o.value) ?? 0)) * 100) / 100 : Math.min(100, Math.max(0, num(o.value) ?? 0))
     const strs = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.filter((s): s is string => typeof s === 'string' && !!s.trim()).map((s) => s.trim().slice(0, max)))].slice(0, 500) : [])
     const min = num(o.minCargoValue)
     const tableAbove = num(o.tableAbove)
@@ -121,6 +124,7 @@ export function campaignPrice(c: Pick<FreightCampaign, 'mode' | 'value'>, tableT
 export function campaignLabel(c: Pick<FreightCampaign, 'mode' | 'value'> & { tableAbove?: number | null }) {
   const pct = `${c.value.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
   const above = c.mode === 'PERCENT_NF_ACIMA' && c.tableAbove ? ` (frete acima de ${c.tableAbove.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })})` : ''
+  if (c.mode === 'DESPACHO') return `despacho por terceiro de ${c.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} até a transportadora`
   return (c.mode === 'GRATIS' ? 'Frete grátis' : c.mode === 'ACRESCIMO' ? `acréscimo de ${pct} na tabela` : c.mode === 'REPASSE' ? `${pct} da nota (repasse da transportadora)` : c.mode === 'PERCENT_NF' || c.mode === 'PERCENT_NF_ACIMA' ? `${pct} da nota` : `${pct} de desconto`) + above
 }
 
@@ -129,7 +133,7 @@ export function campaignLabel(c: Pick<FreightCampaign, 'mode' | 'value'> & { tab
  * vale a melhor para o cliente; sem promoção, vale o maior acréscimo (reajuste) em vigor.
  */
 export function bestCampaign(list: FreightCampaign[], t: CampaignTarget, tableTotal: number) {
-  const promos = list.filter((c) => c.mode !== 'ACRESCIMO')
+  const promos = list.filter((c) => c.mode !== 'ACRESCIMO' && c.mode !== 'DESPACHO')
   const promo = pickCampaign(promos, t, tableTotal, 'min')
   if (promo) return promo
   return pickCampaign(
@@ -138,6 +142,21 @@ export function bestCampaign(list: FreightCampaign[], t: CampaignTarget, tableTo
     tableTotal,
     'max',
   )
+}
+
+/** Custo de despacho por terceiro que vale para esta opção (o maior, se mais de uma campanha servir); null se nenhuma. */
+export function dropOffCampaign(list: FreightCampaign[], t: CampaignTarget): FreightCampaign | null {
+  let best: FreightCampaign | null = null
+  for (const c of list) if (c.mode === 'DESPACHO' && c.value > 0 && campaignApplies(c, t) && (!best || c.value > best.value)) best = c
+  return best
+}
+
+/** Transportadora do CRM de uma cotação online (sem id), pela primeira palavra do nome (sem acento e sem caixa). */
+export function carrierIdByName(carriers: { id: string; name: string }[], name: string | null | undefined): string | null {
+  const key = fold(name ?? '').split(/\s+/)[0]?.replace(/[^A-Z0-9]/g, '')
+  if (!key || key.length < 3) return null
+  const found = carriers.filter((c) => fold(c.name).split(/[^A-Z0-9]+/).includes(key))
+  return found.length === 1 ? found[0]!.id : null
 }
 
 function pickCampaign(list: FreightCampaign[], t: CampaignTarget, tableTotal: number, want: 'min' | 'max') {

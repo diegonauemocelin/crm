@@ -32,6 +32,7 @@ import {
 import { api, errorMessage } from "@/lib/api";
 import { money, num, pct, todaySP } from "@/lib/format";
 import { fmtNum, useActiveUnit } from "@/lib/fretes";
+import { FreightByChannel } from "@/components/fretes/canais";
 import { FreightManagement } from "@/components/fretes/gerencial";
 import { AlertList, type FreightAlert } from "./painel";
 
@@ -74,7 +75,7 @@ function Reports() {
   const active = useActiveUnit();
   const [params, setParams] = useSearchParams();
   const key = params.get("relatorio") ?? "painel";
-  const dashboard = key === "painel";
+  const dashboard = key === "painel" || key === "canais";
   const [from, setFrom] = useState(todaySP(-89));
   const [to, setTo] = useState(todaySP());
   const list = useQuery({
@@ -124,6 +125,7 @@ function Reports() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="painel">Painel gerencial</SelectItem>
+                <SelectItem value="canais">Frete por canal de venda</SelectItem>
                 {list.data?.map((x) => (
                   <SelectItem key={x.key} value={x.key}>
                     {x.title}
@@ -170,7 +172,9 @@ function Reports() {
           </>
         }
       />
-      {dashboard ? (
+      {key === "canais" ? (
+        <FreightByChannel from={from} to={to} unitId={active.unitId || null} />
+      ) : dashboard ? (
         active.ctx.data ? (
           <FreightManagement
             from={from}

@@ -85,7 +85,7 @@ export class FretesResumoSemanalService implements OnApplicationBootstrap, OnMod
     ])
     const brand = branding.brandColor || branding.primaryColor
     const m = weeklyFreightEmail(summarize(facts, rec.nfeValor), { from, to, appName: branding.appName, unitName: unit?.name ?? null, link: `${env.appUrl}/fretes/relatorios`, color: /^#[0-9a-f]{6}$/i.test(brand) ? brand : '#1d4ed8' })
-    await this.mail.send(tenantId, { to: cfg.emails.join(', '), subject: m.subject, html: m.html, text: m.text })
+    await this.mail.sendNotice(tenantId, { to: cfg.emails.join(', '), subject: m.subject, html: m.html, text: m.text })
     await this.settings.set(tenantId, WEEKLY_FREIGHT_LOG_KEY, { date, at: new Date().toISOString(), error: null })
     return { sent: cfg.emails.length, from, to, ctes: facts.length }
   }

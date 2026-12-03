@@ -58,7 +58,7 @@ const blockKeys = (p: { cnpj?: string | null; name: string; site?: string | null
 ]
 
 /**
- * Busca de leads (Atendimento Comercial): acha empresas do segmento e da região pedidos, com contatos comerciais
+ * Busca de leads (Atendimento e Vendas): acha empresas do segmento e da região pedidos, com contatos comerciais
  * públicos conferidos (e-mail com domínio que recebe e-mail, telefone válido, WhatsApp sob pedido), tira quem já é
  * lead ou pediu para não ser contatado e deixa a equipe transformar em lead com um clique.
  */
@@ -157,7 +157,7 @@ export class ProspeccaoService {
     if (!criteria.place) throw new BadRequestException('Informe a cidade, o estado ou o CEP.')
     if (!criteria.segment && !criteria.keywords.length) throw new BadRequestException('Informe o segmento ou palavras-chave.')
     const cfg = await this.config(user.tenantId)
-    if (!(await this.key(user.tenantId, cfg.provider))) throw new BadRequestException(cfg.provider === 'claude' ? 'Falta a chave da Anthropic (Claude): cadastre em Atendimento Comercial › Análise das perdas (IA).' : 'Falta a chave do Gemini: cadastre em Marketplaces › Assistente ML › Configurações ou no e-mail marketing.')
+    if (!(await this.key(user.tenantId, cfg.provider))) throw new BadRequestException(cfg.provider === 'claude' ? 'Falta a chave da Anthropic (Claude): cadastre em Atendimento e Vendas › Análise das perdas (IA).' : 'Falta a chave do Gemini: cadastre em Marketplaces › Assistente ML › Configurações ou no e-mail marketing.')
     const today = await this.prisma.prospectSearch.count({ where: { tenantId: user.tenantId, createdAt: { gte: this.todayStart() } } })
     if (today >= cfg.dailyLimit) throw new BadRequestException(`Limite de ${cfg.dailyLimit} buscas por dia atingido. Volta amanhã (ou peça ao gestor para aumentar).`)
     if (await this.prisma.prospectSearch.count({ where: { tenantId: user.tenantId, status: 'GERANDO', createdAt: { gt: new Date(Date.now() - STALE_MS) } } })) throw new BadRequestException('Já tem uma busca em andamento. Aguarde terminar.')

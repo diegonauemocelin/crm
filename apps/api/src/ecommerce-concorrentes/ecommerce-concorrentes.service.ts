@@ -28,7 +28,7 @@ interface Fetched {
 }
 
 /**
- * Concorrentes do e-commerce (E-commerce › Concorrentes): sites de outras lojas e o preço dos produtos deles, comparado
+ * Concorrentes do e-commerce (Loja Virtual › Concorrentes): sites de outras lojas e o preço dos produtos deles, comparado
  * com os da loja pelo código de referência. Só lê o que o site publica e o robots.txt permite; bloqueio não é contornado.
  */
 @Injectable()

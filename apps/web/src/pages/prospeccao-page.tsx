@@ -150,7 +150,7 @@ function NovaBusca({ v, onStarted }: { v: View; onStarted: (id: string) => void 
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {!keyOk && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">Falta a chave do {v.config.provider === 'claude' ? 'Claude: cadastre em Atendimento Comercial › Análise das perdas (IA)' : 'Gemini: cadastre em Marketplaces › Assistente ML › Configurações'}.</p>}
+        {!keyOk && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">Falta a chave do {v.config.provider === 'claude' ? 'Claude: cadastre em Atendimento e Vendas › Análise das perdas (IA)' : 'Gemini: cadastre em Marketplaces › Assistente ML › Configurações'}.</p>}
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="pr-place">Cidade/UF ou CEP</Label>

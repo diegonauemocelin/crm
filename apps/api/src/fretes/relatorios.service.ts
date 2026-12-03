@@ -7,7 +7,9 @@ import { allowedUnits, assertCan, assertUnit } from './acesso'
 import { REC_TYPE_LABEL, type RecType } from './conciliacao'
 import { CteService } from './cte.service'
 import { todayUtc } from './tabelas.service'
+import { type ChannelFact, type ChannelMap, channelPanel, SALES_CHANNELS, type SalesChannel, sellerKey } from './canais'
 import { type CteFact, summarize } from './gerencial'
+import { SettingsService } from '../settings/settings.service'
 import { sefazSituation } from './sefaz-situacao'
 
 type ColType = 'text' | 'money' | 'int' | 'pct' | 'date' | 'num'
@@ -46,7 +48,49 @@ export class FretesRelatoriosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ctes: CteService,
+    private readonly settings: SettingsService,
   ) {}
+
+  /**
+   * Custo do frete por canal: CT-es de venda do período (a empresa é remetente ou expedidora) com o valor das notas que
+   * levaram, o frete destacado nas notas CIF e o vendedor da nota (que dá o canal).
+   */
+  async channels(user: AuthUser, f: { from?: string; to?: string; unitId?: string }) {
+    assertCan(user, 'fretes_cte', 'view')
+    const { from, end } = this.period(f)
+    const t = user.tenantId
+    const rows = await this.prisma.$queryRaw<{ month: string; unit: string | null; carrier: string; seller: string | null; cost: Prisma.Decimal; sales: Prisma.Decimal | null; charged: Prisma.Decimal | null; cargo: Prisma.Decimal | null }[]>`
+      SELECT to_char((COALESCE(c."issuedAt", c."createdAt") AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS month,
+        u.name AS unit, COALESCE(fc."quoteName", fc.name, c."emitName", 'Não cadastrada') AS carrier,
+        nf.seller, c.total AS cost, nf.sales, nf.charged, c."cargoValue" AS cargo
+      FROM freight_ctes c
+      LEFT JOIN freight_carriers fc ON fc.id = c."carrierId"
+      LEFT JOIN units u ON u.id = c."unitId"
+      LEFT JOIN LATERAL (
+        SELECT sum(n.value) AS sales, sum(CASE WHEN n."freightMode" = '0' THEN COALESCE(n."freightValue", 0) ELSE 0 END) AS charged, min(n.seller) AS seller
+        FROM freight_nfes n WHERE n."tenantId" = c."tenantId" AND n.key = ANY(c."nfeKeys") AND n.status <> 'CANCELADA' HAVING count(*) > 0
+      ) nf ON true
+      WHERE c."tenantId" = ${t}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."companyRoles" && ARRAY['REMETENTE', 'EXPEDIDOR']::text[]
+        AND COALESCE(c."issuedAt", c."createdAt") >= ${from} AND COALESCE(c."issuedAt", c."createdAt") < ${end} ${this.unitSql(user, f.unitId, 'c."unitId"')}
+      LIMIT 200000`
+    const map = (await this.settings.get<{ map: ChannelMap }>(t, 'fretes_canais', { map: {} })).map
+    const facts: ChannelFact[] = rows.map((r) => ({ month: r.month, unit: r.unit ?? 'Filial não identificada', carrier: r.carrier, seller: r.seller, cost: Number(r.cost), sales: num(r.sales) ?? num(r.cargo) ?? 0, charged: num(r.charged) ?? 0 }))
+    return { from: from.toISOString(), to: new Date(end.getTime() - DAY).toISOString(), withoutNotes: rows.filter((r) => r.sales === null).length, channelsList: SALES_CHANNELS, ...channelPanel(facts, map) }
+  }
+
+  /** Troca o canal de um vendedor (vale para todo o painel). Sem canal: volta ao automático. */
+  async setSellerChannel(user: AuthUser, d: { seller: string; channel?: string | null }) {
+    assertCan(user, 'fretes_cte', 'edit')
+    const key = sellerKey(d.seller)
+    if (!key) throw new BadRequestException('Informe o vendedor.')
+    if (d.channel && !(SALES_CHANNELS as readonly string[]).includes(d.channel)) throw new BadRequestException('Canal inválido.')
+    const cur = await this.settings.get<{ map: ChannelMap }>(user.tenantId, 'fretes_canais', { map: {} })
+    const map = { ...cur.map }
+    if (d.channel) map[key] = d.channel as SalesChannel
+    else delete map[key]
+    await this.settings.set(user.tenantId, 'fretes_canais', { map })
+    return { ok: true }
+  }
 
   private period(f: { from?: string; to?: string }) {
     const to = f.to ? new Date(`${f.to}T00:00:00-03:00`) : new Date(todayUtc().getTime() + 3 * 3_600_000)

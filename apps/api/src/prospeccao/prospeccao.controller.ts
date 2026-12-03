@@ -50,7 +50,7 @@ class EnvioDto {
   @ApiPropertyOptional({ description: 'Mensagem própria de cada empresa (id → texto)' }) @IsOptional() @IsObject() perProspect?: Record<string, string>
 }
 
-/** Busca de leads, em Atendimento Comercial. */
+/** Busca de leads, em Atendimento e Vendas. */
 @ApiTags('Busca de leads')
 @Controller('prospeccao')
 export class ProspeccaoController {
