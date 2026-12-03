@@ -167,7 +167,14 @@ function CoverageSearch() {
                       <TableRow key={`${c.carrierId}-${t?.id ?? 'reg'}`}>
                         <TableCell className="font-medium">{i === 0 ? c.carrier : ''}</TableCell>
                         <TableCell className="text-sm">
-                          {t ? t.name : <span className="text-muted-foreground">sem tabela vigente</span>}
+                          {t ? (
+                            t.name
+                          ) : (
+                            <span className="text-muted-foreground">
+                              sem preço para esta cidade
+                              <span className="block text-xs">Está na lista de cidades atendidas, mas nenhuma regra da tabela vigente vale para ela (nem cidade, nem faixa de CEP, nem a UF). Inclua o preço na tabela da transportadora.</span>
+                            </span>
+                          )}
                           {t?.restricted && <span className="block text-xs font-medium text-destructive">restrição de atendimento</span>}
                         </TableCell>
                         <TableCell className="text-sm">{t ? days(t.deadlineMin, t.deadlineMax) : c.region?.deadlineDays !== null && c.region?.deadlineDays !== undefined ? `${c.region.deadlineDays} dia(s) ${c.region.businessDays ? 'úteis' : 'corridos'}` : '—'}</TableCell>

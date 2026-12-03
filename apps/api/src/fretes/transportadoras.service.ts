@@ -11,7 +11,7 @@ import { normalizeCep, normalizeUf, validCnpj, validCpf } from './cep'
 import { FEE_CODES, feeCodeFromName, parseFeeSheet, type ParsedFee } from './taxas'
 import { canMoveSchedule, canUndoCollected, cleanPickups, collectCounts, type Pickup, scheduleDate, type SchedulePeriod, type ScheduleStatus, spDate } from './coletas'
 import { can } from '../common/permissions'
-import { htmlTableRows, parseIbgeSheet, parseRegionsSheet, type ParsedRegion } from './regioes'
+import { htmlTableRows, parseCardsHtml, parseIbgeSheet, parseRegionsSheet, stateUrls, type ParsedRegion } from './regioes'
 import { downloadPublic } from './download'
 import { FilesService } from '../files/files.service'
 import { IMPORT_MAX_BYTES, readSheets } from './importacao.service'
@@ -589,7 +589,7 @@ export class TransportadorasService implements OnApplicationBootstrap, OnModuleD
     if (!c?.citiesUrl) throw new BadRequestException('Informe o endereço da lista de cidades no site da transportadora.')
     try {
       const buf = await downloadPublic(c.citiesUrl, IMPORT_MAX_BYTES)
-      const { regions } = await this.regionsFromBuffer(buf, c.citiesUrl.split('?')[0]!.split('/').pop() || 'lista')
+      const { regions } = (await this.cardsFromSite(c.citiesUrl, buf)) ?? (await this.regionsFromBuffer(buf, c.citiesUrl.split('?')[0]!.split('/').pop() || 'lista'))
       const r = await this.replaceRegions(c.tenantId, c.id, regions)
       await this.prisma.freightCarrier.update({ where: { id: c.id }, data: { citiesSyncedAt: new Date(), citiesSyncError: null } })
       return r
@@ -598,6 +598,24 @@ export class TransportadorasService implements OnApplicationBootstrap, OnModuleD
       await this.prisma.freightCarrier.update({ where: { id: c.id }, data: { citiesSyncedAt: new Date(), citiesSyncError: msg } })
       throw new BadRequestException(`Não deu para ler a lista do site: ${msg}`)
     }
+  }
+
+  /**
+   * Página de cidades atendidas em cartões (unidade, base e tarifa, como a da Zanotelli). Com ?estado=XX no endereço,
+   * lê também as páginas dos outros estados que o site oferece, uma de cada vez. Null quando a página não é desse tipo.
+   */
+  private async cardsFromSite(url: string, first: Buffer): Promise<{ regions: ParsedRegion[] } | null> {
+    const html = first.toString('utf8')
+    const own = parseCardsHtml(html)
+    if (!own) return null
+    const all = [...own]
+    for (const other of stateUrls(url, html).filter((u) => u !== url)) {
+      await new Promise((r) => setTimeout(r, 1500))
+      const page = await downloadPublic(other, IMPORT_MAX_BYTES).catch(() => null)
+      const found = page ? parseCardsHtml(page.toString('utf8')) : null
+      if (found) all.push(...found)
+    }
+    return { regions: [...new Map(all.map((r) => [`${r.code}|${r.ibge ?? `${r.uf}:${r.cityKey}`}`, r])).values()] }
   }
 
   /** Liga ou desliga "só cotar as cidades da lista de cidades atendidas". */
