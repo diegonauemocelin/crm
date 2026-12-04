@@ -566,19 +566,26 @@ export function cubageFactorOf(header: unknown[], rows: unknown[][]): number | n
  * Observações da proposta (aba de observações ou texto na planilha): "ICMS já incluso no valor do frete" e
  * "Cubagem 300 kg/m³" viram os parâmetros da versão, sem ajuste manual.
  */
-export function tableNotes(sheets: { rows: unknown[][] }[]): { icmsIncluded: boolean; cubage: number | null } {
+export function tableNotes(sheets: { rows: unknown[][] }[]): { icmsIncluded: boolean; cubage: number | null; cubageExemptM3?: number } {
   let icmsIncluded = false
   let cubage: number | null = null
+  let exempt: number | null = null
   for (const s of sheets) {
     for (const r of s.rows.slice(0, 400)) {
       const line = normalizeHeader((r ?? []).map((c) => String(c ?? '')).join(' '))
       if (/icms/.test(line) && /inclus|embutid/.test(line)) icmsIncluded = true
-      const m = /cubagem\D{0,20}?(\d{2,4}(?:[.,]\d+)?) ?kg/.exec(line)
+      const m = /(?:cubagem|volumosa)\D{0,20}?(\d{2,4}(?:[.,]\d+)?) ?kg/.exec(line)
       if (m && cubage === null) {
         const v = parseNumber(m[1])
         if (v !== null && !Number.isNaN(v) && v >= 50 && v <= 1000) cubage = v
       }
+      // "Isento fator cubagem até 0,30 M3": até este volume vale o peso real.
+      const e = /isent[a-z]*\D{0,40}?(\d{1,2}(?:[.,]\d{1,3})?) ?m(?:3)?(?![a-z0-9])/.exec(line)
+      if (e && exempt === null && /cubag/.test(line)) {
+        const v = parseNumber(e[1])
+        if (v !== null && !Number.isNaN(v) && v > 0 && v <= 5) exempt = v
+      }
     }
   }
-  return { icmsIncluded, cubage }
+  return { icmsIncluded, cubage, ...(exempt !== null ? { cubageExemptM3: exempt } : {}) }
 }
