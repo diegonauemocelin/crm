@@ -41,7 +41,7 @@ const brl = (v: number) => `R$ ${Math.abs(v).toFixed(2).replace('.', ',')}`
  * - CT-e acima da tabela: a transportadora cobrou mais que a tabela.
  */
 export function auditHints(v: AuditValues, tolerance: number) {
-  const hints: { kind: 'NOTA_MENOR_CTE' | 'NOTA_MENOR_TABELA' | 'CTE_ACIMA_TABELA' | 'SEM_CTE' | 'SEM_TABELA' | 'SEM_NOTA' | 'NOTA_FORA_ACRESCIMO' | 'POUPANCA_VENDEDOR'; text: string; diff: number | null }[] = []
+  const hints: { kind: 'NOTA_MENOR_CTE' | 'NOTA_MENOR_TABELA' | 'CTE_ACIMA_TABELA' | 'SEM_CTE' | 'SEM_TABELA' | 'SEM_NOTA' | 'NOTA_FORA_ACRESCIMO' | 'POUPANCA_VENDEDOR' | 'CONFERE_ACORDO'; text: string; diff: number | null }[] = []
   const cif = v.freightMode === '0'
   const nota = v.nfeFreight ?? 0
   if (v.freightMode === null) hints.push({ kind: 'SEM_NOTA', text: 'XML da NF-e não importado', diff: null })

@@ -16,8 +16,17 @@ export const CAMPAIGNS_KEY = 'fretes.campanhas'
  * DESPACHO: custo da empresa, em R$, para um terceiro levar a carga até a transportadora (ex.: Jadlog sem coleta). Soma
  *   no frete da opção (tabela ou cotação online) como "Despacho até a transportadora"; não é preço ao cliente, e o CT-e
  *   da transportadora é conferido sem esse valor.
+ * ACORDO_CTE: acordo com a transportadora sobre o que ela cobra da empresa (ex.: Zanotelli e Urbam, 5% do valor total da
+ *   NF; ou um valor fixo por CT-e). Não muda a cotação nem o preço ao cliente: só valida o CT-e na conciliação e/ou na
+ *   conferência de frete (regras-nota.ts).
  */
-export type CampaignMode = 'PERCENT_NF' | 'PERCENT_NF_ACIMA' | 'REPASSE' | 'DESCONTO' | 'GRATIS' | 'ACRESCIMO' | 'DESPACHO'
+export type CampaignMode = 'PERCENT_NF' | 'PERCENT_NF_ACIMA' | 'REPASSE' | 'DESCONTO' | 'GRATIS' | 'ACRESCIMO' | 'DESPACHO' | 'ACORDO_CTE'
+
+/** ACORDO_CTE: o CT-e é um % do valor total das notas ou um valor fixo em R$. */
+export type AgreementBase = 'PERCENT_NF' | 'VALOR'
+/** Onde o acordo valida o CT-e. */
+export type AgreementPlace = 'CONCILIACAO' | 'CONFERENCIA'
+export const AGREEMENT_PLACES: AgreementPlace[] = ['CONCILIACAO', 'CONFERENCIA']
 
 export interface FreightCampaign {
   id: string
@@ -39,6 +48,10 @@ export interface FreightCampaign {
   /** Vigência (AAAA-MM-DD); null = sem limite. */
   startsOn: string | null
   endsOn: string | null
+  /** ACORDO_CTE: % da NF ou valor fixo (R$). */
+  agreementBase?: AgreementBase
+  /** ACORDO_CTE: onde valida (conciliação do CT-e, conferência de frete). */
+  validateIn?: AgreementPlace[]
 }
 
 const fold = (s: string) =>
@@ -57,9 +70,11 @@ export function cleanCampaigns(raw: unknown, newId: () => string): FreightCampai
   return list.slice(0, 100).flatMap((x): FreightCampaign[] => {
     const o = (x ?? {}) as Record<string, unknown>
     const name = String(o.name ?? '').trim().slice(0, 80)
-    const mode = o.mode === 'PERCENT_NF' || o.mode === 'PERCENT_NF_ACIMA' || o.mode === 'REPASSE' || o.mode === 'DESCONTO' || o.mode === 'GRATIS' || o.mode === 'ACRESCIMO' || o.mode === 'DESPACHO' ? o.mode : null
+    const mode = o.mode === 'PERCENT_NF' || o.mode === 'PERCENT_NF_ACIMA' || o.mode === 'REPASSE' || o.mode === 'DESCONTO' || o.mode === 'GRATIS' || o.mode === 'ACRESCIMO' || o.mode === 'DESPACHO' || o.mode === 'ACORDO_CTE' ? o.mode : null
     if (!name || !mode) return []
-    const value = mode === 'GRATIS' ? 0 : mode === 'DESPACHO' ? Math.round(Math.min(100_000, Math.max(0, num(o.value) ?? 0)) * 100) / 100 : Math.min(100, Math.max(0, num(o.value) ?? 0))
+    const base: AgreementBase = o.agreementBase === 'VALOR' ? 'VALOR' : 'PERCENT_NF'
+    const money = mode === 'DESPACHO' || (mode === 'ACORDO_CTE' && base === 'VALOR')
+    const value = mode === 'GRATIS' ? 0 : money ? Math.round(Math.min(100_000, Math.max(0, num(o.value) ?? 0)) * 100) / 100 : Math.min(100, Math.max(0, num(o.value) ?? 0))
     const strs = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.filter((s): s is string => typeof s === 'string' && !!s.trim()).map((s) => s.trim().slice(0, max)))].slice(0, 500) : [])
     const min = num(o.minCargoValue)
     const tableAbove = num(o.tableAbove)
@@ -77,6 +92,9 @@ export function cleanCampaigns(raw: unknown, newId: () => string): FreightCampai
         tableAbove: mode === 'PERCENT_NF_ACIMA' && tableAbove !== null && tableAbove > 0 ? Math.round(tableAbove * 100) / 100 : null,
         startsOn: day(o.startsOn),
         endsOn: day(o.endsOn),
+        ...(mode === 'ACORDO_CTE'
+          ? { agreementBase: base, validateIn: Array.isArray(o.validateIn) ? AGREEMENT_PLACES.filter((p) => (o.validateIn as unknown[]).includes(p)) : [...AGREEMENT_PLACES] }
+          : {}),
       },
     ]
   })
@@ -124,6 +142,7 @@ export function campaignPrice(c: Pick<FreightCampaign, 'mode' | 'value'>, tableT
 export function campaignLabel(c: Pick<FreightCampaign, 'mode' | 'value'> & { tableAbove?: number | null }) {
   const pct = `${c.value.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
   const above = c.mode === 'PERCENT_NF_ACIMA' && c.tableAbove ? ` (frete acima de ${c.tableAbove.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })})` : ''
+  if (c.mode === 'ACORDO_CTE') return `acordo: CT-e de ${(c as { agreementBase?: AgreementBase }).agreementBase === 'VALOR' ? c.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : `${pct} do valor da NF`}`
   if (c.mode === 'DESPACHO') return `despacho por terceiro de ${c.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} até a transportadora`
   return (c.mode === 'GRATIS' ? 'Frete grátis' : c.mode === 'ACRESCIMO' ? `acréscimo de ${pct} na tabela` : c.mode === 'REPASSE' ? `${pct} da nota (repasse da transportadora)` : c.mode === 'PERCENT_NF' || c.mode === 'PERCENT_NF_ACIMA' ? `${pct} da nota` : `${pct} de desconto`) + above
 }
@@ -133,7 +152,7 @@ export function campaignLabel(c: Pick<FreightCampaign, 'mode' | 'value'> & { tab
  * vale a melhor para o cliente; sem promoção, vale o maior acréscimo (reajuste) em vigor.
  */
 export function bestCampaign(list: FreightCampaign[], t: CampaignTarget, tableTotal: number) {
-  const promos = list.filter((c) => c.mode !== 'ACRESCIMO' && c.mode !== 'DESPACHO')
+  const promos = list.filter((c) => c.mode !== 'ACRESCIMO' && c.mode !== 'DESPACHO' && c.mode !== 'ACORDO_CTE')
   const promo = pickCampaign(promos, t, tableTotal, 'min')
   if (promo) return promo
   return pickCampaign(

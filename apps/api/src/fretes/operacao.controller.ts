@@ -77,7 +77,8 @@ class PedidosListDto extends ShipmentListDto {
 
 class ConferenciaListDto {
   @IsOptional() @IsUUID() filial?: string
-  @IsOptional() @IsUUID() transportadora?: string
+  /** Uma ou mais transportadoras (ids separados por vírgula). */
+  @IsOptional() @Matches(/^[0-9a-f-]{36}(,[0-9a-f-]{36}){0,199}$/i) transportadora?: string
   @IsOptional() @IsString() @MaxLength(120) vendedor?: string
   @IsOptional() @Matches(DATE) de?: string
   @IsOptional() @Matches(DATE) ate?: string
