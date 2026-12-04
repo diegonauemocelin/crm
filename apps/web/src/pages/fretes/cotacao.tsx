@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalculatorIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, RefreshCwIcon, MessageSquareTextIcon, SearchIcon, SparklesIcon, Trash2Icon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
-import { type FormEvent, Fragment, type ReactNode, useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { type FormEvent, Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { FilialSwitch } from '@/components/fretes/filial-switch'
 import { SefazNotice } from '@/components/fretes/aviso-sefaz'
@@ -751,15 +751,19 @@ function FormStep({ n, icon: Icon, title }: { n: number; icon: typeof MapPinIcon
 }
 
 export function FretesCotacaoPage() {
+  // Cada "Nova cotação" (botão ou menu) é uma navegação nova: o formulário recomeça do zero, sem recarregar a página.
+  const location = useLocation()
   return (
     <RequirePermission module="fretes_cotacao" action="create">
-      <NewQuote />
+      <NewQuote key={location.key} />
     </RequirePermission>
   )
 }
 
 function NewQuote() {
   const base = useQuoteBase()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const active = useActiveUnit()
   const ctx = active.ctx.data
   const { can, me } = useAuth()
@@ -853,6 +857,26 @@ function NewQuote() {
     mutationFn: (c: string) => api.get<{ city: string | null; uf: string | null; found: boolean; source: string }>(`/fretes/cep/${c}`),
     onSuccess: (r) => setDest({ city: r.city ?? '', uf: r.uf ?? '' }),
   })
+
+  // Frete de volta (ex.: chamado de garantia): o cliente manda a peça para a filial (compra, origem = CEP do cliente).
+  const [search] = useSearchParams()
+  const reverseDone = useRef(false)
+  useEffect(() => {
+    if (reverseDone.current || !ctx || !unitId || search.get('operacao') !== 'COMPRA') return
+    reverseDone.current = true
+    const unit = ctx.units.find((x) => x.id === unitId)
+    if (quoteMode !== 'VENDA') setOperation('COMPRA')
+    const origin = (search.get('origem') ?? '').replace(/\D/g, '')
+    if (origin.length === 8) setOriginZip(maskCep(origin))
+    if (unit?.zip) {
+      setDestZip(maskCep(unit.zip))
+      cep.mutate(unit.zip.replace(/\D/g, ''))
+    }
+    const ref = search.get('ref')
+    if (ref) setReference(ref.slice(0, 80))
+    const name = search.get('cliente')
+    if (name) setCustomerName(name.slice(0, 160))
+  }, [ctx, unitId, search, quoteMode, cep])
 
   const body = () => {
     // O nome do produto ou da caixa vai junto, para o histórico mostrar o que foi cotado.
@@ -1245,7 +1269,19 @@ function NewQuote() {
               </div>
             )}
 
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto"
+                title="Limpar tudo e começar outra cotação (sem recarregar a página)"
+                onClick={() => {
+                  navigate(pathname)
+                  window.scrollTo({ top: 0, behavior: 'smooth' })
+                }}
+              >
+                <PlusIcon aria-hidden /> Nova cotação
+              </Button>
               {quote && (
                 <Button type="button" variant="outline" onClick={() => calc.mutate()} disabled={calc.isPending}>
                   <RefreshCwIcon aria-hidden /> Recalcular

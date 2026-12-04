@@ -1033,6 +1033,76 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'garantia',
+    title: 'Garantia e devoluções',
+    module: 'garantia',
+    routes: ['/pos-vendas/garantia'],
+    purpose: 'Organiza os pedidos de garantia e devolução: cada caso vira um chamado com número, etapa, fotos, histórico e aviso ao cliente.',
+    howItWorks: 'O chamado nasce na conversa do cliente (botão Garantia no chat), com pedido, nota fiscal, peça, fotos da conversa e o defeito. Ele passa pelas etapas Em análise, Com o fornecedor, Troca ou reembolso e Encerrado. A cada mudança, o cliente recebe um aviso pelo WhatsApp, pelo mesmo número da conversa. O frete de volta é cotado na Cotação de frete (já vem preenchido como compra, do CEP do cliente para a filial). O relatório mostra os defeitos por marca, peça, fornecedor e motivo.',
+    lessons: [
+      {
+        id: 'garantia.abrir',
+        title: 'Abrir um chamado pela conversa',
+        steps: [
+          'Na conversa do cliente, clique em Garantia.',
+          'Escolha garantia ou devolução e o motivo; preencha pedido, nota fiscal, peça, marca, fornecedor e o defeito.',
+          'Toque nas fotos da peça que o cliente mandou para anexar ao chamado.',
+          'Clique em Abrir chamado: o cliente recebe o número do chamado pelo WhatsApp (se o aviso estiver ligado).',
+        ],
+      },
+      {
+        id: 'garantia.etapas',
+        title: 'Andar com o chamado',
+        steps: [
+          'Abra Atendimento e Vendas → Garantia e devoluções e clique no chamado.',
+          'Em Mudar a etapa, escolha a próxima. Em Troca ou reembolso e em Encerrado, escolha a solução.',
+          'Use Cotar frete de volta para trazer a peça e anote o frete e o reembolso pagos.',
+          'Notas internas ficam só no histórico; o cliente não vê.',
+        ],
+        tip: 'Os textos dos avisos ficam na aba Avisos ao cliente.',
+      },
+    ],
+  },
+  {
+    key: 'recompra',
+    title: 'Frota do cliente e recompra',
+    module: 'pos_vendas',
+    routes: ['/pos-vendas/recompra'],
+    purpose: 'As máquinas de cada cliente (marca, modelo, série e ano) e o aviso de quando trocar as peças de manutenção, para o cliente voltar a comprar.',
+    howItWorks: 'Na conversa do chat (botão Máquinas) ou na ficha do lead (Frota do cliente), cadastre a máquina e um lembrete de troca: o que trocar, o intervalo em horas de uso (250, 500, 1000 h) ou em dias, e a data da última troca. Com as horas de uso por dia da máquina (se vazio, 8 h), o CRM calcula a próxima data. A tela Recompra lista o que está vencendo; o aviso vai pelo WhatsApp à mão ou sozinho, um de cada vez e com intervalo aleatório entre as mensagens.',
+    lessons: [
+      {
+        id: 'recompra.cadastrar',
+        title: 'Cadastrar a máquina do cliente',
+        steps: [
+          'Abra a conversa do cliente no Chat WhatsApp e clique em Máquinas.',
+          'Clique em Cadastrar máquina e preencha marca, modelo, série e ano (as horas de uso por dia ajudam a calcular a troca).',
+          'Na máquina, clique em Lembrete de troca: diga o que trocar, o intervalo e a data da última troca.',
+          'Da próxima vez que o cliente chamar, a máquina aparece no alto da conversa, sem precisar perguntar de novo.',
+        ],
+      },
+      {
+        id: 'recompra.avisar',
+        title: 'Avisar o cliente da troca',
+        steps: [
+          'Abra Atendimento e Vendas → Recompra (frota).',
+          'Filtre pelo prazo e pela situação (atrasadas, vencem logo, aviso não enviado).',
+          'Clique em Avisar, escolha o número, revise o texto e envie. A conversa continua no chat.',
+          'Quando o cliente comprar ou avisar que trocou, clique em Trocou: a próxima data é recalculada.',
+        ],
+        tip: 'Em Envio automático, o CRM manda os avisos sozinho alguns dias antes, com 2 a 10 minutos entre as mensagens (para não parecer spam).',
+      },
+      {
+        id: 'recompra.campanha',
+        title: 'Campanha para quem tem uma máquina',
+        steps: [
+          'Na Base de leads, filtre por Marca da máquina para ver os clientes com aquela marca.',
+          'Em Email marketing → Segmentos, use Marca e Modelo da máquina para montar a lista de uma campanha (ex.: donos de Caterpillar 320).',
+        ],
+      },
+    ],
+  },
+  {
     key: 'meus-brindes',
     title: 'Meus brindes',
     routes: ['/meus-brindes'],

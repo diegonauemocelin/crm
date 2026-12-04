@@ -309,7 +309,9 @@ export const labelOf = (field: string) =>
  */
 export function parseRows(rows: unknown[][], mapping: ColumnMap[], firstLine: number, regions?: Map<string, RegionCity[]>) {
   const issues: Issue[] = []
-  const rules: ParsedRule[] = []
+  let rules: ParsedRule[] = []
+  // Regras que vieram da lista de cidades de uma região (e não de uma linha com a cidade).
+  const fromRegion = new WeakSet<ParsedRule>()
   let errorLines = 0
   let readLines = 0
   let issueCount = 0
@@ -460,7 +462,12 @@ export function parseRows(rows: unknown[][], mapping: ColumnMap[], firstLine: nu
       return
     }
     if (regionCities?.length && cepStart === null && !city) {
-      for (const r of out) for (const c of regionCities) rules.push({ ...r, uf: c.uf, city: c.city, cityKey: c.cityKey, deadlineDays: r.deadlineDays ?? c.deadlineDays })
+      for (const r of out)
+        for (const c of regionCities) {
+          const rr = { ...r, uf: c.uf, city: c.city, cityKey: c.cityKey, deadlineDays: r.deadlineDays ?? c.deadlineDays }
+          fromRegion.add(rr)
+          rules.push(rr)
+        }
       last = null
     } else {
       for (const r of out) rules.push(r)
@@ -468,6 +475,19 @@ export function parseRows(rows: unknown[][], mapping: ColumnMap[], firstLine: nu
     }
   })
   if (joined) push({ line: 0, level: 'alerta', message: `${joined.toLocaleString('pt-BR')} linha(s) com faixa de CEP seguida da anterior e os mesmos valores foram juntadas numa faixa só (mesmo cálculo, menos regras).` })
+
+  // Cidade com preço próprio (linha com a cidade) vale mais que a mesma cidade vinda da lista de uma região (ex.: São
+  // Miguel, Gravataí na região RS1 e com linha própria): a regra da região para essa cidade sai, sem erro.
+  const explicit = new Set(rules.filter((r) => !fromRegion.has(r) && r.cityKey && r.cepStart === null).map((r) => `${r.uf ?? ''}|${r.cityKey}`))
+  let overridden = 0
+  const overriddenCities = new Set<string>()
+  rules = rules.filter((r) => {
+    if (!fromRegion.has(r) || !explicit.has(`${r.uf ?? ''}|${r.cityKey}`)) return true
+    overridden++
+    overriddenCities.add(`${r.city}/${r.uf}`)
+    return false
+  })
+  if (overridden) push({ line: 0, level: 'alerta', message: `${overriddenCities.size.toLocaleString('pt-BR')} cidade(s) com preço próprio na planilha também estavam numa região: vale o preço próprio (${[...overriddenCities].slice(0, 5).join(', ')}${overriddenCities.size > 5 ? '...' : ''}).` })
 
   // Duplicidades: mesmo destino e mesma faixa de peso. Vale a primeira; as outras são rejeitadas.
   const seen = new Map<string, number>()

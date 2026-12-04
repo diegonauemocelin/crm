@@ -37,3 +37,23 @@ describe('conferência de frete', () => {
     expect(auditHints({ ...base, tableExpected: null }, 1).map((x) => x.kind)).toEqual(['SEM_TABELA'])
   })
 })
+
+describe('nota × CT-e + acréscimo do vendedor', () => {
+  it('CT-e 100 com 20%: nota 120 ou mais certa, 110 divergente', async () => {
+    const { markupHint } = await import('../src/fretes/conferencia')
+    expect(markupHint({ ...base, nfeFreight: 120, cteTotal: 100 }, 20, 1)).toBeNull()
+    expect(markupHint({ ...base, nfeFreight: 119.5, cteTotal: 100 }, 20, 1)).toBeNull()
+    const h = markupHint({ ...base, nfeFreight: 110, cteTotal: 100 }, 20, 1)
+    expect(h?.diff).toBe(-10)
+    expect(h?.text).toBe('Nota R$ 10,00 abaixo do CT-e + 20% (R$ 120,00)')
+    const p = markupHint({ ...base, nfeFreight: 130, cteTotal: 100 }, 20, 1)
+    expect(p?.diff).toBeNull()
+    expect(p?.text).toBe('R$ 10,00 acima do CT-e + 20%: poupança do vendedor')
+  })
+
+  it('FOB e sem CT-e não entram', async () => {
+    const { markupHint } = await import('../src/fretes/conferencia')
+    expect(markupHint({ ...base, freightMode: '1', nfeFreight: 0, cteTotal: 100 }, 20, 1)).toBeNull()
+    expect(markupHint({ ...base, cteTotal: null }, 20, 1)).toBeNull()
+  })
+})

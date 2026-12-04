@@ -1,4 +1,6 @@
 import {
+  ShieldAlertIcon,
+  TractorIcon,
   ActivityIcon,
   AwardIcon,
   BarChart3Icon,
@@ -117,6 +119,8 @@ export const NAVIGATION: NavGroup[] = [
     items: [
       { title: 'Pré-Vendas', to: '/pre-vendas', icon: HeadsetIcon, module: 'pre_vendas' },
       { title: 'Pós-Vendas', to: '/pos-vendas', icon: ClipboardListIcon, module: 'pos_vendas' },
+      { title: 'Recompra (frota)', to: '/pos-vendas/recompra', icon: TractorIcon, module: 'pos_vendas' },
+      { title: 'Garantia e devoluções', to: '/pos-vendas/garantia', icon: ShieldAlertIcon, module: 'garantia' },
       { title: 'Busca de leads', to: '/atendimento/busca-de-leads', icon: SearchCheckIcon, module: 'prospeccao' },
       { title: 'Análise das perdas (IA)', to: '/atendimento/perdas-ia', icon: SparklesIcon, anyOf: ['mi_relatorios', 'cadastros'] },
       { title: 'Chat WhatsApp', to: '/chat', icon: MessageCircleIcon, module: 'chat' },
