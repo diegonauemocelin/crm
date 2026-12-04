@@ -2,6 +2,29 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.9",
+      "date": "2026-12-04",
+      "title": "Acordos com transportadoras na conferência do CT-e e NF-e importadas de uma pasta",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Logística e Fretes › Campanhas de frete: novo tipo \"Acordo com a transportadora\" (ex.: Zanotelli e Urbam, o CT-e é 5% do valor total da NF; ou um valor fixo por CT-e), com transportadoras, destino e vigência. Não muda a cotação: valida o CT-e na conciliação e/ou na conferência de frete, como for marcado. Ao salvar, os CT-es dos últimos 180 dias dessas transportadoras são conciliados de novo."
+        },
+        {
+          "type": "melhoria",
+          "text": "Conferência de frete: com acordo, a coluna do esperado traz o valor do acordo (ex.: \"acordo 5% da NF\") e mostra quando o CT-e confere; filtro de transportadoras com marcar e desmarcar, para ver várias de uma vez."
+        },
+        {
+          "type": "novo",
+          "text": "Importar XML de NF-e: escolha uma vez a pasta do computador onde exporta as notas do ERP e importe com um clique só os arquivos novos (Chrome ou Edge)."
+        },
+        {
+          "type": "melhoria",
+          "text": "Conferência de frete: nota acima do CT-e + acréscimo aparece como \"sem divergência\" (a poupança do vendedor continua calculada sobre a cotação)."
+        }
+      ]
+    },
+    {
       "version": "3.1.8",
       "date": "2026-12-04",
       "title": "Frota do cliente e recompra, Garantia e devoluções, conferência de frete com o acréscimo do vendedor",
