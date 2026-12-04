@@ -301,6 +301,46 @@ export function orderChannel(o: { origem?: unknown; marketplaceNome?: unknown; l
   return ORIGINS[origin] ?? (name ? name.trim().slice(0, 60) : null)
 }
 
+const UF_SET = new Set(['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'])
+const UF_KEY = /^(uf|estadosigla|siglaestado|siglauf|estadouf|estado)$/i
+const CITY_KEY = /^(cidade|cidadenome|nomecidade|municipio|municipionome)$/i
+
+/**
+ * Estado e cidade de entrega do pedido (detalhe ou item da lista da Magazord). Procura nos objetos do pedido um campo
+ * de UF válido (estadoSigla, uf, siglaEstado...), dando preferência ao endereço de entrega; pedido de marketplace
+ * costuma vir sem cliente cadastrado, e é daqui que o mapa de vendas tira o estado.
+ */
+export function orderAddress(detail: unknown): { state: string; city: string | null } | null {
+  const found: { state: string; city: string | null; score: number }[] = []
+  const walk = (v: unknown, path: string, depth: number) => {
+    if (!v || typeof v !== 'object' || depth > 5) return
+    if (Array.isArray(v)) {
+      for (const x of v.slice(0, 20)) walk(x, path, depth + 1)
+      return
+    }
+    const o = v as Record<string, unknown>
+    let state: string | null = null
+    let city: string | null = null
+    for (const [k, x] of Object.entries(o)) {
+      if (typeof x === 'string' && UF_KEY.test(k) && UF_SET.has(x.trim().toUpperCase())) state = x.trim().toUpperCase()
+      else if (typeof x === 'string' && CITY_KEY.test(k) && x.trim()) city = x.trim().replace(/\s+/g, ' ').slice(0, 120)
+      else if (x && typeof x === 'object' && !CITY_KEY.test(k)) walk(x, `${path}.${k}`, depth + 1)
+    }
+    // Cidade como objeto ({ nome, uf } ou { nome, estado: { sigla } }).
+    const c = o.cidade && typeof o.cidade === 'object' ? (o.cidade as Record<string, unknown>) : null
+    if (c) {
+      if (!city && typeof c.nome === 'string' && c.nome.trim()) city = c.nome.trim().slice(0, 120)
+      const e = c.estado && typeof c.estado === 'object' ? (c.estado as Record<string, unknown>) : null
+      const sig = typeof c.uf === 'string' ? c.uf : typeof e?.sigla === 'string' ? e.sigla : null
+      if (!state && sig && UF_SET.has(sig.trim().toUpperCase())) state = sig.trim().toUpperCase()
+    }
+    if (state) found.push({ state, city, score: (/entrega|destin/i.test(path) ? 2 : /endereco/i.test(path) ? 1 : 0) + (city ? 0.5 : 0) })
+  }
+  walk(detail, '', 0)
+  found.sort((a, b) => b.score - a.score)
+  return found[0] ? { state: found[0].state, city: found[0].city } : null
+}
+
 export interface OrderLine {
   sku: string | null
   name: string

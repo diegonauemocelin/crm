@@ -52,6 +52,7 @@ interface AuditList {
   page: number
   pageSize: number
   tolerance: number
+  markup: number | null
   sums: { nota: number | null; cte: number | null; tabela: number | null }
   causes: Record<string, string>
   items: Row[]
@@ -79,7 +80,19 @@ function AuditPage() {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('PENDENTE')
-  const [onlyDiff, setOnlyDiff] = useState(true)
+  // Filtro de diferença: '1' (regras da conferência), '0' (todos) ou 'acrescimo' (nota fora do CT-e + acréscimo do vendedor).
+  const [diff, setDiff] = useState<'1' | '0' | 'acrescimo'>('1')
+  const onlyDiff = diff !== '0'
+  const [markup, setMarkup] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem('fretes.conferencia.acrescimo'))
+      return v > 0 && v <= 500 ? String(v) : '20'
+    } catch {
+      return '20'
+    }
+  })
+  const markupNum = Number(markup.replace(',', '.'))
+  const markupOk = Number.isFinite(markupNum) && markupNum >= 0 && markupNum <= 500
   const [mode, setMode] = useState('CIF')
   const [carrier, setCarrier] = useState('')
   const [seller, setSeller] = useState('')
@@ -87,6 +100,7 @@ function AuditPage() {
   const [to, setTo] = useState('')
   const [open, setOpen] = useState<Row | null>(null)
   const qs = new URLSearchParams({ pagina: String(page), situacao: status, frete: mode, diferenca: onlyDiff ? '1' : '0' })
+  if (diff === 'acrescimo' && markupOk) qs.set('acrescimo', String(markupNum))
   if (active.unitId) qs.set('filial', active.unitId)
   if (carrier) qs.set('transportadora', carrier)
   if (seller) qs.set('vendedor', seller)
@@ -145,15 +159,37 @@ function AuditPage() {
             <SelectItem value="TODOS">CIF e FOB</SelectItem>
           </SelectContent>
         </Select>
-        <Select value={onlyDiff ? '1' : '0'} onValueChange={(v) => (setOnlyDiff(v === '1'), setPage(1))}>
-          <SelectTrigger className="w-48" aria-label="Diferença">
+        <Select value={diff} onValueChange={(v) => (setDiff(v as typeof diff), setPage(1))}>
+          <SelectTrigger className="w-56" aria-label="Diferença">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="1">Só com diferença</SelectItem>
+            <SelectItem value="acrescimo">Nota abaixo do CT-e + acréscimo</SelectItem>
             <SelectItem value="0">Todos os pedidos</SelectItem>
           </SelectContent>
         </Select>
+        {diff === 'acrescimo' && (
+          <div className="flex items-center gap-1.5 text-sm" title="Acréscimo do vendedor sobre o CT-e. Com 20%: CT-e de R$ 100 pede R$ 120 na nota; R$ 110 aparece como divergência; acima de R$ 120 está certo.">
+            <span className="text-muted-foreground">CT-e +</span>
+            <Input
+              className="w-16 text-right"
+              inputMode="decimal"
+              aria-label="Acréscimo do vendedor (%)"
+              value={markup}
+              onChange={(e) => {
+                setMarkup(e.target.value)
+                setPage(1)
+                try {
+                  localStorage.setItem('fretes.conferencia.acrescimo', e.target.value.replace(',', '.'))
+                } catch {
+                  /* sem armazenamento local */
+                }
+              }}
+            />
+            <span className="text-muted-foreground">%</span>
+          </div>
+        )}
         <Select value={seller || '__todos__'} onValueChange={(v) => (setSeller(v === '__todos__' ? '' : v), setPage(1))}>
           <SelectTrigger className="w-52" aria-label="Vendedor">
             <SelectValue />
@@ -199,7 +235,7 @@ function AuditPage() {
         <EmptyState
           icon={ClipboardCheckIcon}
           title="Nada para conferir"
-          description={onlyDiff ? 'Nenhum pedido com diferença nestes filtros. Troque para "Todos os pedidos" para ver os demais.' : 'Nenhum pedido nestes filtros.'}
+          description={diff === 'acrescimo' ? `Nenhuma nota CIF abaixo do CT-e + ${markup}% nestes filtros.` : onlyDiff ? 'Nenhum pedido com diferença nestes filtros. Troque para "Todos os pedidos" para ver os demais.' : 'Nenhum pedido nestes filtros.'}
         />
       ) : (
         <>
@@ -254,7 +290,7 @@ function AuditPage() {
                   <TableCell className="text-xs">
                     {r.hints.length ? (
                       r.hints.map((h) => (
-                        <span key={h.kind} className={cn('block', h.diff !== null ? 'font-medium text-destructive' : 'text-muted-foreground')}>
+                        <span key={h.kind} className={cn('block', h.diff !== null ? 'font-medium text-destructive' : h.kind === 'POUPANCA_VENDEDOR' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}>
                           {h.text}
                         </span>
                       ))
@@ -342,7 +378,7 @@ function AuditDialog({ row, causes, onClose }: { row: Row; causes: Record<string
         {row.hints.length > 0 && (
           <ul className="space-y-0.5 text-sm">
             {row.hints.map((h) => (
-              <li key={h.kind} className={h.diff !== null ? 'text-destructive' : 'text-muted-foreground'}>
+              <li key={h.kind} className={h.diff !== null ? 'text-destructive' : h.kind === 'POUPANCA_VENDEDOR' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}>
                 {h.text}
               </li>
             ))}

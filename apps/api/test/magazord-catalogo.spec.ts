@@ -106,3 +106,13 @@ describe('catálogo da Magazord: cópia e aviso de falha', () => {
     expect(state().productsAttempts).toBe(0)
   })
 })
+
+describe('pedido da Magazord: endereço de entrega (mapa de vendas)', () => {
+  it('acha o estado e a cidade de entrega em qualquer nível, preferindo o endereço de entrega', async () => {
+    const { orderAddress } = await import('../src/integracoes/magazord')
+    expect(orderAddress({ codigo: '1', pessoaEndereco: [{ estadoSigla: 'SC', cidadeNome: 'Maravilha' }], arrayPedidoRastreio: [{ enderecoEntrega: { uf: 'rs', cidade: 'Canoas' } }] })).toEqual({ state: 'RS', city: 'Canoas' })
+    expect(orderAddress({ entrega: { cidade: { nome: 'Cascavel', estado: { sigla: 'PR' } } } })).toEqual({ state: 'PR', city: 'Cascavel' })
+    expect(orderAddress({ estadoSigla: 'XX', cidade: 'Lugar' })).toBeNull()
+    expect(orderAddress(null)).toBeNull()
+  })
+})

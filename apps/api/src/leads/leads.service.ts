@@ -44,6 +44,9 @@ export interface LeadFilters {
   serviceTo?: string
   /** Atendimentos dos últimos N dias (o segmento acompanha a data: bom para campanhas por período). */
   serviceDays?: number
+  /** Frota do cliente: tem máquina desta marca (e modelo, parte do nome). Serve para campanhas por máquina. */
+  machineBrand?: string
+  machineModel?: string
 }
 
 export interface LeadInput {
@@ -143,6 +146,16 @@ export class LeadsService {
     if (f.hasCode) and.push(f.hasCode === 'true' ? { customerCode: { not: null } } : { customerCode: null })
     const service = this.serviceWhere(f)
     if (service) and.push({ records: { some: service } })
+    if (f.machineBrand || f.machineModel) {
+      and.push({
+        machines: {
+          some: {
+            ...(f.machineBrand ? { brand: { equals: f.machineBrand.trim(), mode: 'insensitive' as const } } : {}),
+            ...(f.machineModel ? { model: { contains: f.machineModel.trim(), mode: 'insensitive' as const } } : {}),
+          },
+        },
+      })
+    }
     if (f.from || f.to) {
       and.push({
         createdAt: {

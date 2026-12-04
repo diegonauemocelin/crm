@@ -22,6 +22,7 @@ interface MapData {
   noState: Cell
   byPhone?: Cell
   ordersNoCustomer?: number
+  ordersAddressPending?: number
 }
 /** Desenho do mapa: um caminho SVG por estado (id = sigla em minúsculas). */
 const brazil = brazilMap as { viewBox: string; locations: { id: string; name: string; path: string }[] }
@@ -178,7 +179,8 @@ export function MapaVendas() {
               {(data.data.noState.orders > 0 || data.data.noState.attendances > 0) && (
                 <p className="text-xs text-muted-foreground">
                   Sem estado informado (fora do mapa): {money(data.data.noState.sales)} em {num(data.data.noState.orders)} venda(s) e {num(data.data.noState.attendances)} atendimento(s).
-                  {!!data.data.ordersNoCustomer && ` ${num(data.data.ordersNoCustomer)} pedido(s) da loja sem cliente ligado no CRM.`}
+                  {!!data.data.ordersNoCustomer && ` ${num(data.data.ordersNoCustomer)} pedido(s) da loja sem endereço de entrega nem cliente ligado no CRM.`}
+                  {!!data.data.ordersAddressPending && ` O endereço de entrega de ${num(data.data.ordersAddressPending)} pedido(s) ainda está sendo lido na loja (até 300 a cada sincronização): o mapa se completa sozinho.`}
                 </p>
               )}
               {!!data.data.byPhone && (data.data.byPhone.orders > 0 || data.data.byPhone.attendances > 0) && (
@@ -186,7 +188,7 @@ export function MapaVendas() {
                   Pelo DDD do telefone (cadastro sem estado): {money(data.data.byPhone.sales)} em {num(data.data.byPhone.orders)} venda(s) e {num(data.data.byPhone.attendances)} atendimento(s); essas não entram nas cidades.
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">Clique num estado para ver as cidades. E-commerce e marketplace usam o estado do cliente do pedido (ou o DDD do telefone dele). Mapa: @svg-maps/brazil (CC BY 4.0).</p>
+              <p className="text-xs text-muted-foreground">Clique num estado para ver as cidades. E-commerce e marketplace usam o endereço de entrega do pedido (ou o estado do cliente, ou o DDD do telefone dele). Mapa: @svg-maps/brazil (CC BY 4.0).</p>
             </div>
           </div>
         )}

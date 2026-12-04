@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useFleetBrands } from '@/lib/frota'
 import { api, errorMessage } from '@/lib/api'
 import { formatDay, formatPhone, int, namesOf, UF_LIST, UF_NAMES, useOptions } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
@@ -24,7 +25,7 @@ import { GRADE_CLASS, type Lead, type LeadStage, STAGE_LABEL, STAGES, useTags } 
 import { cn } from '@/lib/utils'
 
 const ALL = '__all__'
-const FILTERS = ['search', 'stage', 'grade', 'tag', 'state', 'ownerId', 'unitId', 'originId', 'emailOptIn', 'emailStatus', 'hasPhone', 'hasCode', 'serviceResult', 'lostReasonId', 'from', 'to'] as const
+const FILTERS = ['search', 'stage', 'grade', 'tag', 'state', 'ownerId', 'unitId', 'originId', 'emailOptIn', 'emailStatus', 'hasPhone', 'hasCode', 'serviceResult', 'lostReasonId', 'machineBrand', 'from', 'to'] as const
 
 interface Page {
   total: number
@@ -128,6 +129,7 @@ function LeadsContent() {
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
   const allOnPage = !!data?.items.length && data.items.every((l) => selected.has(l.id))
   const o = options.data
+  const fleet = useFleetBrands()
 
   const [exporting, setExporting] = useState(false)
   const exportCsv = async () => {
@@ -234,6 +236,7 @@ function LeadsContent() {
         <Filter label="Código do cliente" value={params.get('hasCode')} onChange={(v) => setFilter('hasCode', v)} items={[{ id: 'true', name: 'Com código do cliente' }, { id: 'false', name: 'Sem código do cliente' }]} />
         <Filter label="Atendimento" value={params.get('serviceResult')} onChange={(v) => setFilter('serviceResult', v)} items={[{ id: 'SIM', name: 'Venda realizada' }, { id: 'NAO', name: 'Sem venda' }, { id: 'NEGOCIACAO', name: 'Em negociação' }]} />
         <Filter label="Motivo da perda" value={params.get('lostReasonId')} onChange={(v) => setFilter('lostReasonId', v)} items={o?.lostReasons ?? []} />
+        {(fleet.data?.length ?? 0) > 0 && <Filter label="Marca da máquina" value={params.get('machineBrand')} onChange={(v) => setFilter('machineBrand', v)} items={(fleet.data ?? []).map((b) => ({ id: b.brand, name: `Máquina ${b.brand} (${b.total})` }))} />}
         <Input type="date" className="h-8" aria-label="Cadastrado a partir de" value={params.get('from') ?? ''} onChange={(e) => setFilter('from', e.target.value || null)} />
         <Input type="date" className="h-8" aria-label="Cadastrado até" value={params.get('to') ?? ''} onChange={(e) => setFilter('to', e.target.value || null)} />
         {active > 0 && (

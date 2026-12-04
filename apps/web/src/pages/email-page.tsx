@@ -17,6 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { useFleetBrands } from '@/lib/frota'
 import { api, errorMessage } from '@/lib/api'
 import { int, UF_LIST, UF_NAMES, useOptions } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
@@ -409,6 +410,7 @@ function describeFilters(f: SegmentFilters) {
     f.tag && `tag ${f.tag}`,
     f.state && `estado ${f.state}`,
     f.from && `cadastrados desde ${f.from.split('-').reverse().join('/')}`,
+    (f.machineBrand || f.machineModel) && `máquina ${[f.machineBrand, f.machineModel].filter(Boolean).join(' ')}`,
   ].filter(Boolean)
   return parts.length ? parts.join(' · ') : 'Todos os leads'
 }
@@ -438,6 +440,7 @@ function SegmentDialog({ segment, onClose }: { segment: Segment | null; onClose:
   const qc = useQueryClient()
   const options = useOptions()
   const tags = useTags()
+  const fleet = useFleetBrands()
   const [name, setName] = useState(segment?.name ?? '')
   const [f, setF] = useState<SegmentFilters>(segment?.filters ?? {})
   const [count, setCount] = useState<{ eligible: number; total: number } | null>(null)
@@ -497,6 +500,16 @@ function SegmentDialog({ segment, onClose }: { segment: Segment | null; onClose:
             <Pick label="Responsável" id="sg-owner" value={f.ownerId} onChange={(v) => set('ownerId', v)} items={(o?.sellers ?? []).filter((s) => s.active)} />
             <Pick label="Unidade" id="sg-unit" value={f.unitId} onChange={(v) => set('unitId', v)} items={o?.units ?? []} />
             <Pick label="Origem" id="sg-origin" value={f.originId} onChange={(v) => set('originId', v)} items={o?.origins ?? []} />
+            {(fleet.data?.length ?? 0) > 0 && (
+              <>
+                <Pick label="Marca da máquina (frota)" id="sg-mbrand" value={f.machineBrand} onChange={(v) => setF((x) => ({ ...x, machineBrand: v, machineModel: v ? x.machineModel : undefined }))} items={(fleet.data ?? []).map((b) => ({ id: b.brand, name: `${b.brand} (${b.total})` }))} />
+                <div className="space-y-1.5">
+                  <Label htmlFor="sg-mmodel">Modelo da máquina</Label>
+                  <Input id="sg-mmodel" list="sg-mmodels" maxLength={80} placeholder="Ex.: 320 (parte do nome)" value={f.machineModel ?? ''} onChange={(e) => setF((x) => ({ ...x, machineModel: e.target.value || undefined }))} />
+                  <datalist id="sg-mmodels">{((fleet.data ?? []).find((b) => b.brand === f.machineBrand)?.models ?? []).map((m) => <option key={m.model} value={m.model} />)}</datalist>
+                </div>
+              </>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="sg-from">Cadastrados a partir de</Label>
               <Input id="sg-from" type="date" value={f.from ?? ''} onChange={(e) => set('from', e.target.value || undefined)} />

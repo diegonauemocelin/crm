@@ -14,7 +14,7 @@ import { addBusinessDays } from './motor'
 import { todayUtc } from './tabelas.service'
 import { CteService } from './cte.service'
 import { compareFreight, type FreightFilter } from './confronto'
-import { AUDIT_CAUSES, type AuditCause, type AuditStatus, auditHints, hasDifference, suggestedCause } from './conferencia'
+import { AUDIT_CAUSES, type AuditCause, type AuditStatus, auditHints, hasDifference, markupHint, suggestedCause } from './conferencia'
 
 export interface ShipmentInput {
   unitId: string
@@ -231,7 +231,7 @@ export class PedidosService {
    * Conferência de frete: por pedido, frete cobrado na nota, cobrado no CT-e (soma dos não cancelados) e esperado pela
    * tabela do CRM; "Só com diferença" traz só os que têm diferença além da folga da conciliação.
    */
-  async freightAudit(user: AuthUser, f: { unitId?: string; carrierId?: string; seller?: string; from?: string; to?: string; status?: 'PENDENTE' | 'OK' | 'DIVERGENTE' | 'TODOS'; mode?: 'CIF' | 'FOB' | 'TODOS'; onlyDiff?: boolean; search?: string; page?: number }) {
+  async freightAudit(user: AuthUser, f: { unitId?: string; carrierId?: string; seller?: string; from?: string; to?: string; status?: 'PENDENTE' | 'OK' | 'DIVERGENTE' | 'TODOS'; mode?: 'CIF' | 'FOB' | 'TODOS'; onlyDiff?: boolean; markup?: number; search?: string; page?: number }) {
     assertCan(user, 'fretes_pedidos', 'view')
     const rec = await this.cteService.recSettings(user.tenantId)
     const tol = rec.nfeValor
@@ -255,7 +255,11 @@ export class PedidosService {
       const like = `%${term}%`
       conds.push(Prisma.sql`(s."invoiceNumber" ILIKE ${like} OR s."orderNumber" ILIKE ${like} OR s."customerName" ILIKE ${like} OR c.numbers ILIKE ${like}${/^\d{1,9}$/.test(term) ? Prisma.sql` OR s.code = ${Number(term)}` : Prisma.empty})`)
     }
-    if (f.onlyDiff !== false) {
+    const markup = f.markup ?? null
+    if (markup !== null) {
+      // Nota CIF abaixo do CT-e + acréscimo do vendedor (mesma regra de markupHint); acima está certo.
+      conds.push(Prisma.sql`(n."freightMode" = '0' AND c.total > 0 AND COALESCE(n."freightValue", 0) - round(c.total * ${1 + markup / 100}::numeric, 2) < ${-tol}::numeric)`)
+    } else if (f.onlyDiff !== false) {
       // Mesmas regras de auditHints (nota CIF abaixo do CT-e ou da tabela; CT-e acima da tabela).
       conds.push(Prisma.sql`(
         (n."freightMode" = '0' AND c.total > 0 AND COALESCE(n."freightValue", 0) - c.total < ${-tol}::numeric)
@@ -296,11 +300,14 @@ export class PedidosService {
       page,
       pageSize: PAGE_SIZE,
       tolerance: tol,
+      markup,
       sums: { nota: n(t?.nota ?? null), cte: n(t?.cte ?? null), tabela: n(t?.tabela ?? null) },
       causes: AUDIT_CAUSES,
       items: rows.map((r) => {
         const values = { freightMode: r.freightMode, nfeFreight: n(r.freightValue), cteTotal: n(r.total), tableExpected: n(r.expected), quoted: n(r.expectedTotal) }
         const hints = auditHints(values, tol)
+        const mk = markup !== null ? markupHint(values, markup, tol) : null
+        if (mk) hints.unshift(mk)
         return {
           id: r.id,
           code: r.code,

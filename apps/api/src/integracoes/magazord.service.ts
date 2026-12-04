@@ -11,7 +11,7 @@ import { env } from '../config/env'
 import { MailService } from '../settings/mail.service'
 import { SettingsService } from '../settings/settings.service'
 import type { SeoFields } from './seo'
-import { type CartItem, cartEmailItems, cartItems, cleanBaseUrl, cleanHttpsBase, type CustomerData, customerFrom, DEFAULT_CART_MESSAGE, type MagazordPessoa, type MzSiteProduct, mzDateTime, orderGroup, parseMzDate, PRODUCTS_MAX_ATTEMPTS, orderChannel, orderLines, productFrom, measuresFrom, seoFromMagazord, seoToMagazord, type MzPage, type MzProductDetail, productsDue, shrinkError, spDay } from './magazord'
+import { type CartItem, cartEmailItems, cartItems, cleanBaseUrl, cleanHttpsBase, type CustomerData, customerFrom, DEFAULT_CART_MESSAGE, type MagazordPessoa, type MzSiteProduct, mzDateTime, orderGroup, parseMzDate, PRODUCTS_MAX_ATTEMPTS, orderAddress, orderChannel, orderLines, productFrom, measuresFrom, seoFromMagazord, seoToMagazord, type MzPage, type MzProductDetail, productsDue, shrinkError, spDay } from './magazord'
 
 export interface MagazordSettings {
   enabled: boolean
@@ -104,6 +104,15 @@ export const DEFAULT_STATE: MagazordState = {
 const SYNC_INTERVAL_MS = 10 * 60_000
 const ORIGIN = 'Ecommerce'
 /** Histórico de pedidos trazido na primeira sincronização. */
+/** Pedidos antigos que ganham o endereço de entrega aos poucos (mapa de vendas do último ano). */
+const ADDRESS_BACKFILL_DAYS = 400
+
+/** Estado e cidade de entrega para gravar no pedido (nada quando o pedido não traz: não apaga o que já tem). */
+function addressData(o: unknown) {
+  const a = orderAddress(o)
+  return a ? { state: a.state, city: a.city } : {}
+}
+
 const ORDERS_BACKFILL_DAYS = 730
 const CARTS_BACKFILL_DAYS = 30
 
@@ -541,28 +550,36 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
    * até 300 por rodada, para não pesar na loja; a carga dos 2 anos termina em algumas rodadas.
    */
   private async syncOrderItems(tenantId: string, s: MagazordSettings) {
-    const todo = await this.prisma.ecommerceOrder.findMany({ where: { tenantId, itemsAt: null }, orderBy: { orderedAt: 'desc' }, take: 300, select: { id: true, code: true } })
+    // Também os pedidos do último ano ainda sem o endereço de entrega procurado (estado para o mapa de vendas).
+    const pendingWhere = { tenantId, OR: [{ itemsAt: null }, { addressAt: null, orderedAt: { gte: new Date(Date.now() - ADDRESS_BACKFILL_DAYS * 86_400_000) } }] }
+    const todo = await this.prisma.ecommerceOrder.findMany({ where: pendingWhere, orderBy: { orderedAt: 'desc' }, take: 300, select: { id: true, code: true } })
     let error: string | null = null
+    let noAddressLogged = false
     for (const o of todo) {
       try {
         const d = await this.get<Record<string, unknown>>(s, `/v2/site/pedido/${encodeURIComponent(o.code)}`)
+        // Pedido sem endereço reconhecido: registra (uma vez por rodada) os campos que vieram, para ajustar a leitura.
+        if (!orderAddress(d) && !noAddressLogged) {
+          noAddressLogged = true
+          this.logger.warn(`Magazord: pedido ${o.code} sem estado de entrega reconhecido; campos: ${Object.keys(d ?? {}).slice(0, 60).join(', ')}`)
+        }
         const lines = orderLines(d)
         await this.prisma.$transaction([
           this.prisma.ecommerceOrderItem.deleteMany({ where: { orderId: o.id } }),
           this.prisma.ecommerceOrderItem.createMany({ data: lines.map((l) => ({ tenantId, orderId: o.id, ...l })) }),
-          this.prisma.ecommerceOrder.update({ where: { id: o.id }, data: { itemsAt: new Date(), channel: orderChannel(d) } }),
+          this.prisma.ecommerceOrder.update({ where: { id: o.id }, data: { itemsAt: new Date(), channel: orderChannel(d), addressAt: new Date(), ...addressData(d) } }),
         ])
       } catch (err) {
         const msg = (err as Error).message
         // Pedido que a Magazord não acha mais: marca como lido (sem itens) para não tentar para sempre.
-        if (/respondeu 404/.test(msg)) await this.prisma.ecommerceOrder.update({ where: { id: o.id }, data: { itemsAt: new Date() } })
+        if (/respondeu 404/.test(msg)) await this.prisma.ecommerceOrder.update({ where: { id: o.id }, data: { itemsAt: new Date(), addressAt: new Date() } })
         else {
           error = `Pedido ${o.code}: ${msg}`.slice(0, 300)
           break
         }
       }
     }
-    const pending = await this.prisma.ecommerceOrder.count({ where: { tenantId, itemsAt: null } })
+    const pending = await this.prisma.ecommerceOrder.count({ where: pendingWhere })
     await this.saveState(tenantId, { orderItemsPending: pending, orderItemsError: error })
   }
 
@@ -587,6 +604,8 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
       payment: o.formaPagamentoNome?.slice(0, 80) ?? null,
       // A lista só traz o marketplace; o detalhe (itens) completa com a origem.
       ...(before?.itemsAt ? {} : { channel: orderChannel(o) }),
+      // Endereço de entrega, quando a lista já traz (senão vem do detalhe).
+      ...addressData(o),
     }
     await this.prisma.ecommerceOrder.upsert({ where: { tenantId_externalId: { tenantId, externalId } }, create: { tenantId, externalId, ...data }, update: data })
     // Carrinho que virou este pedido: comprado.

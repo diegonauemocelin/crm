@@ -26,6 +26,7 @@ import { LeadProductsSeen } from '@/components/catalogo/produtos-vistos'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { RUN_STATUS, type RunStatus } from '@/lib/automacoes'
+import { LeadFleetCard } from '@/components/frota/frota'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -416,6 +417,7 @@ function LeadView({ lead }: { lead: Lead | null }) {
             {lead && (
               <div className="space-y-4">
                 <Summary lead={lead} />
+                <LeadFleetCard leadId={lead.id} />
                 <FidelidadeLeadCard leadId={lead.id} />
                 <Origins lead={lead} />
               </div>

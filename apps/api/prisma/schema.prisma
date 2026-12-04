@@ -1,8 +1,8 @@
 // Modelo de dados do CRM. Toda tabela de negócio carrega tenantId para permitir a evolução para SaaS.
 
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   moduleFormat        = "cjs"
   importFileExtension = "js"
 }
@@ -93,54 +93,54 @@ model Tenant {
   slug      String   @unique
   createdAt DateTime @default(now())
 
-  users          User[]
-  roles          Role[]
-  settings       TenantSetting[]
-  files          FileAsset[]
-  units          Unit[]
-  sellers        Seller[]
-  lookups        LookupItem[]
-  serviceRecords ServiceRecord[]
-  leads          Lead[]
-  customFields   CustomFieldDef[]
-  scoreRules     ScoreRule[]
-  leadImports    LeadImport[]
-  siteVisitors   SiteVisitor[]
-  receipts       IntegrationReceipt[]
-  carts          EcommerceCart[]
-  orders         EcommerceOrder[]
-  products       StoreProduct[]
-  forms          CaptureForm[]
-  popups         CapturePopup[]
-  whatsapps      CaptureWhatsapp[]
-  segments       EmailSegment[]
-  campaigns      EmailCampaign[]
-  automations    Automation[]
-  savedReports   SavedReport[]
+  users                User[]
+  roles                Role[]
+  settings             TenantSetting[]
+  files                FileAsset[]
+  units                Unit[]
+  sellers              Seller[]
+  lookups              LookupItem[]
+  serviceRecords       ServiceRecord[]
+  leads                Lead[]
+  customFields         CustomFieldDef[]
+  scoreRules           ScoreRule[]
+  leadImports          LeadImport[]
+  siteVisitors         SiteVisitor[]
+  receipts             IntegrationReceipt[]
+  carts                EcommerceCart[]
+  orders               EcommerceOrder[]
+  products             StoreProduct[]
+  forms                CaptureForm[]
+  popups               CapturePopup[]
+  whatsapps            CaptureWhatsapp[]
+  segments             EmailSegment[]
+  campaigns            EmailCampaign[]
+  automations          Automation[]
+  savedReports         SavedReport[]
   googleAdsConversions GoogleAdsConversion[]
 
   @@map("tenants")
 }
 
 model Role {
-  id          String   @id @default(uuid()) @db.Uuid
-  tenantId    String   @db.Uuid
-  name        String
-  description String?
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @db.Uuid
+  name             String
+  description      String?
   /// Perfil de sistema (Administrador): não pode ser editado nem excluído e tem acesso total.
-  isSystem    Boolean  @default(false)
-  require2fa  Boolean  @default(false)
+  isSystem         Boolean  @default(false)
+  require2fa       Boolean  @default(false)
   /// Horário de acesso: { enabled, days[0..6] = { from, to } | null } (horário de Brasília). Vazio = sem limite.
-  loginHours  Json?
+  loginHours       Json?
   /// Números de WhatsApp que o perfil pode monitorar (permissão "Monitorar conversas"). Vazio = todos.
   monitorNumberIds String[] @default([]) @db.Uuid
   /// Telas do menu (endereço, ex.: /fretes/conciliacao) que o perfil NÃO vê, mesmo com o módulo liberado. Vazio = todas.
-  hiddenScreens String[] @default([])
+  hiddenScreens    String[] @default([])
   /// Cotação de frete que o perfil faz: VENDA, COMPRA ou AMBOS (tabelas de compra, de venda ou as duas).
-  freightQuoteMode String @default("AMBOS")
-  active      Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  freightQuoteMode String   @default("AMBOS")
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   tenant      Tenant           @relation(fields: [tenantId], references: [id])
   permissions RolePermission[]
@@ -168,21 +168,21 @@ model RolePermission {
 }
 
 model User {
-  id                 String     @id @default(uuid()) @db.Uuid
-  tenantId           String     @db.Uuid
-  roleId             String     @db.Uuid
+  id                 String   @id @default(uuid()) @db.Uuid
+  tenantId           String   @db.Uuid
+  roleId             String   @db.Uuid
   name               String
   email              String
   passwordHash       String
-  avatarFileId       String?    @db.Uuid
-  active             Boolean    @default(true)
-  mustChangePassword Boolean    @default(false)
-  passwordChangedAt  DateTime   @default(now())
+  avatarFileId       String?  @db.Uuid
+  active             Boolean  @default(true)
+  mustChangePassword Boolean  @default(false)
+  passwordChangedAt  DateTime @default(now())
 
   /// Segredo TOTP criptografado (AES-256-GCM). O "pending" existe só durante a configuração.
   totpSecretEnc        String?
   totpPendingSecretEnc String?
-  totpEnabled          Boolean  @default(false)
+  totpEnabled          Boolean @default(false)
   /// Último time step TOTP aceito; impede reutilizar o mesmo código.
   totpLastStep         Int?
 
@@ -191,31 +191,31 @@ model User {
   lastLoginAt  DateTime?
   lastLoginIp  String?
 
-  layout LayoutMode?
+  layout           LayoutMode?
   /// Modelo das telas: ATUAL (telas de sempre) ou NOVO (Minha fila, quadro de pré-vendas, chat com painel do cliente). Vazio = padrão da empresa.
-  screens String?
+  screens          String?
   /// Avisos do chat em pop-up (mensagem nova e cliente sem resposta). Desligado: só o número no sino e na aba.
-  chatPopups Boolean @default(true)
+  chatPopups       Boolean     @default(true)
   /// Visões salvas por tela (telas novas): { leads: [{ id, name, query }], "pre-vendas": [...] }.
-  savedViews Json?
+  savedViews       Json?
   /// Última versão cujas novidades o usuário já viu (o aviso "Novidades" aparece uma vez por versão).
-  seenVersion String?
+  seenVersion      String?
   /// Como o nome aparece nas mensagens do WhatsApp enviadas pelo CRM (ex.: "Diego - Vendas"); vazio = primeiro nome.
-  chatSignature String?
+  chatSignature    String?
   /// Gestores desta pessoa no chat: podem acompanhar (monitorar, só leitura) as conversas que ela atende.
-  managerIds    String[]  @default([]) @db.Uuid
+  managerIds       String[]    @default([]) @db.Uuid
   /// Monitorar conversas (com a permissão): true = todas as pessoas; false = só quem tem esta pessoa como gestora
   /// (managerIds dos outros) e os setores que ela gerencia.
-  monitorEveryone Boolean @default(true)
+  monitorEveryone  Boolean     @default(true)
   /// Números que esta pessoa monitora; vazio = os do perfil (Role.monitorNumberIds). Nunca passa do que o perfil permite.
-  monitorNumberIds String[] @default([]) @db.Uuid
+  monitorNumberIds String[]    @default([]) @db.Uuid
   /// Lições da trilha de conhecimento concluídas (ids definidos na tela).
-  trailDone String[] @default([])
-  theme  ThemeMode   @default(SYSTEM)
+  trailDone        String[]    @default([])
+  theme            ThemeMode   @default(SYSTEM)
 
   /// Unidade do usuário: base do escopo "somente da sua unidade" nos perfis de acesso.
-  unitId String? @db.Uuid
-  unit   Unit?   @relation(fields: [unitId], references: [id])
+  unitId       String?  @db.Uuid
+  unit         Unit?    @relation(fields: [unitId], references: [id])
   /// Outras unidades que a pessoa também acessa no escopo "da unidade" (ex.: gestor de duas filiais). Usado pelo módulo de fretes.
   extraUnitIds String[] @default([]) @db.Uuid
 
@@ -390,11 +390,11 @@ model Seller {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tenant  Tenant          @relation(fields: [tenantId], references: [id])
-  unit    Unit?           @relation(fields: [unitId], references: [id])
-  user    User?           @relation(fields: [userId], references: [id])
-  records ServiceRecord[]
-  leads   Lead[]
+  tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  unit           Unit?           @relation(fields: [unitId], references: [id])
+  user           User?           @relation(fields: [userId], references: [id])
+  records        ServiceRecord[]
+  leads          Lead[]
   giftQuotas     GiftQuota[]
   giftDeliveries GiftDelivery[]
 
@@ -422,52 +422,52 @@ model LookupItem {
 
 /// Atendimento de Pré-Vendas ou Pós-Vendas.
 model ServiceRecord {
-  id             String        @id @default(uuid()) @db.Uuid
-  tenantId       String        @db.Uuid
-  kind           ServiceKind
-  leadAt         DateTime
-  name           String
-  customerCode   String?
-  phone          String?
-  email          String?
-  sellerId       String?       @db.Uuid
+  id                   String        @id @default(uuid()) @db.Uuid
+  tenantId             String        @db.Uuid
+  kind                 ServiceKind
+  leadAt               DateTime
+  name                 String
+  customerCode         String?
+  phone                String?
+  email                String?
+  sellerId             String?       @db.Uuid
   /// Lead da base vinculado (pelo telefone ou e-mail). Liga o atendimento à linha do tempo do lead.
-  leadId         String?       @db.Uuid
+  leadId               String?       @db.Uuid
   /// Unidade do atendimento. Preenchida pela unidade do vendedor quando ele é escolhido (pode ser alterada).
-  unitId         String?       @db.Uuid
-  originId       String?       @db.Uuid
-  customerTypeId String?       @db.Uuid
-  country        String        @default("BR")
-  state          String?       @db.Char(2)
-  city           String?
+  unitId               String?       @db.Uuid
+  originId             String?       @db.Uuid
+  customerTypeId       String?       @db.Uuid
+  country              String        @default("BR")
+  state                String?       @db.Char(2)
+  city                 String?
   /// Marcas da máquina e tipos de peça (ids de LookupItem), seleção múltipla.
-  brandIds       String[]      @db.Uuid
-  partTypeIds    String[]      @db.Uuid
-  forwarded      Boolean       @default(false)
-  forwardedAt    DateTime?
-  returnStatus   ReturnStatus?
-  returnedAt     DateTime?
-  saleStatus     SaleStatus    @default(NEGOCIACAO)
-  lostReasonId   String?       @db.Uuid
-  invoiceNumber  String?
-  saleValue      Decimal?      @db.Decimal(12, 2)
-  notes          String?
+  brandIds             String[]      @db.Uuid
+  partTypeIds          String[]      @db.Uuid
+  forwarded            Boolean       @default(false)
+  forwardedAt          DateTime?
+  returnStatus         ReturnStatus?
+  returnedAt           DateTime?
+  saleStatus           SaleStatus    @default(NEGOCIACAO)
+  lostReasonId         String?       @db.Uuid
+  invoiceNumber        String?
+  saleValue            Decimal?      @db.Decimal(12, 2)
+  notes                String?
   /// Pós-venda: pré-venda que o originou (criado automaticamente ao fechar a pré-venda).
-  parentId       String?       @db.Uuid
+  parentId             String?       @db.Uuid
   /// Pós-venda: situação do acompanhamento, prazo para o primeiro contato e quando ele aconteceu.
-  followStatus   FollowStatus?
-  followNote     String?
-  dueAt          DateTime?
-  firstActionAt  DateTime?
+  followStatus         FollowStatus?
+  followNote           String?
+  dueAt                DateTime?
+  firstActionAt        DateTime?
   /// Pré-venda em negociação (repassada ao vendedor): até quando chamar o cliente. Passou disso, vira aviso.
-  callDueAt      DateTime?
+  callDueAt            DateTime?
   /// Última vez que marcaram "Chamei o cliente" (ou responderam pelo chat do CRM) com a pré-venda em negociação.
-  calledAt       DateTime?
+  calledAt             DateTime?
   /// Fechado (pré-venda encerrada ou pós-venda resolvido), em massa pela lista: o chat do cliente é finalizado junto.
-  closedAt       DateTime?
+  closedAt             DateTime?
   /// Mensagem automática de WhatsApp do dia seguinte: quando foi tentada e o resultado (ENVIADA ou o motivo da falha).
-  autoMessageAt     DateTime?
-  autoMessageStatus String?
+  autoMessageAt        DateTime?
+  autoMessageStatus    String?
   /// Mensagem automática depois do repasse ao vendedor (ex.: 2 horas depois): quando foi tentada e o resultado.
   forwardMessageAt     DateTime?
   forwardMessageStatus String?
@@ -477,33 +477,33 @@ model ServiceRecord {
   /// Quando a venda ou a perda foi marcada (a pré-venda saiu de "em negociação").
   resultAt             DateTime?
   /// Chamar o cliente de novo depois do resultado: quantas mensagens da sequência já foram (3 = acabou ou parou), a última tentativa e o resultado.
-  reactivationStep     Int       @default(0)
+  reactivationStep     Int           @default(0)
   reactivationAt       DateTime?
   reactivationStatus   String?
   /// Chave de deduplicação da importação: reimportar a mesma planilha não duplica registros.
-  externalKey    String?
-  importBatch    String?
+  externalKey          String?
+  importBatch          String?
   /// Google Ads: ANUNCIO (passou por anúncio até o contato) ou ORIGEM (origem com "Google" no nome, sem campanha).
-  adsVia         String?
+  adsVia               String?
   /// Campanha do anúncio mais recente até o contato (número e nome); adsTouchAt diz quando foi o clique.
-  adsCampaignId  String?
-  adsCampaign    String?
-  adsTouchAt     DateTime?
+  adsCampaignId        String?
+  adsCampaign          String?
+  adsTouchAt           DateTime?
   /// Quando a campanha foi conferida (é refeita se o atendimento ou o lead mudar depois disso).
-  adsCheckedAt   DateTime?
+  adsCheckedAt         DateTime?
   /// Página por onde o contato chegou (LP ou página do site), sem os parâmetros do link. Ex.: lp.usaparts.com.br/hyundai
-  entryPage      String?
+  entryPage            String?
   /// Por onde entrou no site: formulário, pop-up ou botão de WhatsApp (com o nome dado na Captura).
-  entryChannel   String?
+  entryChannel         String?
   /// Campos que vieram preenchidos pelo formulário, botão de WhatsApp, chat ou automação. Alterado por uma pessoa, sai daqui (passa a ser manual).
-  autoFields     String[]      @default([])
+  autoFields           String[]      @default([])
   /// Palavra-chave do anúncio (utm_term={keyword} no sufixo do link do Google Ads).
-  adsTerm        String?
-  createdById    String?       @db.Uuid
-  updatedById    String?       @db.Uuid
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  deletedAt      DateTime?
+  adsTerm              String?
+  createdById          String?       @db.Uuid
+  updatedById          String?       @db.Uuid
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  deletedAt            DateTime?
 
   tenant       Tenant                 @relation(fields: [tenantId], references: [id])
   seller       Seller?                @relation(fields: [sellerId], references: [id])
@@ -567,10 +567,10 @@ model Lead {
   customFields Json      @default("{}")
 
   /// Permissão para receber e-mail marketing (LGPD). Histórico completo em lead_consents.
-  emailOptIn   Boolean   @default(false)
-  emailOptOutAt DateTime?
+  emailOptIn         Boolean   @default(false)
+  emailOptOutAt      DateTime?
   /// E-mail recusado pelo servidor do destinatário (inexistente): fica fora das campanhas até ser corrigido.
-  emailBouncedAt DateTime?
+  emailBouncedAt     DateTime?
   /// Validação do e-mail (formato e domínio): o e-mail que foi conferido (muda o e-mail, confere de novo).
   emailCheckedFor    String?
   /// E-mail inválido (fora do e-mail marketing e das automações de e-mail) e o motivo.
@@ -593,9 +593,9 @@ model Lead {
   scoreUpdatedAt DateTime?
   lastActivityAt DateTime?
 
-  importBatch String?
+  importBatch    String?
   /// Id do cliente na loja virtual (Magazord), quando ele tem cadastro lá.
-  ecommerceId String?
+  ecommerceId    String?
   /// Código do cliente (sistema da empresa): vem das pré-vendas ou do chat e preenche a próxima pré-venda.
   customerCode   String?
   /// Vendedor do cliente (carteira): vem da pré-venda com código ou do chat; a próxima pré-venda já vem com ele.
@@ -603,7 +603,7 @@ model Lead {
   /// Cliente já atendido pelo vendedor dele: o WhatsApp não abre pré-venda (a conversa segue normal no chat).
   walletOnly     Boolean   @default(false)
   /// Dados pessoais apagados a pedido do titular (LGPD): o registro fica só para estatística.
-  anonymizedAt DateTime?
+  anonymizedAt   DateTime?
 
   /// Google Ads: primeira e última campanha por onde o lead passou (histórico completo nas conversões e visitas).
   adsFirstCampaignId String?
@@ -614,15 +614,15 @@ model Lead {
   adsLastAt          DateTime?
   adsCheckedAt       DateTime?
 
-  createdById  String?   @db.Uuid
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  deletedAt    DateTime?
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
 
-  tenant   Tenant          @relation(fields: [tenantId], references: [id])
-  owner    Seller?         @relation(fields: [ownerId], references: [id])
-  unit     Unit?           @relation(fields: [unitId], references: [id])
-  origin   LookupItem?     @relation("LeadOrigin", fields: [originId], references: [id])
+  tenant   Tenant              @relation(fields: [tenantId], references: [id])
+  owner    Seller?             @relation(fields: [ownerId], references: [id])
+  unit     Unit?               @relation(fields: [unitId], references: [id])
+  origin   LookupItem?         @relation("LeadOrigin", fields: [originId], references: [id])
   events   LeadEvent[]
   consents LeadConsent[]
   records  ServiceRecord[]
@@ -639,6 +639,8 @@ model Lead {
   loyaltyRedemptions LoyaltyRedemption[]
   loyaltyReviews     LoyaltyReview[]
   loyaltyCodes       LoyaltyAccessCode[]
+
+  machines CustomerMachine[]
 
   @@unique([tenantId, email])
   @@index([tenantId, ecommerceId])
@@ -728,33 +730,33 @@ model SiteEvent {
 
 /// Carrinho da loja virtual (Magazord). Aberto, abandonado ou comprado; base para recuperar vendas.
 model EcommerceCart {
-  id             String    @id @default(uuid()) @db.Uuid
-  tenantId       String    @db.Uuid
-  externalId     String
-  hash           String?
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  externalId      String
+  hash            String?
   /// 1 aberto, 2 abandonado, 3 comprado (códigos da Magazord).
-  status         Int
-  leadId         String?   @db.Uuid
-  customerId     String?
-  customerName   String?
-  customerEmail  String?
-  customerPhone  String?
-  startedAt      DateTime?
-  lastActivityAt DateTime?
+  status          Int
+  leadId          String?   @db.Uuid
+  customerId      String?
+  customerName    String?
+  customerEmail   String?
+  customerPhone   String?
+  startedAt       DateTime?
+  lastActivityAt  DateTime?
   /// Cliente chegou ao checkout (preencheu endereço de entrega).
-  checkoutStarted Boolean  @default(false)
-  checkoutUrl    String?
-  items          Json      @default("[]")
-  itemCount      Int       @default(0)
-  value          Decimal?  @db.Decimal(12, 2)
-  orderCode      String?
+  checkoutStarted Boolean   @default(false)
+  checkoutUrl     String?
+  items           Json      @default("[]")
+  itemCount       Int       @default(0)
+  value           Decimal?  @db.Decimal(12, 2)
+  orderCode       String?
   /// Acompanhamento da recuperação pela equipe.
-  contactStatus  String    @default("PENDENTE")
-  contactNote    String?
-  contactedAt    DateTime?
-  contactedBy    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  contactStatus   String    @default("PENDENTE")
+  contactNote     String?
+  contactedAt     DateTime?
+  contactedBy     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
   lead   Lead?  @relation(fields: [leadId], references: [id], onDelete: SetNull)
@@ -767,14 +769,14 @@ model EcommerceCart {
 
 /// Pedido da loja virtual (Magazord). Alimenta a última venda do lead e, depois, a atribuição de receita.
 model EcommerceOrder {
-  id          String   @id @default(uuid()) @db.Uuid
-  tenantId    String   @db.Uuid
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
   externalId  String
   code        String
-  leadId      String?  @db.Uuid
+  leadId      String?   @db.Uuid
   customerId  String?
   orderedAt   DateTime
-  total       Decimal  @db.Decimal(12, 2)
+  total       Decimal   @db.Decimal(12, 2)
   statusCode  Int
   statusName  String
   /// pago (aprovado, faturado, enviado, entregue), pendente ou cancelado.
@@ -784,12 +786,17 @@ model EcommerceOrder {
   channel     String?
   /// Itens e canal lidos do detalhe do pedido (vazio = ainda não buscado).
   itemsAt     DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  /// Estado (UF) e cidade de entrega lidos do pedido; pedido de marketplace costuma vir sem cliente cadastrado.
+  state       String?   @db.Char(2)
+  city        String?
+  /// Endereço de entrega já procurado no detalhe do pedido (vazio = ainda não).
+  addressAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
-  lead   Lead?  @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  items  EcommerceOrderItem[]
+  tenant        Tenant               @relation(fields: [tenantId], references: [id])
+  lead          Lead?                @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  items         EcommerceOrderItem[]
   loyalty       LoyaltyOrder?
   loyaltyReview LoyaltyReview?
 
@@ -821,33 +828,33 @@ model EcommerceOrderItem {
 
 /// Catálogo de produtos da loja (Magazord), copiado para montar e-mails sem consultar a loja a cada busca.
 model StoreProduct {
-  id         String   @id @default(uuid()) @db.Uuid
-  tenantId   String   @db.Uuid
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
   /// Derivação (SKU) na Magazord.
   externalId String
   code       String
   name       String
   brand      String?
-  price      Decimal? @db.Decimal(12, 2)
+  price      Decimal?  @db.Decimal(12, 2)
   /// Preço "de" (antes do desconto).
-  priceFrom  Decimal? @db.Decimal(12, 2)
+  priceFrom  Decimal?  @db.Decimal(12, 2)
   stock      Int?
   image      String?
   url        String?
   /// Caminho da página do produto (ver pagePath), para saber quem viu o produto no site.
   path       String?
   /// Peso (kg) e medidas (cm) cadastrados na Magazord (detalhe da derivação), para o frete calculado pelo CRM.
-  weightKg   Decimal? @db.Decimal(12, 3)
-  heightCm   Decimal? @db.Decimal(8, 1)
-  widthCm    Decimal? @db.Decimal(8, 1)
-  lengthCm   Decimal? @db.Decimal(8, 1)
+  weightKg   Decimal?  @db.Decimal(12, 3)
+  heightCm   Decimal?  @db.Decimal(8, 1)
+  widthCm    Decimal?  @db.Decimal(8, 1)
+  lengthCm   Decimal?  @db.Decimal(8, 1)
   /// Quando o peso e as medidas foram lidos da Magazord (os mais antigos são relidos aos poucos).
   measuresAt DateTime?
-  active     Boolean  @default(true)
+  active     Boolean   @default(true)
   /// Última sincronização em que o produto apareceu (os que somem ficam inativos).
   syncedAt   DateTime
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
@@ -915,34 +922,34 @@ model CaptureForm {
 
 /// Pop-up exibido no site pelo script do CRM, com um formulário.
 model CapturePopup {
-  id        String   @id @default(uuid()) @db.Uuid
-  tenantId  String   @db.Uuid
-  name      String
-  formId    String   @db.Uuid
-  title     String
-  text      String?
-  imageUrl  String?
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  name           String
+  formId         String   @db.Uuid
+  title          String
+  text           String?
+  imageUrl       String?
   /// Quando abre: tempo na página, intenção de saída ou rolagem.
-  trigger   String   @default("delay")
-  delaySec  Int      @default(10)
-  scrollPct Int      @default(50)
+  trigger        String   @default("delay")
+  delaySec       Int      @default(10)
+  scrollPct      Int      @default(50)
   /// Páginas onde aparece (trechos do endereço). Vazio = todas.
-  include   String[]
-  exclude   String[]
-  device    String   @default("todos")
+  include        String[]
+  exclude        String[]
+  device         String   @default("todos")
   /// Depois de fechado ou enviado, não aparece de novo por N dias para o mesmo visitante.
-  frequencyDays Int  @default(7)
-  color     String   @default("#1d4ed8")
+  frequencyDays  Int      @default(7)
+  color          String   @default("#1d4ed8")
   /// Layout do editor visual (blocos, estilo, versão celular). Vazio = pop-up simples (título, texto e imagem).
-  design    Json?
+  design         Json?
   /// Opcionais: substituem os do formulário (vazio = usa o do formulário).
   ownerId        String?  @db.Uuid
   customerTypeId String?  @db.Uuid
   brandIds       String[] @default([]) @db.Uuid
-  active    Boolean  @default(false)
-  views     Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  active         Boolean  @default(false)
+  views          Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   tenant Tenant      @relation(fields: [tenantId], references: [id])
   form   CaptureForm @relation(fields: [formId], references: [id])
@@ -1019,35 +1026,35 @@ enum CampaignStatus {
 
 /// Campanha de e-mail marketing: conteúdo em blocos, público (segmento) e andamento do envio.
 model EmailCampaign {
-  id          String         @id @default(uuid()) @db.Uuid
-  tenantId    String         @db.Uuid
-  name        String
-  subject     String
-  preheader   String?
-  fromName    String?
-  replyTo     String?
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @db.Uuid
+  name         String
+  subject      String
+  preheader    String?
+  fromName     String?
+  replyTo      String?
   /// Cupom do e-mail ({cupom} no texto): criado à mão na Magazord, o mesmo código para todos.
-  coupon      String?
+  coupon       String?
   /// Blocos do editor (título, texto, imagem, botão, produtos...).
-  blocks      Json           @default("[]")
+  blocks       Json           @default("[]")
   /// Links do conteúdo no momento do envio (o clique rastreado aponta para o índice, nunca para um endereço livre).
-  links       String[]
-  segmentId   String?        @db.Uuid
+  links        String[]
+  segmentId    String?        @db.Uuid
   /// CAMPANHA (envio para um segmento) ou MODELO (enviado pelas automações, um lead por vez).
-  kind        String         @default("CAMPANHA")
-  status      CampaignStatus @default(RASCUNHO)
-  scheduledAt DateTime?
-  startedAt   DateTime?
-  finishedAt  DateTime?
-  total       Int            @default(0)
-  sent        Int            @default(0)
-  failed      Int            @default(0)
-  opens       Int            @default(0)
-  clicks      Int            @default(0)
-  unsubscribes Int           @default(0)
-  createdById String?        @db.Uuid
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  kind         String         @default("CAMPANHA")
+  status       CampaignStatus @default(RASCUNHO)
+  scheduledAt  DateTime?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  total        Int            @default(0)
+  sent         Int            @default(0)
+  failed       Int            @default(0)
+  opens        Int            @default(0)
+  clicks       Int            @default(0)
+  unsubscribes Int            @default(0)
+  createdById  String?        @db.Uuid
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
 
   tenant     Tenant           @relation(fields: [tenantId], references: [id])
   segment    EmailSegment?    @relation(fields: [segmentId], references: [id], onDelete: SetNull)
@@ -1107,20 +1114,20 @@ model EmailClick {
 
 /// Cada envio de formulário, pop-up ou botão de WhatsApp (prova da conversão e do consentimento).
 model CaptureSubmission {
-  id        String   @id @default(uuid()) @db.Uuid
-  tenantId  String   @db.Uuid
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
   /// formulario, popup, whatsapp, landing
-  channel   String
-  formId    String?  @db.Uuid
-  popupId   String?  @db.Uuid
-  whatsappId String? @db.Uuid
-  leadId    String?  @db.Uuid
-  recordId  String?  @db.Uuid
-  data      Json
-  pageUrl   String?
-  touch     Json?
-  device    String?
-  createdAt DateTime @default(now())
+  channel    String
+  formId     String?  @db.Uuid
+  popupId    String?  @db.Uuid
+  whatsappId String?  @db.Uuid
+  leadId     String?  @db.Uuid
+  recordId   String?  @db.Uuid
+  data       Json
+  pageUrl    String?
+  touch      Json?
+  device     String?
+  createdAt  DateTime @default(now())
 
   form CaptureForm? @relation(fields: [formId], references: [id], onDelete: SetNull)
   lead Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
@@ -1229,7 +1236,6 @@ model LeadImport {
   @@map("lead_imports")
 }
 
-
 // ---------- Fase 6: automações ----------
 
 enum AutomationRunStatus {
@@ -1337,33 +1343,33 @@ model SavedReport {
 
 /// Resultado de um atendimento enviado (ou a enviar) ao Google Ads como conversão off-line (Data Manager API).
 model GoogleAdsConversion {
-  id            String    @id @default(uuid()) @db.Uuid
-  tenantId      String    @db.Uuid
-  recordId      String    @db.Uuid
-  leadId        String?   @db.Uuid
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  recordId        String    @db.Uuid
+  leadId          String?   @db.Uuid
   /// contato, negociacao, venda ou perda
-  kind          String
+  kind            String
   /// Chave enviada ao Google para não contar o mesmo resultado duas vezes (atendimento + resultado).
-  transactionId String
-  actionId      String
-  eventAt       DateTime
-  value         Decimal?  @db.Decimal(12, 2)
+  transactionId   String
+  actionId        String
+  eventAt         DateTime
+  value           Decimal?  @db.Decimal(12, 2)
   /// Códigos de clique do anúncio (gclid, gbraid, wbraid), quando o contato passou pelo site.
-  clickIds      Json?
-  campaign      String?
+  clickIds        Json?
+  campaign        String?
   /// PENDENTE, ENVIADO, ERRO ou IGNORADO
-  status        String    @default("PENDENTE")
-  error         String?
-  requestId     String?
+  status          String    @default("PENDENTE")
+  error           String?
+  requestId       String?
   /// Resposta final do Google ao envio (ele confere depois): PROCESSANDO, ACEITO, PARCIAL ou RECUSADO.
-  googleStatus  String?
+  googleStatus    String?
   /// Motivos das recusas informados pelo Google (por envio, com quantas conversões).
-  googleDetail  String?
+  googleDetail    String?
   googleCheckedAt DateTime?
-  attempts      Int       @default(0)
-  sentAt        DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  attempts        Int       @default(0)
+  sentAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
@@ -1418,35 +1424,35 @@ model GoogleAdsKeywordDay {
 /// Número de WhatsApp da empresa conectado pela Evolution API (um por vendedor ou setor).
 /// Limites no .env: WHATSAPP_MAX_NUMBERS cadastrados e WHATSAPP_MAX_CONNECTED conectados ao mesmo tempo.
 model WhatsappNumber {
-  id             String    @id @default(uuid()) @db.Uuid
-  tenantId       String    @db.Uuid
-  name           String
+  id                String    @id @default(uuid()) @db.Uuid
+  tenantId          String    @db.Uuid
+  name              String
   /// Nome da instância na Evolution (fixo, gerado pelo CRM).
-  instanceName   String    @unique
+  instanceName      String    @unique
   /// Preenchido quando conecta (o número do WhatsApp que leu o QR Code).
-  phone          String?
-  profileName    String?
+  phone             String?
+  profileName       String?
   /// CONECTADO, CONECTANDO ou DESCONECTADO
-  status         String    @default("DESCONECTADO")
-  statusReason   String?
-  unitId         String?   @db.Uuid
+  status            String    @default("DESCONECTADO")
+  statusReason      String?
+  unitId            String?   @db.Uuid
   /// Vendedores que atendem por este número.
-  sellerIds      String[]  @default([]) @db.Uuid
+  sellerIds         String[]  @default([]) @db.Uuid
   /// Usuários (logins) que usam este número: com o escopo "Próprios" no Chat WhatsApp, só eles veem as conversas dele.
-  userIds        String[]  @default([]) @db.Uuid
+  userIds           String[]  @default([]) @db.Uuid
   /// Atendimento dividido: cada conversa de cliente tem um atendente; os outros do número não leem (veem a fila e os contatos da empresa).
-  splitAttendance Boolean  @default(false)
+  splitAttendance   Boolean   @default(false)
   /// Atendimento dividido: atendente que recebe todos os clientes novos que chamarem neste número (vazio = ficam na fila).
-  defaultUserId  String?   @db.Uuid
+  defaultUserId     String?   @db.Uuid
   /// Antigo: setores dentro do número (até a v0.64). Agora os setores são da empresa (tabela whatsapp_sectors).
-  sectors        Json      @default("[]")
+  sectors           Json      @default("[]")
   /// Este número abre pré-venda (desligue em números que não são de venda). O que vira lead segue as regras do WhatsApp.
-  createRecords  Boolean   @default(true)
+  createRecords     Boolean   @default(true)
   /// Mensagens enviadas pelo CRM começam com o nome de quem enviou (*Diego:*), para o cliente saber com quem fala.
-  signMessages   Boolean   @default(true)
+  signMessages      Boolean   @default(true)
   /// ATENDIMENTO (aparece no chat) ou MONITORAMENTO (só a direção acompanha: fora do chat, sem robô, sem pré-venda,
   /// sem mensagem automática; entra no painel do WhatsApp e em Monitorar conversas, só leitura).
-  purpose        String    @default("ATENDIMENTO")
+  purpose           String    @default("ATENDIMENTO")
   /// Importar mensagens do aparelho: ao ler o QR Code, o histórico do celular entra no CRM (importHistoryDays dias; 2, 7, 15 ou 30).
   /// Desligado, entra só o que faltou nas últimas 48 h (queda da sessão).
   importHistory     Boolean   @default(false)
@@ -1457,13 +1463,13 @@ model WhatsappNumber {
   historyStartedAt  DateTime?
   historyUpdatedAt  DateTime?
   historyFinishedAt DateTime?
-  connectingAt   DateTime?
-  connectedAt    DateTime?
-  disconnectedAt DateTime?
-  lastEventAt    DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  deletedAt      DateTime?
+  connectingAt      DateTime?
+  connectedAt       DateTime?
+  disconnectedAt    DateTime?
+  lastEventAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
 
   @@index([tenantId, status])
   @@map("whatsapp_numbers")
@@ -1471,25 +1477,25 @@ model WhatsappNumber {
 
 /// Chatbot de atendimento (sem IA): fluxo de etapas que recebe o cliente e direciona para um setor ou pessoa.
 model WhatsappFlow {
-  id            String   @id @default(uuid()) @db.Uuid
-  tenantId      String   @db.Uuid
-  name          String
-  description   String?
-  active        Boolean  @default(false)
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  name           String
+  description    String?
+  active         Boolean  @default(false)
   /// Números em que o fluxo atende (vazio = todos).
-  numberIds     String[] @default([]) @db.Uuid
+  numberIds      String[] @default([]) @db.Uuid
   /// NOVA_CONVERSA: cliente sem atendente chamou (conversa nova ou parada); PALAVRA: só quando escrever uma das palavras.
-  trigger       String   @default("NOVA_CONVERSA")
-  keywords      String[] @default([])
+  trigger        String   @default("NOVA_CONVERSA")
+  keywords       String[] @default([])
   /// Só fora do horário comercial (Configurações › Regras e horário).
-  onlyAfterHours Boolean @default(false)
+  onlyAfterHours Boolean  @default(false)
   /// Etapas [{ id, type, text, options, go, label }] e a etapa inicial.
-  steps         Json     @default("[]")
-  startStepId   String   @default("")
+  steps          Json     @default("[]")
+  startStepId    String   @default("")
   /// Sem resposta do cliente por estes minutos: o robô sai e a conversa fica na fila.
-  timeoutMinutes Int     @default(30)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  timeoutMinutes Int      @default(30)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   @@index([tenantId, active])
   @@map("whatsapp_flows")
@@ -1579,49 +1585,49 @@ model WhatsappConversation {
 
 /// Mensagem de uma conversa (recebida ou enviada pelo celular / pelo CRM).
 model WhatsappMessage {
-  id             String   @id @default(uuid()) @db.Uuid
-  tenantId       String   @db.Uuid
-  conversationId String   @db.Uuid
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  conversationId   String    @db.Uuid
   /// Id da mensagem no WhatsApp (evita gravar a mesma duas vezes).
-  waId           String
+  waId             String
   /// Endereço (remoteJid) que o WhatsApp confirmou no envio: corrigir/apagar precisa dele (pode ser @lid ou o celular sem o 9).
-  waRemoteJid    String?
-  fromMe         Boolean
+  waRemoteJid      String?
+  fromMe           Boolean
   /// texto, imagem, audio, video, documento, figurinha, localizacao, contato, outro
-  type           String
-  text           String?
+  type             String
+  text             String?
   /// Mídia guardada no CRM (FileAsset, tipo "whatsapp"); mediaStatus: PENDENTE, OK, GRANDE, ERRO.
-  fileId         String?  @db.Uuid
-  fileName       String?
-  mime           String?
-  mediaStatus    String?
+  fileId           String?   @db.Uuid
+  fileName         String?
+  mime             String?
+  mediaStatus      String?
   /// Transcrição automática do áudio: OK, VAZIO (sem fala), GRANDE ou ERRO (não tenta de novo sozinha).
   transcriptStatus String?
   /// Enviada pelo CRM: quem enviou e a situação (ENVIADA ou ERRO, com o motivo).
-  sentById       String?  @db.Uuid
-  sentByName     String?
-  status         String?
-  error          String?
-  sentAt         DateTime
+  sentById         String?   @db.Uuid
+  sentByName       String?
+  status           String?
+  error            String?
+  sentAt           DateTime
   /// Nota interna (administrador ou gestor): só aparece no CRM, nunca vai para o WhatsApp do cliente.
-  internal       Boolean  @default(false)
+  internal         Boolean   @default(false)
   /// Resposta a outra mensagem (citação): id no WhatsApp e o trecho citado.
-  quotedWaId     String?
-  quotedText     String?
+  quotedWaId       String?
+  quotedText       String?
   /// Reações: [{ emoji, by: "me" | "them", key, name }] (uma por pessoa).
-  reactions      Json?
+  reactions        Json?
   /// Editada (pelo CRM, pelo celular da empresa ou pelo cliente) e apagada para todos (o texto deixa de aparecer).
-  editedAt       DateTime?
-  deletedAt      DateTime?
+  editedAt         DateTime?
+  deletedAt        DateTime?
   /// Áudio transcrito pelo Gemini (quando alguém pediu "Transcrever").
-  transcript     String?
+  transcript       String?
   /// Chave da mensagem no WhatsApp (messageSecret, base64): abre as edições que chegam criptografadas.
-  secret         String?
+  secret           String?
   /// Grupo: identificadores de quem escreveu (telefone@s.whatsapp.net e/ou @lid), para dar nome a quem é mencionado.
-  senders        String[] @default([])
+  senders          String[]  @default([])
   /// Menções (@pessoa) da mensagem: [{ jid, name }] (name preenchido ao enviar pelo CRM; ao receber, sai na leitura).
-  mentions       Json?
-  createdAt      DateTime @default(now())
+  mentions         Json?
+  createdAt        DateTime  @default(now())
 
   conversation WhatsappConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
@@ -1727,26 +1733,26 @@ model WhatsappReminder {
 
 /// Sugestão de melhoria enviada por um usuário; o administrador analisa, muda a situação e responde.
 model Suggestion {
-  id          String    @id @default(uuid()) @db.Uuid
-  tenantId    String    @db.Uuid
-  userId      String    @db.Uuid
-  userName    String
-  title       String
-  description String
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  userId         String    @db.Uuid
+  userName       String
+  title          String
+  description    String
   /// Tela ou módulo do sistema (chave do menu), opcional.
-  area        String?
+  area           String?
   /// Imagem opcional (print da tela).
-  imageFileId String?   @db.Uuid
+  imageFileId    String?   @db.Uuid
   /// NOVA, ANALISE, PLANEJADA, APLICADA, RECUSADA
-  status      String    @default("NOVA")
-  reply       String?
-  repliedById String?   @db.Uuid
-  repliedByName String?
-  repliedAt   DateTime?
+  status         String    @default("NOVA")
+  reply          String?
+  repliedById    String?   @db.Uuid
+  repliedByName  String?
+  repliedAt      DateTime?
   /// Resposta ou mudança de situação ainda não vista por quem enviou.
-  unreadByAuthor Boolean @default(false)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  unreadByAuthor Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([tenantId, status, createdAt])
   @@index([userId, createdAt])
@@ -1755,8 +1761,8 @@ model Suggestion {
 
 /// Produto da Tcar (ERP) copiado para a consulta rápida no CRM: códigos, título, estoque e preço (nunca o custo).
 model TcarProduct {
-  id              String   @id @default(uuid()) @db.Uuid
-  tenantId        String   @db.Uuid
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
   /// Código do produto na Tcar (SKU).
   code            String
   name            String
@@ -1771,24 +1777,24 @@ model TcarProduct {
   application     String?
   usedIn          String?
   unit            String?
-  stock           Decimal? @db.Decimal(14, 3)
-  price           Decimal? @db.Decimal(12, 2)
-  resalePrice     Decimal? @db.Decimal(12, 2)
+  stock           Decimal?  @db.Decimal(14, 3)
+  price           Decimal?  @db.Decimal(12, 2)
+  resalePrice     Decimal?  @db.Decimal(12, 2)
   /// Peso bruto e líquido (kg) do cadastro da Tcar: usados na cotação de frete do orçamento/pré-nota.
-  grossWeight     Decimal? @db.Decimal(12, 3)
-  netWeight       Decimal? @db.Decimal(12, 3)
+  grossWeight     Decimal?  @db.Decimal(12, 3)
+  netWeight       Decimal?  @db.Decimal(12, 3)
   /// Fotos (capa primeiro): [{ fileId } | { url }]. photosAt nulo = buscar de novo.
-  photos          Json     @default("[]")
+  photos          Json      @default("[]")
   photosAt        DateTime?
   /// Estoque e preço por filial: [{ id, name, available, price, resalePrice }].
-  branches        Json     @default("[]")
+  branches        Json      @default("[]")
   /// Texto sem acentos para a busca.
   searchText      String
   /// Última cópia completa em que o produto apareceu (os que somem ficam fora da busca).
   seenAt          DateTime
   stockAt         DateTime
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@unique([tenantId, code])
   @@index([tenantId, factoryCode])
@@ -1799,27 +1805,27 @@ model TcarProduct {
 /// Consulta pedida à Tcar pelo PingAlive: sai na resposta do "ping" e volta no "report".
 model TcarAction {
   /// Também é o "transaction" enviado à Tcar.
-  id        String    @id @default(uuid()) @db.Uuid
-  tenantId  String    @db.Uuid
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
   /// full (cópia completa, página a página), incremental (alterados) ou live (uma peça, pedido na tela).
-  kind      String
-  cmd       String
-  query     Json      @default("{}")
+  kind       String
+  cmd        String
+  query      Json      @default("{}")
   /// PENDENTE, ENVIADA, OK, ERRO
-  status    String    @default("PENDENTE")
-  attempts  Int       @default(0)
+  status     String    @default("PENDENTE")
+  attempts   Int       @default(0)
   /// Início da cópia (marca os produtos vistos nela).
-  runAt     DateTime?
-  offset    Int       @default(0)
+  runAt      DateTime?
+  offset     Int       @default(0)
   resultCode Int?
-  error     String?
+  error      String?
   /// Resultado reduzido (orçamento/pré-nota e endereço do cliente) para a tela que pediu.
-  result    Json?
+  result     Json?
   /// Ligação: produto (fotos), nota (XML) ou a consulta do documento (cliente).
-  refId     String?   @db.Uuid
-  sentAt    DateTime?
-  doneAt    DateTime?
-  createdAt DateTime  @default(now())
+  refId      String?   @db.Uuid
+  sentAt     DateTime?
+  doneAt     DateTime?
+  createdAt  DateTime  @default(now())
 
   @@index([tenantId, status, createdAt])
   @@index([tenantId, kind, status])
@@ -1982,16 +1988,16 @@ model MktAdBreakdownDay {
 
 /// Perfis das redes (Instagram, Facebook) por dia: seguidores, alcance, impressões, visitas e cliques no link.
 model MktSocialProfileDay {
-  id            String   @id @default(uuid()) @db.Uuid
-  tenantId      String   @db.Uuid
-  network       String
-  profileId     String
-  date          DateTime @db.Date
-  followers     Int?
-  reach         Int?
-  impressions   Int?
-  profileViews  Int?
-  websiteClicks Int?
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  network         String
+  profileId       String
+  date            DateTime @db.Date
+  followers       Int?
+  reach           Int?
+  impressions     Int?
+  profileViews    Int?
+  websiteClicks   Int?
   /// Instagram: novos seguidores, deixaram de seguir, contas com interação, interações, toques nos links e visualizações do dia.
   follows         Int?
   unfollows       Int?
@@ -1999,7 +2005,7 @@ model MktSocialProfileDay {
   interactions    Int?
   linkTaps        Int?
   views           Int?
-  updatedAt     DateTime @updatedAt
+  updatedAt       DateTime @updatedAt
 
   @@unique([tenantId, network, profileId, date])
   @@map("mkt_social_profile_days")
@@ -2597,16 +2603,16 @@ model LandingEvent {
 
 /// SEO do e-commerce: textos de SEO de cada produto da Magazord (aba SEO e Descrição Geral), com a nota e os problemas.
 model SeoProduct {
-  id             String    @id @default(uuid()) @db.Uuid
-  tenantId       String    @db.Uuid
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
   /// Código do produto pai na Magazord.
   productCode    String
   /// Derivação usada para ler o produto e as outras derivações dele.
   derivationCode String
-  derivations    String[]  @default([])
+  derivations    String[] @default([])
   name           String
   brand          String?
-  categories     String[]  @default([])
+  categories     String[] @default([])
   /// Características cadastradas (nome e valor), base para a IA.
   attributes     Json
   ean            String?
@@ -2619,8 +2625,8 @@ model SeoProduct {
   issues         Json
   checkedAt      DateTime
   error          String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   changes SeoChange[]
 
@@ -2791,60 +2797,60 @@ model SocialPost {
 
 /// Transportadora parceira.
 model FreightCarrier {
-  id          String   @id @default(uuid()) @db.Uuid
-  tenantId    String   @db.Uuid
-  cnpj        String   @db.Char(14)
-  legalName   String
-  name        String
+  id                     String    @id @default(uuid()) @db.Uuid
+  tenantId               String    @db.Uuid
+  cnpj                   String    @db.Char(14)
+  legalName              String
+  name                   String
   /// Nome que aparece na cotação (vazio = nome).
-  quoteName   String?
-  zip         String?  @db.Char(8)
-  address     String?
-  city        String?
-  state       String?  @db.Char(2)
-  phone       String?
-  email       String?
+  quoteName              String?
+  zip                    String?   @db.Char(8)
+  address                String?
+  city                   String?
+  state                  String?   @db.Char(2)
+  phone                  String?
+  email                  String?
   /// [{ name, role, phone, email }]
-  contacts    Json     @default("[]")
-  modes       String[] @default([])
+  contacts               Json      @default("[]")
+  modes                  String[]  @default([])
   /// Filiais atendidas. Vazio = todas.
-  unitIds     String[] @default([]) @db.Uuid
-  useReceiverAsRecipient Boolean @default(false)
+  unitIds                String[]  @default([]) @db.Uuid
+  useReceiverAsRecipient Boolean   @default(false)
   /// Códigos nos sistemas externos (ERP, e-commerce, Mercado Livre...).
-  externalCodes Json   @default("{}")
-  notes       String?
+  externalCodes          Json      @default("{}")
+  notes                  String?
   /// Coletas na empresa (painel de TV): [{ unitId (null = todas as filiais), days (0 = domingo … 6 = sábado),
   /// cutoff "HH:MM" (último horário para tirar pedido), pickup "HH:MM" (chegada para coletar), minutes (carregamento) }]
-  pickups     Json     @default("[]")
+  pickups                Json      @default("[]")
   /// Endereço da lista de cidades atendidas no site da transportadora (Excel ou tabela HTML): o CRM relê todo dia.
-  citiesUrl       String?
-  citiesSyncedAt  DateTime?
-  citiesSyncError String?
+  citiesUrl              String?
+  citiesSyncedAt         DateTime?
+  citiesSyncError        String?
   /// Só cota as cidades que estão na lista de cidades atendidas (regiões): fora dela, a tabela não entra.
-  onlyListedCities Boolean @default(false)
+  onlyListedCities       Boolean   @default(false)
   /// TRANSPORTADORA | PRESTADOR (quem só leva a carga da empresa até a transportadora; não entra na cotação).
-  kind        String   @default("TRANSPORTADORA")
+  kind                   String    @default("TRANSPORTADORA")
   /// Como a carga chega à transportadora: COLETA (ela busca na empresa) ou DESPACHO (a empresa leva até ela).
-  pickupMode  String   @default("COLETA")
+  pickupMode             String    @default("COLETA")
   /// Só vem coletar quando a expedição agenda (Fretes › Agendar coletas): não usa os horários fixos no painel de TV.
-  pickupBySchedule Boolean @default(false)
+  pickupBySchedule       Boolean   @default(false)
   /// No "Coletou" da expedição, volumes e notas entregues são obrigatórios.
-  pickupCountsRequired Boolean @default(false)
+  pickupCountsRequired   Boolean   @default(false)
   /// false: os CT-es dela não são conciliados com as tabelas (ex.: frete de marketplace, cobrado pela plataforma).
-  reconcile   Boolean  @default(true)
+  reconcile              Boolean   @default(true)
   /// false: não entra na cotação de frete (só fica cadastrada, ex.: transportadora que veio pelo CT-e).
-  quote       Boolean  @default(true)
+  quote                  Boolean   @default(true)
   /// false: não faz coleta na empresa (fora de Agendar coletas e do painel de TV).
-  pickup      Boolean  @default(true)
+  pickup                 Boolean   @default(true)
   /// Cadastrada sozinha pelo CT-e (nome, CNPJ e filial); a empresa configura depois.
-  autoCreated Boolean  @default(false)
+  autoCreated            Boolean   @default(false)
   /// Despacho: valor pago ao prestador para levar até a transportadora (vazio = a empresa leva sem custo).
-  dropOffCost Decimal? @db.Decimal(12, 2)
+  dropOffCost            Decimal?  @db.Decimal(12, 2)
   /// Despacho: prestador (cadastro com kind PRESTADOR) que leva até a transportadora.
-  dropOffProviderId String? @db.Uuid
-  active      Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  dropOffProviderId      String?   @db.Uuid
+  active                 Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   tables FreightTable[]
 
@@ -2855,42 +2861,42 @@ model FreightCarrier {
 
 /// Tabela de frete negociada. Os dados de cálculo (componentes, parâmetros e regras) ficam nas versões.
 model FreightTable {
-  id          String   @id @default(uuid()) @db.Uuid
-  tenantId    String   @db.Uuid
-  carrierId   String   @db.Uuid
-  name        String
-  quoteName   String?
+  id                 String   @id @default(uuid()) @db.Uuid
+  tenantId           String   @db.Uuid
+  carrierId          String   @db.Uuid
+  name               String
+  quoteName          String?
   /// COMPRA_VENDA | COMPRA | VENDA
-  kind        String   @default("COMPRA_VENDA")
+  kind               String   @default("COMPRA_VENDA")
   /// ATIVA | INATIVA | RASCUNHO
-  status      String   @default("RASCUNHO")
-  modal       String   @default("RODOVIARIO")
-  validFrom   DateTime @db.Date
-  validTo     DateTime @db.Date
+  status             String   @default("RASCUNHO")
+  modal              String   @default("RODOVIARIO")
+  validFrom          DateTime @db.Date
+  validTo            DateTime @db.Date
   /// Filiais de origem onde vale. Vazio = todas.
-  unitIds     String[] @default([]) @db.Uuid
-  goodsTypes  String[] @default([])
+  unitIds            String[] @default([]) @db.Uuid
+  goodsTypes         String[] @default([])
   /// AMBOS | PF | PJ
-  personType  String   @default("AMBOS")
+  personType         String   @default("AMBOS")
   /// COTACAO_CONCILIACAO | COTACAO | CONCILIACAO
-  usage       String   @default("COTACAO_CONCILIACAO")
-  weightMin   Decimal? @db.Decimal(12, 3)
-  weightMax   Decimal? @db.Decimal(12, 3)
-  valueMin    Decimal? @db.Decimal(14, 2)
-  valueMax    Decimal? @db.Decimal(14, 2)
+  usage              String   @default("COTACAO_CONCILIACAO")
+  weightMin          Decimal? @db.Decimal(12, 3)
+  weightMax          Decimal? @db.Decimal(12, 3)
+  valueMin           Decimal? @db.Decimal(14, 2)
+  valueMax           Decimal? @db.Decimal(14, 2)
   /// FRACIONADA | LOTACAO | DEDICADA
-  loadType    String   @default("FRACIONADA")
+  loadType           String   @default("FRACIONADA")
   /// Dias úteis de expedição somados ao prazo da transportadora (vazio = padrão da empresa, hoje 0).
-  dispatchDays Int?
-  serviceCode String?
+  dispatchDays       Int?
+  serviceCode        String?
   /// Tabela exclusiva para uma integração/parceiro (vazio = todos).
-  partner     String?
-  notes       String?
-  publishedVersionId String? @db.Uuid
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  partner            String?
+  notes              String?
+  publishedVersionId String?  @db.Uuid
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-  carrier  FreightCarrier       @relation(fields: [carrierId], references: [id])
+  carrier  FreightCarrier        @relation(fields: [carrierId], references: [id])
   versions FreightTableVersion[]
   imports  FreightImport[]
 
@@ -2901,31 +2907,31 @@ model FreightTable {
 
 /// Versão da tabela. RASCUNHO é editável; PUBLICADA é a que calcula; SUBSTITUIDA fica para auditoria e reprodução.
 model FreightTableVersion {
-  id          String    @id @default(uuid()) @db.Uuid
-  tenantId    String    @db.Uuid
-  tableId     String    @db.Uuid
-  number      Int
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  tableId         String    @db.Uuid
+  number          Int
   /// RASCUNHO | PUBLICADA | SUBSTITUIDA | DESCARTADA
-  status      String    @default("RASCUNHO")
+  status          String    @default("RASCUNHO")
   /// ComponentDef[] (catalogo.ts)
-  components  Json
+  components      Json
   /// CalcSettings (catalogo.ts)
-  settings    Json
+  settings        Json
   /// MANUAL | IMPORTACAO | COPIA
-  source      String    @default("MANUAL")
-  note        String?
-  rulesCount  Int       @default(0)
+  source          String    @default("MANUAL")
+  note            String?
+  rulesCount      Int       @default(0)
   /// Cópia das regras em andamento (em segundo plano, em partes): a versão de origem. Vazio = pronta.
-  copyFromId  String?   @db.Uuid
-  createdById   String? @db.Uuid
-  createdByName String?
-  publishedAt   DateTime?
-  publishedById String? @db.Uuid
+  copyFromId      String?   @db.Uuid
+  createdById     String?   @db.Uuid
+  createdByName   String?
+  publishedAt     DateTime?
+  publishedById   String?   @db.Uuid
   publishedByName String?
   /// Correção da versão anterior: vale também na conciliação dos CT-es emitidos desde esta data (antes da publicação).
-  ctesFrom      DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  ctesFrom        DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   table FreightTable  @relation(fields: [tableId], references: [id])
   rules FreightRule[]
@@ -2936,22 +2942,22 @@ model FreightTableVersion {
 
 /// Regra da versão: destino (faixa de CEP, cidade ou UF) + faixa de peso + valores das variáveis.
 model FreightRule {
-  id          String   @id @default(uuid()) @db.Uuid
-  versionId   String   @db.Uuid
+  id           String   @id @default(uuid()) @db.Uuid
+  versionId    String   @db.Uuid
   /// Linha de origem na planilha (0 = cadastro manual).
-  line        Int      @default(0)
-  cepStart    Int?
-  cepEnd      Int?
-  uf          String?  @db.Char(2)
-  city        String?
-  cityKey     String?
-  weightMin   Decimal  @default(0) @db.Decimal(12, 3)
-  weightMax   Decimal? @db.Decimal(12, 3)
+  line         Int      @default(0)
+  cepStart     Int?
+  cepEnd       Int?
+  uf           String?  @db.Char(2)
+  city         String?
+  cityKey      String?
+  weightMin    Decimal  @default(0) @db.Decimal(12, 3)
+  weightMax    Decimal? @db.Decimal(12, 3)
   deadlineDays Int?
-  restricted  Boolean  @default(false)
+  restricted   Boolean  @default(false)
   /// { freight: 20.5, gris: 0.1, ... }
-  values      Json     @default("{}")
-  note        String?
+  values       Json     @default("{}")
+  note         String?
 
   version FreightTableVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
 
@@ -2964,27 +2970,27 @@ model FreightRule {
 
 /// Histórico de importação de planilhas (arquivo original guardado para baixar depois).
 model FreightImport {
-  id          String   @id @default(uuid()) @db.Uuid
-  tenantId    String   @db.Uuid
-  tableId     String   @db.Uuid
-  versionId   String?  @db.Uuid
-  fileId      String   @db.Uuid
-  fileName    String
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  tableId       String    @db.Uuid
+  versionId     String?   @db.Uuid
+  fileId        String    @db.Uuid
+  fileName      String
   /// ANALISE | CONCLUIDA | CANCELADA
-  status      String   @default("ANALISE")
-  sheet       Int      @default(0)
-  headerRow   Int      @default(1)
-  mapping     Json?
-  readLines   Int      @default(0)
-  importedLines Int    @default(0)
-  rejectedLines Int    @default(0)
-  rulesCount  Int      @default(0)
+  status        String    @default("ANALISE")
+  sheet         Int       @default(0)
+  headerRow     Int       @default(1)
+  mapping       Json?
+  readLines     Int       @default(0)
+  importedLines Int       @default(0)
+  rejectedLines Int       @default(0)
+  rulesCount    Int       @default(0)
   /// Erros e alertas por linha (até 500).
-  report      Json?
-  createdById   String @db.Uuid
+  report        Json?
+  createdById   String    @db.Uuid
   createdByName String
-  createdAt   DateTime @default(now())
-  finishedAt  DateTime?
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
 
   table FreightTable @relation(fields: [tableId], references: [id])
 
@@ -2994,50 +3000,50 @@ model FreightImport {
 
 /// Cotação: entradas, todas as opções calculadas (com versão de tabela e componentes) e a escolha.
 model FreightQuote {
-  id          String   @id @default(uuid()) @db.Uuid
-  tenantId    String   @db.Uuid
-  code        Int      @default(autoincrement())
-  unitId      String   @db.Uuid
-  reference   String?
+  id                   String    @id @default(uuid()) @db.Uuid
+  tenantId             String    @db.Uuid
+  code                 Int       @default(autoincrement())
+  unitId               String    @db.Uuid
+  reference            String?
   /// Documento do ERP (Tcar) da cotação: ORCAMENTO ou PRE_NOTA, e o número (para importar os dados e comparar o frete cobrado).
-  erpDocType  String?
-  erpDocNumber String?
+  erpDocType           String?
+  erpDocNumber         String?
   /// VENDA (sai da filial para o cliente) ou COMPRA (chega do fornecedor): só entram as tabelas desse tipo.
-  operation   String   @default("VENDA")
+  operation            String    @default("VENDA")
   /// Dados importados da Tcar (orçamento ou pré-nota): itens, peso de cada peça e as peças sem peso cadastrado.
-  erpData     Json?
-  customerName String?
-  customerDoc String?
-  personType  String   @default("PJ")
-  originZip   String   @db.Char(8)
-  destZip     String   @db.Char(8)
-  destCity    String?
-  destUf      String?  @db.Char(2)
-  cargoValue  Decimal  @db.Decimal(14, 2)
-  realWeight  Decimal  @db.Decimal(12, 3)
-  cubicMeters Decimal  @db.Decimal(12, 6)
-  volumes     Json     @default("[]")
-  quoteDate   DateTime @db.Date
+  erpData              Json?
+  customerName         String?
+  customerDoc          String?
+  personType           String    @default("PJ")
+  originZip            String    @db.Char(8)
+  destZip              String    @db.Char(8)
+  destCity             String?
+  destUf               String?   @db.Char(2)
+  cargoValue           Decimal   @db.Decimal(14, 2)
+  realWeight           Decimal   @db.Decimal(12, 3)
+  cubicMeters          Decimal   @db.Decimal(12, 6)
+  volumes              Json      @default("[]")
+  quoteDate            DateTime  @db.Date
   /// Entradas completas para reproduzir o cálculo.
-  input       Json
+  input                Json
   /// Uma linha por tabela avaliada (ok ou motivo).
-  results     Json
-  bestTotal   Decimal? @db.Decimal(14, 2)
+  results              Json
+  bestTotal            Decimal?  @db.Decimal(14, 2)
   /// CALCULADA | SELECIONADA | CANCELADA
-  status      String   @default("CALCULADA")
-  selectedTableId   String? @db.Uuid
-  selectedVersionId String? @db.Uuid
-  selectedCarrierId String? @db.Uuid
-  selectedTotal     Decimal? @db.Decimal(14, 2)
-  selectedAt        DateTime?
-  selectedByName    String?
-  selectionNote     String?
+  status               String    @default("CALCULADA")
+  selectedTableId      String?   @db.Uuid
+  selectedVersionId    String?   @db.Uuid
+  selectedCarrierId    String?   @db.Uuid
+  selectedTotal        Decimal?  @db.Decimal(14, 2)
+  selectedAt           DateTime?
+  selectedByName       String?
+  selectionNote        String?
   /// Cotação liberada a usar tabela vencida: quem autorizou e por quê.
   expiredAllowedReason String?
-  notes       String?
-  createdById   String @db.Uuid
-  createdByName String
-  createdAt   DateTime @default(now())
+  notes                String?
+  createdById          String    @db.Uuid
+  createdByName        String
+  createdAt            DateTime  @default(now())
 
   @@unique([tenantId, code])
   @@index([tenantId, unitId, createdAt])
@@ -3061,29 +3067,29 @@ model FreightCep {
 /// Taxas que a transportadora cobra só de destinatários específicos (TDA, TDE, TDC, TVD), pelas listas que ela envia.
 /// LGPD: guarda só o documento, a cidade e a taxa (sem o nome da pessoa).
 model FreightRecipientFee {
-  id         String    @id @default(uuid()) @db.Uuid
-  tenantId   String    @db.Uuid
-  carrierId  String    @db.Uuid
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @db.Uuid
+  carrierId String    @db.Uuid
   /// CPF (11) ou CNPJ (14), só números. Vazio = taxa por destino (cidade, CEP, região ou UF).
-  doc        String?
+  doc       String?
   /// TDA | TDE | TDC | TVD | EMEX | TRT
-  code       String
+  code      String
   /// Destino da taxa quando não é por destinatário: código IBGE da cidade, faixa de CEP ou região da transportadora.
-  ibge       String?   @db.VarChar(7)
-  cepStart   Int?
-  cepEnd     Int?
-  region     String?   @db.VarChar(40)
+  ibge      String?   @db.VarChar(7)
+  cepStart  Int?
+  cepEnd    Int?
+  region    String?   @db.VarChar(40)
   /// Base do percentual: FRETE (sobre o frete), NF (sobre a nota) ou KG (valor por kg).
-  basis      String    @default("FRETE")
+  basis     String    @default("FRETE")
   /// Valor fixo (ou mínimo, quando há percentual).
-  fixed      Decimal   @db.Decimal(12, 2)
+  fixed     Decimal   @db.Decimal(12, 2)
   /// % sobre o frete (cobra o maior entre o fixo e o percentual).
-  percent    Decimal?  @db.Decimal(7, 3)
-  city       String?
-  uf         String?   @db.Char(2)
+  percent   Decimal?  @db.Decimal(7, 3)
+  city      String?
+  uf        String?   @db.Char(2)
   /// Data em que a transportadora incluiu o destinatário na lista.
-  since      DateTime?
-  createdAt  DateTime  @default(now())
+  since     DateTime?
+  createdAt DateTime  @default(now())
 
   @@index([carrierId, doc])
   @@index([carrierId, ibge])
@@ -3157,26 +3163,26 @@ model FreightSefazConfig {
 
 /// Cada busca na SEFAZ (automática ou "Buscar agora"): quantos documentos vieram e o que virou CT-e.
 model FreightSefazRun {
-  id          String    @id @default(uuid()) @db.Uuid
-  tenantId    String    @db.Uuid
-  configId    String    @db.Uuid
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
+  configId   String    @db.Uuid
   /// AUTO | MANUAL
-  trigger     String
-  byName      String?
-  startedAt   DateTime  @default(now())
-  finishedAt  DateTime?
+  trigger    String
+  byName     String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
   /// RODANDO | OK | SEM_DOCUMENTOS | AGUARDANDO | ERRO
-  status      String    @default("RODANDO")
-  cStat       String?
-  message     String?
-  documents   Int       @default(0)
-  imported    Int       @default(0)
-  duplicated  Int       @default(0)
-  cancelled   Int       @default(0)
-  skippedOld  Int       @default(0)
-  ignored     Int       @default(0)
-  startNsu    String?
-  endNsu      String?
+  status     String    @default("RODANDO")
+  cStat      String?
+  message    String?
+  documents  Int       @default(0)
+  imported   Int       @default(0)
+  duplicated Int       @default(0)
+  cancelled  Int       @default(0)
+  skippedOld Int       @default(0)
+  ignored    Int       @default(0)
+  startNsu   String?
+  endNsu     String?
 
   @@index([tenantId, startedAt])
   @@map("freight_sefaz_runs")
@@ -3184,55 +3190,55 @@ model FreightSefazRun {
 
 /// Pedido expedido: liga a venda (pedido/NF) à cotação escolhida, à transportadora e ao CT-e.
 model FreightShipment {
-  id            String    @id @default(uuid()) @db.Uuid
-  tenantId      String    @db.Uuid
-  code          Int       @default(autoincrement())
-  unitId        String    @db.Uuid
-  orderNumber   String?
+  id                 String    @id @default(uuid()) @db.Uuid
+  tenantId           String    @db.Uuid
+  code               Int       @default(autoincrement())
+  unitId             String    @db.Uuid
+  orderNumber        String?
   /// Documento do ERP (Tcar): ORCAMENTO ou PRE_NOTA e o número; erpFreight = frete cobrado do cliente no ERP.
-  erpDocType    String?
-  erpDocNumber  String?
-  erpFreight    Decimal?  @db.Decimal(12, 2)
-  invoiceNumber String?
+  erpDocType         String?
+  erpDocNumber       String?
+  erpFreight         Decimal?  @db.Decimal(12, 2)
+  invoiceNumber      String?
   /// Chave da NF-e (44 dígitos).
-  invoiceKey    String?   @db.Char(44)
-  customerName  String?
-  customerDoc   String?
-  personType    String    @default("PJ")
-  destZip       String?   @db.Char(8)
-  destCity      String?
-  destUf        String?   @db.Char(2)
-  cargoValue    Decimal?  @db.Decimal(14, 2)
-  weight        Decimal?  @db.Decimal(12, 3)
-  volumesCount  Int?
-  carrierId     String?   @db.Uuid
-  quoteId       String?   @db.Uuid
+  invoiceKey         String?   @db.Char(44)
+  customerName       String?
+  customerDoc        String?
+  personType         String    @default("PJ")
+  destZip            String?   @db.Char(8)
+  destCity           String?
+  destUf             String?   @db.Char(2)
+  cargoValue         Decimal?  @db.Decimal(14, 2)
+  weight             Decimal?  @db.Decimal(12, 3)
+  volumesCount       Int?
+  carrierId          String?   @db.Uuid
+  quoteId            String?   @db.Uuid
   /// Opção escolhida na cotação (tabela, versão, componentes e total): a referência da conciliação.
-  expected      Json?
-  expectedTotal Decimal?  @db.Decimal(14, 2)
+  expected           Json?
+  expectedTotal      Decimal?  @db.Decimal(14, 2)
   /// AGUARDANDO_COTACAO | COTADO | AGUARDANDO_APROVACAO | APROVADO | AGUARDANDO_COLETA | DESPACHADO | EM_TRANSITO |
   /// ENTREGUE | COM_OCORRENCIA | AGUARDANDO_CTE | AGUARDANDO_CONCILIACAO | CONCILIADO | CANCELADO
-  status        String    @default("AGUARDANDO_COTACAO")
-  collectedAt   DateTime?
-  shippedAt     DateTime?
+  status             String    @default("AGUARDANDO_COTACAO")
+  collectedAt        DateTime?
+  shippedAt          DateTime?
   expectedDeliveryAt DateTime? @db.Date
-  deliveredAt   DateTime?
-  trackingCode  String?
+  deliveredAt        DateTime?
+  trackingCode       String?
   /// Rastreamento pela chave da NF-e (SSW): quando consultou, a última ocorrência e o domínio da transportadora.
-  trackingAt      DateTime?
-  trackingLast    String?
-  trackingCarrier String?
-  notes         String?
+  trackingAt         DateTime?
+  trackingLast       String?
+  trackingCarrier    String?
+  notes              String?
   /// Conferência de frete (nota × CT-e × tabela): OK | DIVERGENTE, causa (AUDIT_CAUSES), observação, quem e quando.
-  auditStatus   String?
-  auditCause    String?
-  auditNote     String?
-  auditedByName String?
-  auditedAt     DateTime?
-  createdById   String    @db.Uuid
-  createdByName String
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  auditStatus        String?
+  auditCause         String?
+  auditNote          String?
+  auditedByName      String?
+  auditedAt          DateTime?
+  createdById        String    @db.Uuid
+  createdByName      String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   events FreightShipmentEvent[]
 
@@ -3259,55 +3265,55 @@ model FreightShipmentEvent {
 
 /// CT-e recebido (XML). A situação fiscal só é "autorizado" quando conferida na SEFAZ; o protocolo do XML é informativo.
 model FreightCte {
-  id            String    @id @default(uuid()) @db.Uuid
-  tenantId      String    @db.Uuid
-  key           String    @db.Char(44)
-  number        String?
-  series        String?
-  issuedAt      DateTime?
-  emitCnpj      String?
-  emitName      String?
-  carrierId     String?   @db.Uuid
-  unitId        String?   @db.Uuid
-  tomadorDoc    String?
-  senderDoc     String?
-  recipientDoc  String?
-  recipientName String?
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  key            String    @db.Char(44)
+  number         String?
+  series         String?
+  issuedAt       DateTime?
+  emitCnpj       String?
+  emitName       String?
+  carrierId      String?   @db.Uuid
+  unitId         String?   @db.Uuid
+  tomadorDoc     String?
+  senderDoc      String?
+  recipientDoc   String?
+  recipientName  String?
   /// Nome do remetente (no CT-e de compra, o fornecedor). Vazio ("") = conferido no XML e sem nome.
-  senderName    String?
-  ufIni         String?   @db.Char(2)
-  ufFim         String?   @db.Char(2)
-  cityIni       String?
-  cityFim       String?
-  destZip       String?   @db.Char(8)
-  cfop          String?
-  total         Decimal   @db.Decimal(14, 2)
-  cargoValue    Decimal?  @db.Decimal(14, 2)
-  weight        Decimal?  @db.Decimal(12, 3)
+  senderName     String?
+  ufIni          String?   @db.Char(2)
+  ufFim          String?   @db.Char(2)
+  cityIni        String?
+  cityFim        String?
+  destZip        String?   @db.Char(8)
+  cfop           String?
+  total          Decimal   @db.Decimal(14, 2)
+  cargoValue     Decimal?  @db.Decimal(14, 2)
+  weight         Decimal?  @db.Decimal(12, 3)
   /// Quantidade de volumes da carga (infQ em unidades), quando o CT-e informa.
-  volumes       Int?
-  components    Json      @default("[]")
-  icms          Json?
+  volumes        Int?
+  components     Json      @default("[]")
+  icms           Json?
   /// Reforma tributária (CT-e do leiaute novo): IBS, CBS, IS e o total do documento (vTotDFe).
   reform         Json?
-  nfeKeys       String[]  @default([])
+  nfeKeys        String[]  @default([])
   /// NAO_VERIFICADO | CANCELADO (evento de cancelamento importado). Conferência na SEFAZ entra com a integração.
-  fiscalStatus  String    @default("NAO_VERIFICADO")
+  fiscalStatus   String    @default("NAO_VERIFICADO")
   /// Quando o CRM recebeu o cancelamento (evento da SEFAZ ou XML importado): o CT-e pode ter sido lançado antes no ERP.
-  cancelledAt   DateTime?
+  cancelledAt    DateTime?
   /// Cancelamento conferido no ERP (Tcar): quem marcou e quando. Vazio = aviso pendente.
-  cancelAckAt   DateTime?
-  cancelAckBy   String?
-  protocol      String?
+  cancelAckAt    DateTime?
+  cancelAckBy    String?
+  protocol       String?
   protocolStatus String?
-  shipmentId    String?   @db.Uuid
-  fileId        String?   @db.Uuid
+  shipmentId     String?   @db.Uuid
+  fileId         String?   @db.Uuid
   /// Papel da empresa no CT-e, pela raiz do CNPJ: TOMADOR, REMETENTE, DESTINATARIO, EXPEDIDOR, RECEBEDOR.
-  companyRoles  String[]  @default([])
+  companyRoles   String[]  @default([])
   /// MANUAL (XML enviado na tela) | SEFAZ (captura automática pela Distribuição DF-e)
-  source        String    @default("MANUAL")
+  source         String    @default("MANUAL")
   importedByName String
-  createdAt     DateTime  @default(now())
+  createdAt      DateTime  @default(now())
 
   /// Conciliação: PENDENTE | CONCILIADO | DIVERGENTE | SEM_REFERENCIA | COMPRA | CANCELADO
   recStatus     String    @default("PENDENTE")
@@ -3329,14 +3335,13 @@ model FreightCte {
   creditValue   Decimal?  @db.Decimal(14, 2)
   contestNote   String?
   invoiceId     String?   @db.Uuid
-
-  @@unique([tenantId, key])
-  @@index([tenantId, issuedAt])
-  @@index([tenantId, recStatus])
   /// Análise inteligente (IA) da conciliação: CteAiResult (fretes/cte-ia.ts) + modelo e data.
   aiAnalysis    Json?
   aiAnalysisAt  DateTime?
 
+  @@unique([tenantId, key])
+  @@index([tenantId, issuedAt])
+  @@index([tenantId, recStatus])
   @@index([tenantId, carrierId])
   @@map("freight_ctes")
 }
@@ -3355,23 +3360,23 @@ model FreightCteCancel {
 
 /// Fatura (cobrança) da transportadora, com os CT-es que ela cobra e o pagamento.
 model FreightInvoice {
-  id          String    @id @default(uuid()) @db.Uuid
-  tenantId    String    @db.Uuid
-  carrierId   String    @db.Uuid
-  unitId      String?   @db.Uuid
-  number      String
-  issuedAt    DateTime? @db.Date
-  dueAt       DateTime  @db.Date
-  total       Decimal   @db.Decimal(14, 2)
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  carrierId     String    @db.Uuid
+  unitId        String?   @db.Uuid
+  number        String
+  issuedAt      DateTime? @db.Date
+  dueAt         DateTime  @db.Date
+  total         Decimal   @db.Decimal(14, 2)
   /// ABERTA | APROVADA | PAGA | CANCELADA
-  status      String    @default("ABERTA")
-  paidAt      DateTime? @db.Date
-  paidValue   Decimal?  @db.Decimal(14, 2)
-  paymentNote String?
-  notes       String?
+  status        String    @default("ABERTA")
+  paidAt        DateTime? @db.Date
+  paidValue     Decimal?  @db.Decimal(14, 2)
+  paymentNote   String?
+  notes         String?
   createdByName String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@unique([tenantId, carrierId, number])
   @@index([tenantId, dueAt])
@@ -3380,14 +3385,14 @@ model FreightInvoice {
 
 /// Celular ou computador que aceitou receber as notificações do app (Web Push).
 model PushSubscription {
-  id         String   @id @default(uuid()) @db.Uuid
-  tenantId   String   @db.Uuid
-  userId     String   @db.Uuid
-  endpoint   String   @unique
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
+  userId     String    @db.Uuid
+  endpoint   String    @unique
   p256dh     String
   auth       String
   userAgent  String?
-  createdAt  DateTime @default(now())
+  createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
 
   @@index([userId])
@@ -3482,22 +3487,22 @@ model WebPushDelivery {
 
 /// Lojas concorrentes no Mercado Livre, informadas pelo link, para comparar preços pelo código de referência.
 model MlCompetitor {
-  id             String    @id @default(uuid()) @db.Uuid
-  tenantId       String    @db.Uuid
-  input          String
-  sellerId       String
-  nickname       String?
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  input           String
+  sellerId        String
+  nickname        String?
   officialStoreId String?
-  permalink      String?
+  permalink       String?
   /// Anúncios ativos que o Mercado Livre informa para a loja.
-  activeItems    Int?
+  activeItems     Int?
   /// Anúncios lidos e, deles, quantos têm código (número de peça, modelo, OEM ou código no título).
-  itemsRead      Int       @default(0)
-  itemsWithCode  Int       @default(0)
-  lastSyncAt     DateTime?
-  lastError      String?
-  createdByName  String?
-  createdAt      DateTime  @default(now())
+  itemsRead       Int       @default(0)
+  itemsWithCode   Int       @default(0)
+  lastSyncAt      DateTime?
+  lastError       String?
+  createdByName   String?
+  createdAt       DateTime  @default(now())
 
   items MlCompetitorItem[]
 
@@ -3545,9 +3550,9 @@ model Gift {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  quotas     GiftQuota[]
-  deliveries GiftDelivery[]
-  purchases  GiftPurchase[]
+  quotas         GiftQuota[]
+  deliveries     GiftDelivery[]
+  purchases      GiftPurchase[]
   loyaltyRewards LoyaltyReward[]
 
   @@unique([tenantId, name])
@@ -3700,25 +3705,25 @@ model LoyaltyMember {
 /// Extrato de pontos: cada movimento é uma linha (ganho, bônus, resgate, expiração, ajuste, estorno).
 /// Linhas positivas são "lotes" com o que ainda resta (remaining) e a validade; as negativas consomem os lotes.
 model LoyaltyEntry {
-  id            String    @id @default(uuid()) @db.Uuid
-  tenantId      String    @db.Uuid
-  leadId        String    @db.Uuid
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  leadId       String    @db.Uuid
   /// GANHO, BONUS, RESGATE, EXPIRADO, AJUSTE, ESTORNO.
-  kind          String
-  points        Int
+  kind         String
+  points       Int
   /// Lote: pontos deste ganho que ainda não foram usados nem venceram.
-  remaining     Int       @default(0)
-  expiresAt     DateTime?
+  remaining    Int       @default(0)
+  expiresAt    DateTime?
   /// Pedido da loja (ecommerce_orders.id) e o código dele, quando o movimento veio de um pedido.
-  orderId       String?   @db.Uuid
-  orderCode     String?
-  redemptionId  String?   @db.Uuid
-  reason        String
+  orderId      String?   @db.Uuid
+  orderCode    String?
+  redemptionId String?   @db.Uuid
+  reason       String
   /// Evita lançar duas vezes o mesmo movimento automático (ex.: "ganho:<pedido>").
-  dedupeKey     String?
-  userId        String?   @db.Uuid
-  userName      String?
-  createdAt     DateTime  @default(now())
+  dedupeKey    String?
+  userId       String?   @db.Uuid
+  userName     String?
+  createdAt    DateTime  @default(now())
 
   lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
@@ -4375,22 +4380,22 @@ model Passkey {
 
 /// Monitoramento (Administração › Monitoramento): uma amostra por minuto do servidor e da API, guardada por 7 dias.
 model MonitorSample {
-  id          String   @id @default(uuid()) @db.Uuid
-  at          DateTime @default(now())
+  id        String   @id @default(uuid()) @db.Uuid
+  at        DateTime @default(now())
   /// CPU do servidor (%), carga de 1 min e memória usada (%) e em MB.
-  cpuPct      Float
-  load1       Float
-  memPct      Float
-  memUsedMb   Int
+  cpuPct    Float
+  load1     Float
+  memPct    Float
+  memUsedMb Int
   /// Memória do processo da API (MB) e disco dos arquivos (%).
-  apiMemMb    Int
-  diskPct     Float?
+  apiMemMb  Int
+  diskPct   Float?
   /// Tempo de resposta do banco (ms).
-  dbMs        Int
+  dbMs      Int
   /// Pedidos à API e erros (respostas 5xx) no minuto, e o tempo médio de resposta (ms).
-  requests    Int
-  errors      Int
-  avgMs       Int
+  requests  Int
+  errors    Int
+  avgMs     Int
 
   @@index([at])
   @@map("monitor_samples")
@@ -4533,4 +4538,123 @@ model EcomCompetitorItem {
   @@index([tenantId])
   @@index([codes], type: Gin)
   @@map("ecom_competitor_items")
+}
+
+/// Frota do cliente: máquina que o cliente tem (marca, modelo, série e ano), cadastrada no atendimento.
+model CustomerMachine {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  leadId      String    @db.Uuid
+  lead        Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  brand       String
+  model       String
+  serial      String?
+  year        Int?
+  /// Horas de trabalho por dia (média), para calcular a próxima troca pelas horas.
+  hoursPerDay Float?
+  /// Horímetro informado pelo cliente e quando.
+  hourMeter   Int?
+  hourMeterAt DateTime?
+  notes       String?
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  reminders MachineReminder[]
+
+  @@index([tenantId, leadId])
+  @@index([tenantId, brand])
+  @@map("customer_machines")
+}
+
+/// Lembrete de recompra de uma máquina (ex.: filtros a cada 250 h): a próxima data sai da última troca.
+model MachineReminder {
+  id            String          @id @default(uuid()) @db.Uuid
+  tenantId      String          @db.Uuid
+  machineId     String          @db.Uuid
+  machine       CustomerMachine @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  item          String
+  sku           String?
+  intervalHours Int?
+  intervalDays  Int?
+  lastDoneAt    DateTime
+  nextAt        DateTime
+  active        Boolean         @default(true)
+  /// Aviso enviado ao cliente neste ciclo (volta a vazio quando a troca é registrada).
+  lastSentAt    DateTime?
+  createdById   String?         @db.Uuid
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([tenantId, active, nextAt])
+  @@index([machineId])
+  @@map("machine_reminders")
+}
+
+/// Garantia e devolução: chamado aberto a partir da conversa do cliente (pedido, NF, peça, fotos e defeito).
+model WarrantyClaim {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  /// Número do chamado na empresa (1, 2, 3...).
+  number         Int
+  /// GARANTIA (defeito) ou DEVOLUCAO (arrependimento, peça errada).
+  kind           String    @default("GARANTIA")
+  /// ANALISE, FORNECEDOR, SOLUCAO (troca ou reembolso) e ENCERRADO.
+  stage          String    @default("ANALISE")
+  /// No fim: TROCA, REEMBOLSO, CONSERTO, CREDITO ou NEGADO.
+  outcome        String?
+  leadId         String?   @db.Uuid
+  conversationId String?   @db.Uuid
+  customerName   String?
+  phone          String?
+  zip            String?
+  orderCode      String?
+  invoiceNumber  String?
+  sku            String?
+  partName       String
+  partBrand      String?
+  supplier       String?
+  machine        String?
+  quantity       Int       @default(1)
+  defect         String
+  /// Motivo: DEFEITO, PECA_ERRADA, AVARIA_TRANSPORTE, ARREPENDIMENTO, FALTA, OUTRO.
+  reason         String    @default("DEFEITO")
+  fileIds        String[]
+  notes          String?
+  /// Cotação do frete de volta (Fretes), quando houver.
+  freightQuoteId String?   @db.Uuid
+  freightValue   Decimal?  @db.Decimal(12, 2)
+  refundValue    Decimal?  @db.Decimal(12, 2)
+  /// Avisar o cliente pelo WhatsApp a cada etapa.
+  notify         Boolean   @default(true)
+  assignedUserId String?   @db.Uuid
+  createdById    String?   @db.Uuid
+  createdByName  String?
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  events WarrantyEvent[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, stage])
+  @@index([tenantId, createdAt])
+  @@index([leadId])
+  @@map("warranty_claims")
+}
+
+/// Histórico do chamado: mudança de etapa, nota interna e aviso enviado ao cliente.
+model WarrantyEvent {
+  id        String        @id @default(uuid()) @db.Uuid
+  claimId   String        @db.Uuid
+  claim     WarrantyClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  stage     String?
+  text      String
+  /// Aviso que foi para o cliente pelo WhatsApp (ou o motivo de não ter ido).
+  notice    String?
+  userName  String?
+  createdAt DateTime      @default(now())
+
+  @@index([claimId, createdAt])
+  @@map("warranty_events")
 }

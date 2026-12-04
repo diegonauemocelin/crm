@@ -1191,6 +1191,11 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     return conv
   }
 
+  /** Conversa que o usuário pode ver (ex.: a frota do cliente aberta no chat). */
+  visibleConversation(user: AuthUser, id: string) {
+    return this.load(user, id)
+  }
+
   /** Monitoramento: qualquer conversa da empresa, só para ler (registra na auditoria quem leu). */
   private async loadMonitor(user: AuthUser, id: string, ctx?: RequestCtx) {
     const scope = await this.assertMonitor(user)

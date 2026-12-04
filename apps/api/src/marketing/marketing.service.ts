@@ -572,11 +572,11 @@ export class MarketingService {
         : [],
       origin === 'atendimento'
         ? []
-        : this.prisma.ecommerceOrder.findMany({ where: { tenantId, statusGroup: 'pago', orderedAt: { gte: since } }, orderBy: { orderedAt: 'desc' }, take: 2000, select: { code: true, total: true, channel: true, orderedAt: true, lead: { select: { name: true, city: true, state: true } } } }),
+        : this.prisma.ecommerceOrder.findMany({ where: { tenantId, statusGroup: 'pago', orderedAt: { gte: since } }, orderBy: { orderedAt: 'desc' }, take: 2000, select: { code: true, total: true, channel: true, orderedAt: true, state: true, city: true, lead: { select: { name: true, city: true, state: true } } } }),
     ])
     const sales: LiveSale[] = [
       ...records.map((r) => ({ source: 'atendimento' as const, at: new Date(r.at), value: Number(r.value ?? 0), title: r.name, city: r.city, state: r.state, who: r.seller })),
-      ...orders.map((o) => ({ source: orderSource(o.channel), at: o.orderedAt, value: Number(o.total), title: o.lead?.name ? `${o.lead.name} · pedido ${o.code}` : `Pedido ${o.code}`, city: o.lead?.city ?? null, state: o.lead?.state ?? null, who: o.channel })),
+      ...orders.map((o) => ({ source: orderSource(o.channel), at: o.orderedAt, value: Number(o.total), title: o.lead?.name ? `${o.lead.name} · pedido ${o.code}` : `Pedido ${o.code}`, city: o.state ? o.city : (o.lead?.city ?? null), state: o.state ?? o.lead?.state ?? null, who: o.channel })),
     ]
     return { origin, ...buildLive(sales, origin, now) }
   }
@@ -606,15 +606,19 @@ export class MarketingService {
         : [],
       origin === 'atendimento'
         ? []
-        : this.prisma.ecommerceOrder.findMany({ where: { tenantId, statusGroup: 'pago', orderedAt: { gte: p.start, lt: p.end } }, select: { total: true, channel: true, lead: { select: { state: true, city: true, phone: true } } } }),
+        : this.prisma.ecommerceOrder.findMany({ where: { tenantId, statusGroup: 'pago', orderedAt: { gte: p.start, lt: p.end } }, select: { total: true, channel: true, state: true, city: true, addressAt: true, lead: { select: { state: true, city: true, phone: true } } } }),
     ])
     const rows: MapRow[] = [
       ...records.map((r) => ({ source: 'atendimento' as const, state: r.state, city: r.city, phoneUf: ufFromPhone(normalizePhone(r.phone)), sale: r.saleStatus === 'SIM', value: r.saleStatus === 'SIM' ? Number(r.saleValue ?? 0) : 0 })),
-      ...orders.map((o) => ({ source: orderSource(o.channel), state: o.lead?.state ?? null, city: o.lead?.city ?? null, phoneUf: ufFromPhone(normalizePhone(o.lead?.phone)), sale: true, value: Number(o.total) })),
+      // Pedido: o endereço de entrega do próprio pedido; sem ele, o cadastro do cliente (ou o DDD do telefone).
+      ...orders.map((o) => ({ source: orderSource(o.channel), state: o.state ?? o.lead?.state ?? null, city: o.state ? o.city : (o.lead?.city ?? null), phoneUf: ufFromPhone(normalizePhone(o.lead?.phone)), sale: true, value: Number(o.total) })),
     ]
-    // Pedidos sem cliente ligado no CRM não têm de onde tirar o estado (nem cadastro, nem telefone).
-    const ordersNoCustomer = orders.filter((o) => !o.lead && (origin === 'tudo' || orderSource(o.channel) === origin)).length
-    return { period: { from: p.from, to: p.to }, origin, ...aggregateMap(rows, origin), ordersNoCustomer }
+    const mine = orders.filter((o) => origin === 'tudo' || orderSource(o.channel) === origin)
+    // Sem endereço no pedido e sem cliente ligado no CRM: não há de onde tirar o estado.
+    const ordersNoCustomer = mine.filter((o) => !o.state && !o.lead).length
+    // Pedidos cujo endereço de entrega ainda vai ser lido na Magazord (aos poucos, depois da atualização).
+    const ordersAddressPending = mine.filter((o) => !o.state && !o.addressAt).length
+    return { period: { from: p.from, to: p.to }, origin, ...aggregateMap(rows, origin), ordersNoCustomer, ordersAddressPending }
   }
 
   async email(tenantId: string, q: { from?: string; to?: string }) {

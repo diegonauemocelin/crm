@@ -88,6 +88,8 @@ class ConferenciaListDto {
   @IsOptional() @IsIn(['CIF', 'FOB', 'TODOS']) frete?: 'CIF' | 'FOB' | 'TODOS'
   /** Só os pedidos com diferença (padrão: sim). */
   @IsOptional() @bool @IsBoolean() diferenca?: boolean
+  /** Só as notas CIF abaixo do CT-e + este acréscimo do vendedor (%). */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(500) acrescimo?: number
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) pagina?: number
 }
 
@@ -266,7 +268,7 @@ export class FretesOperacaoController {
 
   @Get('conferencia')
   listAudit(@CurrentUser() user: AuthUser, @Query() q: ConferenciaListDto) {
-    return this.shipments.freightAudit(user, { unitId: q.filial, carrierId: q.transportadora, seller: q.vendedor, from: q.de, to: q.ate, search: q.busca, status: q.situacao, mode: q.frete, onlyDiff: q.diferenca, page: q.pagina })
+    return this.shipments.freightAudit(user, { unitId: q.filial, carrierId: q.transportadora, seller: q.vendedor, from: q.de, to: q.ate, search: q.busca, status: q.situacao, mode: q.frete, onlyDiff: q.diferenca, markup: q.acrescimo, page: q.pagina })
   }
 
   @Patch('conferencia/:id')

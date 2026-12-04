@@ -47,6 +47,8 @@ class FiltersDto implements LeadFilters {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) serviceFrom?: string
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) serviceTo?: string
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(730) serviceDays?: number
+  @IsOptional() @IsString() @MaxLength(60) machineBrand?: string
+  @IsOptional() @IsString() @MaxLength(80) machineModel?: string
 }
 
 class ListDto extends FiltersDto {

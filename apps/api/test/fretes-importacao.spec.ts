@@ -208,6 +208,15 @@ describe('importação: regiões e cidades na mesma planilha', () => {
     expect(f).toContain('city')
     expect(f).toContain('var:freight')
   })
+  it('cidade com preço próprio vale mais que a mesma cidade na lista da região (São Miguel: Gravataí na RS1)', () => {
+    const rows = [['RS', 'RS1', null, 0, 57.1, 1.269, 0.5], ['RS', null, 'Gravataí', 0, 51.89, 0.888, 0.5]]
+    const m = suggestMapping(headers, rows)
+    const regions = new Map([['RS1', [{ city: 'Gravataí', cityKey: 'gravatai', uf: 'RS', deadlineDays: 1 }, { city: 'Canoas', cityKey: 'canoas', uf: 'RS', deadlineDays: 1 }]]])
+    const r = parseRows(rows, m, 2, regions)
+    expect(r.issues.filter((i) => i.level === 'erro')).toEqual([])
+    expect(r.rules.map((x) => [x.city, x.values.freight])).toEqual([['Canoas', 57.1], ['Gravataí', 51.89]])
+    expect(r.issues.some((i) => i.level === 'alerta' && /preço próprio/.test(i.message))).toBe(true)
+  })
   it('com cidade em todas as linhas, a região é só informativa', () => {
     const rows = [['SC', 'Sul', 'Itajaí', 0, 10, 1, 0.5]]
     expect(suggestMapping(headers, rows).map((m) => m.field)).not.toContain('region')

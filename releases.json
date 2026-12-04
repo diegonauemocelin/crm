@@ -2,6 +2,45 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.8",
+      "date": "2026-12-04",
+      "title": "Frota do cliente e recompra, Garantia e devoluções, conferência de frete com o acréscimo do vendedor",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Frota do cliente: máquinas do cliente (marca, modelo, série, ano e horímetro) pela conversa e pela ficha do lead, com lembretes de recompra de peças (filtros, material rodante...) avisados pelo WhatsApp, à mão ou automático, com intervalo aleatório entre as mensagens."
+        },
+        {
+          "type": "novo",
+          "text": "Pós-venda › Recompra (frota): lista dos lembretes vencidos e próximos, mensagem com prévia e envio; filtro por marca e modelo de máquina na base de leads e nos segmentos de e-mail."
+        },
+        {
+          "type": "novo",
+          "text": "Pós-venda › Garantia e devoluções: chamado aberto pela conversa (pedido, NF, peça, fotos e defeito), etapas com aviso ao cliente pelo WhatsApp, frete de volta pela cotação e relatório de defeitos por marca, peça e fornecedor."
+        },
+        {
+          "type": "novo",
+          "text": "Logística e Fretes › Conferência de frete: filtro \"Nota abaixo do CT-e + acréscimo\" (padrão 20%): CT-e de R$ 100 pede nota de R$ 120; abaixo disso é divergência, acima o que passou aparece como poupança do vendedor."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação de frete: botão Nova cotação, que limpa tudo (inclusive o orçamento colado) e recomeça sem recarregar a página."
+        },
+        {
+          "type": "melhoria",
+          "text": "Mapa de vendas com o endereço de entrega do pedido (marketplace e loja sem cliente cadastrado), lido da Magazord aos poucos no último ano."
+        },
+        {
+          "type": "correcao",
+          "text": "Importação de tabela de frete: a cidade com preço próprio vale mais que a mesma cidade na lista da região (ex.: Expresso São Miguel, Gravataí e Cachoeirinha com o preço da unidade de Gravataí)."
+        },
+        {
+          "type": "correcao",
+          "text": "App de Cotação (e de Chat) instala no computador mesmo com outro app do CRM já instalado."
+        }
+      ]
+    },
+    {
       "version": "3.1.7",
       "date": "2026-12-03",
       "title": "Painel de fretes para decisão, app de Cotação e correções",
