@@ -59,8 +59,18 @@ interface AuditList {
   tolerance: number
   markup: number | null
   sums: { nota: number | null; cte: number | null; tabela: number | null }
+  sellers?: { markup: number; rows: SellerRow[] }
   causes: Record<string, string>
   items: Row[]
+}
+
+interface SellerRow {
+  seller: string | null
+  notas: number
+  abaixo: number
+  falta: number
+  acima: number
+  sobra: number
 }
 
 const STATUS_FILTER: Record<string, string> = { PENDENTE: 'A conferir', OK: 'Conferidos sem problema', DIVERGENTE: 'Com divergência', TODOS: 'Todos' }
@@ -221,6 +231,7 @@ function AuditPage() {
           <Stat label="Esperado pela tabela" value={money(data.sums.tabela)} />
         </div>
       )}
+      {data?.sellers && data.sellers.rows.length > 0 && <SellerSummary data={data.sellers} onPick={(v) => (setSeller(v), setPage(1))} />}
       {list.isLoading ? (
         <TableSkeleton />
       ) : list.error ? (
@@ -331,6 +342,60 @@ function AuditPage() {
         </>
       )}
       {open && data && <AuditDialog row={open} causes={data.causes} onClose={() => setOpen(null)} />}
+    </div>
+  )
+}
+
+/** Por vendedor, no período e filtros: notas CIF abaixo do CT-e + acréscimo (divergência) e acima (fica com ele). */
+function SellerSummary({ data, onPick }: { data: { markup: number; rows: SellerRow[] }; onPick: (seller: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const withDiff = data.rows.filter((r) => r.abaixo > 0).length
+  return (
+    <div className="rounded-lg border">
+      <button type="button" className="flex w-full items-center justify-between gap-2 p-3 text-left text-sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <span>
+          <span className="font-medium">Por vendedor</span>
+          <span className="text-muted-foreground"> · CT-e + {String(data.markup).replace('.', ',')}% · {withDiff} vendedor(es) com nota abaixo</span>
+        </span>
+        <ChevronDownIcon className={cn('size-4 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="border-t">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Vendedor</TableHead>
+                <TableHead className="text-right">Notas CIF com CT-e</TableHead>
+                <TableHead className="text-right">Abaixo do CT-e + {String(data.markup).replace('.', ',')}%</TableHead>
+                <TableHead className="text-right">Faltou cobrar</TableHead>
+                <TableHead className="text-right">Acima (sem divergência)</TableHead>
+                <TableHead className="text-right">Cobrado a mais</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.rows.map((r) => (
+                <TableRow key={r.seller ?? '-'}>
+                  <TableCell>
+                    {r.seller ? (
+                      <button type="button" className="text-left hover:underline" onClick={() => onPick(r.seller!)} title="Filtrar por este vendedor">
+                        {r.seller}
+                      </button>
+                    ) : (
+                      <span className="text-muted-foreground">Sem vendedor na nota</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{r.notas}</TableCell>
+                  <TableCell className={cn('text-right tabular-nums', r.abaixo > 0 && 'text-destructive')}>{r.abaixo}</TableCell>
+                  <TableCell className={cn('text-right tabular-nums', r.falta > 0 && 'text-destructive')}>{money(r.falta)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.acima}</TableCell>
+                  <TableCell className="text-right tabular-nums text-emerald-700 dark:text-emerald-400">{money(r.sobra)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <p className="px-3 pb-3 text-xs text-muted-foreground">Vale o período, a filial e as transportadoras escolhidos, em todas as situações de conferência. Clique no vendedor para filtrar a lista.</p>
+        </div>
+      )}
     </div>
   )
 }

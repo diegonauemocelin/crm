@@ -37,6 +37,8 @@ import { TabelasService } from './tabelas.service'
 import { TransportadorasService } from './transportadoras.service'
 import { IntegracoesService } from './integracoes.service'
 import { CteService } from './cte.service'
+import { MagazordService } from '../integracoes/magazord.service'
+import { parseFreightOptions } from '../assistente/frete'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const nullable = ValidateIf((_, v) => v !== null)
@@ -157,6 +159,18 @@ class SswDto {
 class BoxesDto {
   /** Lista completa das caixas (validada e limpa no serviço: cleanBoxes). */
   @IsArray() @ArrayMaxSize(50) list!: unknown[]
+}
+
+class MagazordFreightItemDto {
+  @IsString() @Length(1, 80) sku!: string
+  @IsInt() @Min(1) @Max(10_000) quantity!: number
+}
+
+class MagazordFreightDto {
+  @Matches(/^\d{5}-?\d{3}$/) cep!: string
+  /** Valor da NF: dividido entre as unidades como preço de cada uma (a loja usa no seguro/ad valorem). */
+  @IsNumber() @Min(0) @Max(100_000_000) cargoValue!: number
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => MagazordFreightItemDto) items!: MagazordFreightItemDto[]
 }
 
 class CampaignsDto {
@@ -459,6 +473,7 @@ export class FretesController {
     private readonly quotes: CotacaoService,
     private readonly online: IntegracoesService,
     private readonly ctes: CteService,
+    private readonly magazord: MagazordService,
   ) {}
 
   @Get('contexto')
@@ -491,6 +506,26 @@ export class FretesController {
   @HttpCode(200)
   seedUnits(@CurrentUser() user: AuthUser, @ReqContext() ctx: RequestCtx) {
     return this.painel.seedUsaparts(user, ctx)
+  }
+
+  /**
+   * Conferência com a loja: a mesma cotação simulada na Magazord (transportadoras integradas lá, ex.: Azul Cargo
+   * e-commerce), pelo peso e medidas do cadastro de cada SKU. Só consulta; não cria pedido.
+   */
+  @Post('magazord-frete')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async magazordFreight(@CurrentUser() user: AuthUser, @Body() d: MagazordFreightDto) {
+    if (!can(user.permissions, user.role.isSystem, 'fretes_cotacao', 'create')) throw new ForbiddenException('Você não tem permissão para esta ação.')
+    const units = d.items.reduce((s, i) => s + i.quantity, 0)
+    if (!units) throw new BadRequestException('Inclua os produtos (SKU) na cotação.')
+    const price = Math.round((d.cargoValue / units) * 100) / 100
+    try {
+      const raw = await this.magazord.simulateFreight(user.tenantId, d.cep, d.items.map((i) => ({ sku: i.sku.trim(), quantity: i.quantity, price })))
+      return { options: parseFreightOptions(raw).sort((a, b) => a.price - b.price) }
+    } catch (e) {
+      throw new BadRequestException((e as Error).message)
+    }
   }
 
   /** Peso e medidas do produto pelo SKU (cadastro da Magazord), para a cotação. */

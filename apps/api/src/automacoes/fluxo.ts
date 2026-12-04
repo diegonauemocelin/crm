@@ -61,6 +61,7 @@ export const RULE_TYPES = [
   'tem_telefone',
   'aceita_email',
   'regiao',
+  'respondeu_whatsapp',
 ] as const
 export type RuleType = (typeof RULE_TYPES)[number]
 
@@ -69,7 +70,8 @@ export interface Rule {
   /** Inverte a regra ("não tem a tag", "não comprou"). */
   negate?: boolean
   days?: number
-  /** abriu_email / clicou_email: o e-mail enviado por este fluxo (ultimo) ou qualquer e-mail. */
+  /** abriu_email / clicou_email: o e-mail enviado por este fluxo (ultimo) ou qualquer e-mail. respondeu_whatsapp: desde
+   *  que entrou neste fluxo (ultimo) ou nos últimos X dias (qualquer). */
   scope?: 'ultimo' | 'qualquer'
   tag?: string
   stage?: string
@@ -167,9 +169,9 @@ function cleanRule(raw: unknown): Rule | string {
   if (!RULE_TYPES.includes(r.type as RuleType)) return 'Condição com regra desconhecida.'
   const type = r.type as RuleType
   const out: Rule = { type, negate: r.negate === true }
-  if (type === 'abriu_email' || type === 'clicou_email') out.scope = r.scope === 'qualquer' ? 'qualquer' : 'ultimo'
-  // "O e-mail enviado por este fluxo" não tem prazo; as demais regras de tempo precisam dos dias.
-  if (['carrinho_abandonado', 'checkout_sem_compra', 'comprou', 'sem_visita', 'sem_interacao', 'abriu_email', 'clicou_email'].includes(type) && out.scope !== 'ultimo') {
+  if (type === 'abriu_email' || type === 'clicou_email' || type === 'respondeu_whatsapp') out.scope = r.scope === 'qualquer' ? 'qualquer' : 'ultimo'
+  // "O e-mail enviado por este fluxo" (ou "desde que entrou no fluxo") não tem prazo; as demais regras de tempo precisam dos dias.
+  if (['carrinho_abandonado', 'checkout_sem_compra', 'comprou', 'sem_visita', 'sem_interacao', 'abriu_email', 'clicou_email', 'respondeu_whatsapp'].includes(type) && out.scope !== 'ultimo') {
     const days = int(r.days, 1, 365)
     if (!days) return 'Informe os dias da condição (1 a 365).'
     out.days = days
@@ -357,12 +359,60 @@ export function fillMessage(template: string, v: { name: string | null; email: s
     .replaceAll('{automacao}', v.automation)
 }
 
-/** Mensagem de WhatsApp da automação: {nome} (primeiro nome) e {produto} (produto visto ou do carrinho). */
-export function fillWhatsapp(template: string, v: { name: string | null; product: string | null }) {
-  const first = (v.name ?? '').trim().split(/\s+/)[0] ?? ''
+/**
+ * Mensagem de WhatsApp da automação: {nome} (primeiro nome do lead), {produto} (produto visto ou do carrinho),
+ * {vendedor} (primeiro nome de quem atendeu, ou "a equipe") e {motivo} (motivo da perda do atendimento).
+ */
+export function fillWhatsapp(template: string, v: { name: string | null; product: string | null; seller?: string | null; reason?: string | null }) {
+  const first = (x: string | null | undefined) => (x ?? '').trim().split(/\s+/)[0] ?? ''
   return template
-    .replace(/\{nome\}/gi, first)
+    .replace(/\{nome\}/gi, first(v.name))
     .replace(/\{produto\}/gi, v.product ?? 'o produto')
+    .replace(/\{vendedor\}/gi, first(v.seller) || 'a equipe')
+    .replace(/\{motivo\}/gi, (v.reason ?? '').trim().toLowerCase())
+    .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([,.!?])/g, '$1')
     .trim()
+}
+
+/** Modelo pronto "Recuperar venda perdida": um clique cria o fluxo; a equipe só ajusta os textos e liga. */
+export function lostSalePreset(company: string) {
+  const trigger: Trigger = { type: 'resultado_atendimento', result: 'perda', lostReasonId: null, serviceKind: 'PRE_VENDAS' }
+  const stop = (id: string, days: number): Step => ({
+    id,
+    type: 'condicao',
+    match: 'qualquer',
+    rules: [{ type: 'comprou', days }, { type: 'respondeu_whatsapp', scope: 'ultimo' }],
+    yes: [{ id: `${id}-fim`, type: 'encerrar' }],
+    no: [],
+  })
+  const steps: Step[] = [
+    { id: 'esperar-1', type: 'esperar', amount: 3, unit: 'dias' },
+    stop('parar-1', 3),
+    {
+      id: 'whatsapp-1',
+      type: 'enviar_whatsapp',
+      numberId: null,
+      openRecord: false,
+      text: `Oi {nome}, tudo bem? Aqui é {vendedor}, da ${company}, que te atendeu. Conseguiu resolver a peça que você estava procurando? Se ainda precisar, posso rever a proposta com você.`,
+    },
+    { id: 'esperar-2', type: 'esperar', amount: 4, unit: 'dias' },
+    stop('parar-2', 7),
+    {
+      id: 'whatsapp-2',
+      type: 'enviar_whatsapp',
+      numberId: null,
+      openRecord: false,
+      text: 'Oi {nome}! Só passando para lembrar que seguimos à disposição. Se ainda precisar da peça, é só responder esta mensagem.',
+    },
+  ]
+  return {
+    name: 'Recuperar venda perdida',
+    description: 'Pré-venda marcada como perdida: WhatsApp em 3 dias e lembrete em 7. Sai do fluxo se o cliente responder no WhatsApp ou comprar.',
+    trigger,
+    steps,
+    reentry: 'apos_terminar' as const,
+    exitOnPurchase: true,
+    exitOnReply: true,
+  }
 }

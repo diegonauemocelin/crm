@@ -16,7 +16,7 @@ import { CteService } from './cte.service'
 import { compareFreight, type FreightFilter } from './confronto'
 import type { FreightCampaign } from './campanhas'
 import { agreementLabel } from './regras-nota'
-import { AUDIT_CAUSES, type AuditCause, type AuditStatus, auditHints, hasDifference, markupHint, suggestedCause } from './conferencia'
+import { AUDIT_CAUSES, type AuditCause, type AuditStatus, auditHints, DEFAULT_MARKUP, hasDifference, markupHint, suggestedCause } from './conferencia'
 
 export interface ShipmentInput {
   unitId: string
@@ -268,6 +268,8 @@ export class PedidosService {
     if (f.seller?.trim()) conds.push(Prisma.sql`n.seller = ${f.seller.trim()}`)
     if (f.from) conds.push(Prisma.sql`COALESCE(n."issuedAt", s."createdAt") >= ${new Date(`${f.from}T00:00:00-03:00`)}`)
     if (f.to) conds.push(Prisma.sql`COALESCE(n."issuedAt", s."createdAt") < ${new Date(new Date(`${f.to}T00:00:00-03:00`).getTime() + 86_400_000)}`)
+    // Resumo por vendedor: só período, filial, transportadora e vendedor (não depende da situação nem do filtro de diferença).
+    const sellerConds = [...conds]
     // Modalidade do frete na NF-e: CIF (0, a empresa paga a transportadora) é o padrão; FOB e demais, o cliente ou terceiro.
     const mode = f.mode ?? 'CIF'
     if (mode === 'CIF') conds.push(Prisma.sql`n."freightMode" = '0'`)
@@ -306,7 +308,7 @@ export class PedidosService {
       carrierId: string | null; status: string; expectedTotal: Prisma.Decimal | null; createdAt: Date; auditStatus: string | null; auditCause: string | null; auditNote: string | null; auditedByName: string | null; auditedAt: Date | null
       freightMode: string | null; freightValue: Prisma.Decimal | null; seller: string | null; issuedAt: Date | null; total: Prisma.Decimal | null; expected: Prisma.Decimal | null; numbers: string | null; rule: boolean | null; nfeValue: Prisma.Decimal | null; agreementId: string | null
     }
-    const [rows, totals] = await Promise.all([
+    const [rows, totals, bySeller] = await Promise.all([
       this.prisma.$queryRaw<Row[]>`
         SELECT s.id, s.code, s."unitId", s."orderNumber", s."invoiceNumber", s."customerName", s."destCity", s."destUf", s."carrierId", s.status, s."expectedTotal", s."createdAt",
           s."auditStatus", s."auditCause", s."auditNote", s."auditedByName", s."auditedAt",
@@ -317,6 +319,24 @@ export class PedidosService {
       this.prisma.$queryRaw<{ count: bigint; nota: Prisma.Decimal | null; cte: Prisma.Decimal | null; tabela: Prisma.Decimal | null }[]>`
         SELECT count(*) AS count, sum(CASE WHEN n."freightMode" = '0' THEN COALESCE(n."freightValue", 0) END) AS nota, sum(c.total) AS cte, sum(${ex}) AS tabela
         ${from}`,
+      // Por vendedor: notas CIF com CT-e abaixo do CT-e + acréscimo (divergência) e acima (fica com o vendedor).
+      this.prisma.$queryRaw<{ seller: string | null; notas: bigint; abaixo: bigint; falta: Prisma.Decimal | null; acima: bigint; sobra: Prisma.Decimal | null }[]>`
+        SELECT seller, count(*) AS notas,
+          count(*) FILTER (WHERE d < ${-tol}::numeric) AS abaixo, sum(-d) FILTER (WHERE d < ${-tol}::numeric) AS falta,
+          count(*) FILTER (WHERE d > ${tol}::numeric) AS acima, sum(d) FILTER (WHERE d > ${tol}::numeric) AS sobra
+        FROM (
+          SELECT n.seller, COALESCE(n."freightValue", 0) - round(c.total * ${1 + (markup ?? DEFAULT_MARKUP) / 100}::numeric, 2) AS d
+          FROM freight_shipments s
+          JOIN freight_nfes n ON n."tenantId" = s."tenantId" AND n.key = s."invoiceKey"
+          JOIN (
+            SELECT "shipmentId", sum(total) AS total, string_agg(number, ', ') AS numbers
+            FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' GROUP BY "shipmentId"
+          ) c ON c."shipmentId" = s.id
+          WHERE ${Prisma.join(sellerConds, ' AND ')} AND n."freightMode" = '0' AND c.total > 0
+        ) x
+        GROUP BY seller
+        ORDER BY falta DESC NULLS LAST, notas DESC
+        LIMIT 200`,
     ])
     const carriers = await this.prisma.freightCarrier.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } })
     const t = totals[0]
@@ -327,6 +347,10 @@ export class PedidosService {
       tolerance: tol,
       markup,
       sums: { nota: n(t?.nota ?? null), cte: n(t?.cte ?? null), tabela: n(t?.tabela ?? null) },
+      sellers: {
+        markup: markup ?? DEFAULT_MARKUP,
+        rows: bySeller.map((r) => ({ seller: r.seller, notas: Number(r.notas), abaixo: Number(r.abaixo), falta: n(r.falta) ?? 0, acima: Number(r.acima), sobra: n(r.sobra) ?? 0 })),
+      },
       causes: AUDIT_CAUSES,
       items: rows.map((r) => {
         const values = { freightMode: r.freightMode, nfeFreight: n(r.freightValue), cteTotal: n(r.total), tableExpected: n(r.expected), quoted: n(r.expectedTotal) }

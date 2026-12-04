@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BotIcon, Loader2Icon, MailIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { BotIcon, Loader2Icon, MailIcon, MessageCircleIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -48,6 +48,15 @@ function AutomationList() {
     onSuccess: (r) => navigate(`/automacoes/${r.id}`),
     onError: (err) => toast.error(errorMessage(err)),
   })
+  // Modelo pronto: cria o fluxo "Recuperar venda perdida" desligado, para conferir os textos e ligar.
+  const preset = useMutation({
+    mutationFn: () => api.post<{ id: string }>('/automacoes/modelo/venda-perdida'),
+    onSuccess: (r) => {
+      toast.success('Fluxo criado desligado. Confira os textos e ligue quando estiver pronto.')
+      navigate(`/automacoes/${r.id}`)
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  })
   const toggle = useMutation({
     mutationFn: (v: { id: string; active: boolean }) => api.post(`/automacoes/${v.id}/situacao`, { active: v.active }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['automacoes'] }),
@@ -66,6 +75,11 @@ function AutomationList() {
                 <MailIcon /> Modelos de e-mail
               </Link>
             </Button>
+            {can('automacoes', 'create') && (
+              <Button variant="outline" onClick={() => preset.mutate()} disabled={preset.isPending} title="Pré-venda perdida: WhatsApp em 3 dias e lembrete em 7; sai se o cliente responder ou comprar">
+                {preset.isPending ? <Loader2Icon className="animate-spin" /> : <MessageCircleIcon />} Recuperar venda perdida
+              </Button>
+            )}
             {can('automacoes', 'create') && (
               <Button onClick={() => setOpen(true)}>
                 <PlusIcon /> Novo fluxo

@@ -36,6 +36,18 @@ describe('diagnóstico das tabelas pelos CT-es', () => {
     expect(diagnoseCarrier(list).map((x) => x.code)).toContain('ICMS_A_MAIS')
   })
 
+  it('peso do CT-e bem abaixo do peso taxado da cotação: aponta a isenção de cubagem', () => {
+    const w = (expected: number, charged: number) => ({ allowed: 1, lines: [], notes: [], weights: { expected, charged } })
+    const light = [1, 2, 3].map(() => cte({ recSource: 'COTACAO', difference: -50, recDetail: w(78.73, 25.31) }))
+    const f = diagnoseCarrier(light).find((x) => x.code === 'PESO_MENOR')
+    expect(f).toMatchObject({ action: 'AJUSTAR', count: 3 })
+    expect(f!.detail).toContain('Isento de cubagem')
+    // Pela tabela (peso do próprio CT-e) ou com peso parecido, não aponta.
+    const byTable = [1, 2, 3].map(() => cte({ recSource: 'TABELA', recDetail: w(78.73, 25.31) }))
+    const same = [1, 2, 3].map(() => cte({ recSource: 'COTACAO', recDetail: w(26, 25.31) }))
+    expect(diagnoseCarrier([...byTable, ...same]).map((x) => x.code)).not.toContain('PESO_MENOR')
+  })
+
   it('taxa com outro nome vira ajuste de "Nomes no CT-e"; taxa sem par vira pedido', () => {
     const renamed = [1, 2, 3].map(() => cte({ lines: [{ name: 'TAXA EMEX', expected: null, charged: 12, difference: 12, status: 'NAO_PREVISTA' }, { name: 'Emergência', expected: 12, charged: null, difference: -12, status: 'NAO_COBRADA' }] }))
     const extra = [1, 2, 3].map(() => cte({ lines: [{ name: 'TDE', expected: null, charged: 30, difference: 30, status: 'NAO_PREVISTA' }] }))

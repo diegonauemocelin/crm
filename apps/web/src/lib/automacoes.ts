@@ -49,6 +49,7 @@ export type RuleType =
   | 'tem_telefone'
   | 'aceita_email'
   | 'regiao'
+  | 'respondeu_whatsapp'
 
 export interface Rule {
   type: RuleType
@@ -88,6 +89,8 @@ export interface Automation {
   steps: Step[]
   reentry: 'nunca' | 'apos_terminar'
   exitOnPurchase: boolean
+  /** Sai do fluxo quando o lead responde no WhatsApp. */
+  exitOnReply: boolean
   activatedAt: string | null
   createdAt: string
   updatedAt: string
@@ -119,6 +122,8 @@ export interface AutomationReport {
   errors: number
   emails: { sent: number; opened: number; clicked: number }
   sales: { orders: number; revenue: number; days: number }
+  /** Quem recebeu WhatsApp do fluxo, respondeu depois e comprou em até 30 dias. */
+  whatsapp?: { sent: number; replied: number; sold: number; revenue: number }
   steps: Record<string, Record<string, number>>
   runs: { id: string; status: RunStatus; stepId: string | null; nextRunAt: string | null; startedAt: string; finishedAt: string | null; exitReason: string | null; lead: { id: string; name: string | null; email: string | null } }[]
 }
@@ -175,6 +180,7 @@ export const RULES: { type: RuleType; label: string; negLabel: string; days?: bo
   { type: 'tem_telefone', label: 'Tem telefone', negLabel: 'Não tem telefone' },
   { type: 'aceita_email', label: 'Pode receber e-mail', negLabel: 'Não pode receber e-mail' },
   { type: 'regiao', label: 'Está na região', negLabel: 'Não está na região' },
+  { type: 'respondeu_whatsapp', label: 'Respondeu no WhatsApp', negLabel: 'Não respondeu no WhatsApp', days: true },
 ]
 export const RULE_INFO = Object.fromEntries(RULES.map((r) => [r.type, r])) as Record<RuleType, (typeof RULES)[number]>
 

@@ -18,6 +18,7 @@ class AutomationDto {
   @ApiProperty() @IsArray() steps!: unknown[]
   @ApiProperty() @IsIn(['nunca', 'apos_terminar']) reentry!: 'nunca' | 'apos_terminar'
   @ApiProperty() @IsBoolean() exitOnPurchase!: boolean
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() exitOnReply?: boolean
 }
 
 class ActiveDto {
@@ -41,6 +42,12 @@ export class AutomacoesController {
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateDto, @ReqContext() ctx: RequestCtx) {
     return this.automacoes.create(user, dto.name, ctx)
+  }
+
+  /** Cria o fluxo do modelo pronto (desligado, para conferir os textos e ligar). */
+  @Post('modelo/:modelo')
+  fromPreset(@CurrentUser() user: AuthUser, @Param('modelo') modelo: string, @ReqContext() ctx: RequestCtx) {
+    return this.automacoes.fromPreset(user, modelo, ctx)
   }
 
   @Get('opcoes')

@@ -1260,6 +1260,8 @@ model Automation {
   reentry        String    @default("nunca")
   /// Sai do fluxo quando o lead compra (pedido pago na loja ou compra no site).
   exitOnPurchase Boolean   @default(true)
+  /// Sai do fluxo quando o lead responde no WhatsApp (alguém já está conversando com ele).
+  exitOnReply    Boolean   @default(false)
   /// Só acontecimentos a partir daqui fazem o lead entrar (ligar o fluxo não puxa o passado).
   activatedAt    DateTime?
   createdById    String?   @db.Uuid
