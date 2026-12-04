@@ -784,6 +784,11 @@ model EcommerceOrder {
   channel     String?
   /// Itens e canal lidos do detalhe do pedido (vazio = ainda não buscado).
   itemsAt     DateTime?
+  /// Estado (UF) e cidade de entrega lidos do pedido; pedido de marketplace costuma vir sem cliente cadastrado.
+  state       String?   @db.Char(2)
+  city        String?
+  /// Endereço de entrega já procurado no detalhe do pedido (vazio = ainda não).
+  addressAt   DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
