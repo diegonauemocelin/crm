@@ -1,4 +1,5 @@
 import { ScreenGuard } from '@/components/page'
+import { NfeImportWatcher } from '@/components/fretes/nfe-importacao-aviso'
 import { WhatsNew } from '@/components/layout/whats-new'
 import { Fragment, useEffect } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
@@ -93,6 +94,7 @@ export function ModernLayout({ porSistema = false }: { porSistema?: boolean }) {
         <main className="flex-1 p-4 md:p-6">
           <SellerLinkWarning />
           <ChatNotifier />
+          <NfeImportWatcher />
           <AttendanceNotifier />
           <WhatsNew />
           <ScreenGuard>

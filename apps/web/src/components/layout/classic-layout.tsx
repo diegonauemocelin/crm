@@ -1,4 +1,5 @@
 import { ScreenGuard } from '@/components/page'
+import { NfeImportWatcher } from '@/components/fretes/nfe-importacao-aviso'
 import { WhatsNew } from '@/components/layout/whats-new'
 import { ChevronDownIcon, MenuIcon } from 'lucide-react'
 import { Fragment, useState } from 'react'
@@ -189,6 +190,7 @@ export function ClassicLayout() {
       <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-5">
         <SellerLinkWarning />
         <ChatNotifier />
+        <NfeImportWatcher />
         <AttendanceNotifier />
         <WhatsNew />
         <ScreenGuard>

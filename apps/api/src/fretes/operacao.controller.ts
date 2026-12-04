@@ -260,6 +260,11 @@ export class FretesOperacaoController {
     return this.nfes.history(user)
   }
 
+  @Get('nfe/importacoes/:id/situacao')
+  nfeImportStatus(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.nfes.importStatus(user, id)
+  }
+
   // ─────────── Pedidos ───────────
 
   @Get('pedidos')

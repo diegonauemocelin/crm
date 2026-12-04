@@ -8,6 +8,7 @@ import { api, errorMessage } from '@/lib/api'
 import { dateTime } from '@/lib/format'
 import { canRead, chooseFolder, folderSupported, forgetFolder, lastImport, newFiles, savedFolder, sendFiles } from '@/lib/pasta-nfe'
 import { cn } from '@/lib/utils'
+import { addPendingImport, useImportStatus, usePendingImports } from './nfe-importacao-aviso'
 
 interface Counts {
   novas: number
@@ -74,25 +75,45 @@ function Issues({ issues }: { issues: Issue[] }) {
  * Importação dos XMLs das NF-e de saída (o .zip do dia baixado do ERP): cria/completa os pedidos de frete pela chave e
  * casa os CT-es já recebidos. Arrastar e soltar ou escolher os arquivos; mostra o resumo e o histórico.
  */
+/** Importação em andamento: o progresso (notas lidas de quantas). O aviso de fim sai de qualquer tela. */
+function PendingLine({ id }: { id: string }) {
+  const s = useImportStatus(id).data
+  if (s && s.status !== 'RODANDO') return null
+  const pct = s && s.total ? Math.round((s.done / s.total) * 100) : null
+  return (
+    <div className="space-y-1.5 rounded-md border bg-muted/40 p-2 text-sm">
+      <p className="flex items-center gap-2">
+        <Loader2Icon className="size-4 animate-spin" />
+        {s ? `Importando ${s.done.toLocaleString('pt-BR')} de ${s.total.toLocaleString('pt-BR')} nota(s)…` : 'Importando em segundo plano…'} Pode fechar esta janela: avisamos quando terminar.
+      </p>
+      {pct !== null && (
+        <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ImportNfeDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<File[]>([])
   const [over, setOver] = useState(false)
   // Importação em segundo plano: acompanha pelo id até ela aparecer nas importações anteriores.
-  const [waiting, setWaiting] = useState<string | null>(null)
+  // O sistema acompanha de qualquer tela (NfeImportWatcher no layout) e avisa quando termina.
+  const pending = usePendingImports()
+  const [lastId, setLastId] = useState<string | null>(null)
+  const watch = (id: string) => {
+    addPendingImport(id)
+    setLastId(id)
+  }
   const history = useQuery({
     queryKey: ['fretes', 'nfe', 'importacoes'],
     queryFn: () => api.get<ImportRow[]>('/fretes/nfe/importacoes'),
-    refetchInterval: waiting ? 4000 : false,
+    refetchInterval: pending.length ? 4000 : false,
   })
-  const finished = waiting ? history.data?.find((h) => h.id === waiting) : undefined
-  useEffect(() => {
-    if (!finished) return
-    setWaiting(null)
-    void qc.invalidateQueries({ queryKey: ['fretes'] })
-    toast.success(`Importação concluída: ${finished.counts.novas} nota(s) nova(s), ${finished.counts.pedidosCriados} pedido(s) criado(s), ${finished.counts.ctesLigados} CT-e casado(s).`)
-  }, [finished, qc])
+  const finished = lastId ? history.data?.find((h) => h.id === lastId) : undefined
   const m = useMutation({
     mutationFn: () => {
       const fd = new FormData()
@@ -102,7 +123,7 @@ export function ImportNfeDialog({ onClose }: { onClose: () => void }) {
     onSuccess: (r) => {
       setFiles([])
       if (r.background) {
-        setWaiting(r.id)
+        watch(r.id)
         toast.info(r.message ?? 'Importando em segundo plano.')
         return
       }
@@ -153,7 +174,7 @@ export function ImportNfeDialog({ onClose }: { onClose: () => void }) {
         files,
         async (fd) => {
           const out = await api.post<{ id: string; background?: boolean }>('/fretes/nfe/importar', fd)
-          if (out.background) setWaiting(out.id)
+          if (out.background) watch(out.id)
         },
         (done, total) => setFolderBusy(`Enviando lote ${done} de ${total}…`),
       )
@@ -216,11 +237,9 @@ export function ImportNfeDialog({ onClose }: { onClose: () => void }) {
             </Button>
           </div>
         )}
-        {waiting && (
-          <p className="flex items-center gap-2 rounded-md border bg-muted/40 p-2 text-sm">
-            <Loader2Icon className="size-4 animate-spin" /> Importando em segundo plano… pode fechar esta janela; o resultado aparece em Importações anteriores.
-          </p>
-        )}
+        {pending.map((x) => (
+          <PendingLine key={x.id} id={x.id} />
+        ))}
         {(finished ?? (r?.counts ? r : null)) && (
           <div className="space-y-2">
             <Summary c={(finished ?? r)!.counts!} />
