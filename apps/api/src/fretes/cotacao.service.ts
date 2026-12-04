@@ -515,8 +515,13 @@ export class CotacaoService {
   private async prepare(user: Pick<AuthUser, 'tenantId'>, d: QuoteInput, simulation = false) {
     const unit = await this.prisma.unit.findFirst({ where: { id: d.unitId, tenantId: user.tenantId } })
     if (!unit) throw new BadRequestException('Filial de origem inválida.')
+    // Compra: a mercadoria sai do fornecedor (CEP de origem, obrigatório) e chega na filial. A UF de origem (ICMS
+    // interno ou interestadual) passa a ser a do fornecedor.
+    const purchase = d.operation === 'COMPRA'
+    if (purchase && !simulation && !normalizeCep(d.originZip)) throw new BadRequestException('Na cotação de compra, informe o CEP do fornecedor (de onde sai a mercadoria).')
     const originZip = normalizeCep(d.originZip || unit.zip)
     if (!originZip && !simulation) throw new BadRequestException(`Informe o CEP de origem (ou cadastre o CEP de expedição da filial ${unit.name}).`)
+    const originUf = purchase && originZip && originZip !== normalizeCep(unit.zip) ? ((await this.cep(originZip)).uf ?? unit.state) : unit.state
     const destZip = normalizeCep(d.destZip)
     if (!destZip) throw new BadRequestException('CEP de destino inválido.')
     let destCity = cleanText(d.destCity, 120) || null
@@ -539,7 +544,10 @@ export class CotacaoService {
     const quoteDate = d.quoteDate ? new Date(`${d.quoteDate}T00:00:00Z`) : todayUtc()
     if (Number.isNaN(quoteDate.getTime())) throw new BadRequestException('Data da cotação inválida.')
     const { internas } = await this.icmsRates(user.tenantId)
-    return { unit, originZip, destZip, destCity, destUf, measures: m, doc, quoteDate, internalRates: internas }
+    if (purchase && doc && doc.length !== 14) throw new BadRequestException('Na cotação de compra, o fornecedor é sempre pessoa jurídica: informe o CNPJ (CPF não vale).')
+    // Taxas por destinatário (TDA/TDE): na compra quem recebe é a própria filial.
+    const recipientDoc = purchase ? unit.cnpj?.replace(/\D/g, '') || null : doc
+    return { unit, originZip, originUf, purchase, recipientDoc, destZip, destCity, destUf, measures: m, doc, quoteDate, internalRates: internas }
   }
 
   /**
@@ -629,8 +637,8 @@ export class CotacaoService {
     if (r.restricted) return no('RESTRITO', `A transportadora marcou restrição de atendimento para este destino.${note ? ` ${note}` : ''}`)
     const fees = opts.fees ?? []
     if (fees.length) base.recipientFees = fees
-    const sameState = !!p.unit.state && !!p.destUf && p.unit.state === p.destUf
-    const res = calculate(componentsOf(v.components), settings, match, { cargoValue: d.cargoValue, totalValue: d.totalValue, personType: d.personType, measures: m, noInvoice: !!d.noInvoice, sameState, extraComponents: fees, originUf: p.unit.state, destUf: p.destUf, internalRates: p.internalRates, quoteDate: p.quoteDate.toISOString().slice(0, 10), redispatch: isRedispatchCity(note, p.destCity), ...(opts.icmsRate !== undefined ? { forceIcmsRate: opts.icmsRate } : {}) })
+    const sameState = !!p.originUf && !!p.destUf && p.originUf === p.destUf
+    const res = calculate(componentsOf(v.components), settings, match, { cargoValue: d.cargoValue, totalValue: d.totalValue, personType: d.personType, measures: m, noInvoice: !!d.noInvoice, sameState, extraComponents: fees, originUf: p.originUf, destUf: p.destUf, internalRates: p.internalRates, quoteDate: p.quoteDate.toISOString().slice(0, 10), redispatch: isRedispatchCity(note, p.destCity), ...(opts.icmsRate !== undefined ? { forceIcmsRate: opts.icmsRate } : {}) })
     base.weights = res.weights
     base.components = res.components
     base.warnings.push(...res.warnings)
@@ -743,7 +751,7 @@ export class CotacaoService {
     if (!p.originZip) return []
     const originCity = await this.originCity(p.unit, p.originZip, !!d.originZip)
     const quotes = await this.online
-      .quote(tenantId, p.originZip, p.destZip, { ...packageOf({ realWeight: p.measures.realWeight, volumes: d.volumes }, d.cargoValue), cubicM3: p.measures.cubicMeters, count: p.measures.quantity }, { senderDoc: p.unit.cnpj?.replace(/\D/g, '') || null, recipientDoc: p.doc }, { originCity, destCity: p.destCity })
+      .quote(tenantId, p.originZip, p.destZip, { ...packageOf({ realWeight: p.measures.realWeight, volumes: d.volumes }, d.cargoValue), cubicM3: p.measures.cubicMeters, count: p.measures.quantity }, p.purchase ? { senderDoc: p.doc, recipientDoc: p.unit.cnpj?.replace(/\D/g, '') || null } : { senderDoc: p.unit.cnpj?.replace(/\D/g, '') || null, recipientDoc: p.doc }, { originCity, destCity: p.destCity })
       .catch(() => [])
     return quotes.map((q) => {
       const ok = q.price !== null && !q.error
@@ -873,7 +881,7 @@ export class CotacaoService {
   }
 
   /** Taxas das listas que valem para este envio: pelo CPF/CNPJ do destinatário ou pelo destino (cidade, CEP, região, UF). */
-  private async feesFor(carrierIds: string[], p: { doc: string | null; destZip: string; destCity: string | null; destUf: string | null }) {
+  private async feesFor(carrierIds: string[], p: { recipientDoc: string | null; destZip: string; destCity: string | null; destUf: string | null }) {
     if (!carrierIds.length) return []
     const zip = Number(p.destZip)
     const ibge = p.destUf && p.destCity ? ibgeByCity(p.destUf, p.destCity) : null
@@ -882,7 +890,7 @@ export class CotacaoService {
       where: {
         carrierId: { in: carrierIds },
         OR: [
-          ...(p.doc ? [{ doc: p.doc }] : []),
+          ...(p.recipientDoc ? [{ doc: p.recipientDoc }] : []),
           ...(ibge ? [{ doc: null, ibge }] : []),
           ...(Number.isFinite(zip) ? [{ doc: null, cepStart: { lte: zip }, cepEnd: { gte: zip } }] : []),
           ...(regions.length ? [{ doc: null, region: { in: [...new Set(regions.map((r) => r.code))] } }] : []),
@@ -919,6 +927,8 @@ export class CotacaoService {
     // CPF informado é pessoa física; CNPJ, jurídica (vale o documento, não o botão). Sem documento, vale o escolhido.
     const docDigits = (d.customerDoc ?? '').replace(/\D/g, '').length
     if (docDigits === 11 || docDigits === 14) d = { ...d, personType: docDigits === 11 ? 'PF' : 'PJ' }
+    // Compra: quem recebe é a própria filial (pessoa jurídica).
+    if (d.operation === 'COMPRA') d = { ...d, personType: 'PJ' }
     const p = await this.step('dados do envio e CEP', this.prepare(user, d))
     const sib = await this.siblingUnits(user.tenantId, p.unit.id)
     const tables = await this.step('tabelas da filial', this.prisma.freightTable.findMany({
@@ -939,7 +949,7 @@ export class CotacaoService {
     const notServed = await this.notServed(tables.filter((t) => t.carrier.onlyListedCities).map((t) => t.carrierId), p)
     const [fees, withLists] = await this.step('taxas por destinatário', Promise.all([
       this.feesFor(carrierIds, p),
-      p.doc ? Promise.resolve([]) : this.prisma.freightRecipientFee.groupBy({ by: ['carrierId'], where: { carrierId: { in: carrierIds }, doc: { not: null } }, _count: { _all: true } }),
+      p.recipientDoc ? Promise.resolve([]) : this.prisma.freightRecipientFee.groupBy({ by: ['carrierId'], where: { carrierId: { in: carrierIds }, doc: { not: null } }, _count: { _all: true } }),
     ]))
     // Até 6 tabelas ao mesmo tempo (o banco atende poucas consultas por vez) e cada uma com limite próprio: a tabela que
     // demorar sai como erro, sem derrubar a cotação das outras.
@@ -1061,6 +1071,8 @@ export class CotacaoService {
       goodsType: d.goodsType ?? null,
       noInvoice: !!d.noInvoice,
       quoteDate: iso(p.quoteDate),
+      // Compra: origem no fornecedor (a UF de origem vem do CEP dele); refazer o cálculo usa a mesma regra.
+      ...(p.purchase ? { operation: 'COMPRA' as const } : {}),
     }
   }
 
@@ -1078,7 +1090,7 @@ export class CotacaoService {
     const mode = user.role.isSystem ? 'AMBOS' : ((await this.prisma.role.findUnique({ where: { id: user.role.id }, select: { freightQuoteMode: true } }))?.freightQuoteMode ?? 'AMBOS')
     const operation: 'VENDA' | 'COMPRA' = mode === 'VENDA' || mode === 'COMPRA' ? mode : d.operation === 'COMPRA' ? 'COMPRA' : 'VENDA'
     if (d.operation && d.operation !== operation) throw new ForbiddenException(`Seu perfil só faz cotação de ${operation === 'COMPRA' ? 'compra' : 'venda'}.`)
-    d = { ...d, operation }
+    d = { ...d, operation, ...(operation === 'COMPRA' ? { personType: 'PJ' as const } : {}) }
     // CPF é pessoa física e CNPJ, jurídica: a cotação guarda o tipo do documento informado.
     const docLen = (d.customerDoc ?? '').replace(/\D/g, '').length
     if (docLen === 11 || docLen === 14) d = { ...d, personType: docLen === 11 ? 'PF' : 'PJ' }
@@ -1388,7 +1400,7 @@ export class CotacaoService {
     // origem do CT-e. Assim a tabela cadastrada para a Matriz confere o CT-e que caiu no E-commerce.
     const siblings = new Set(await this.siblingUnits(user.tenantId, d.unitId, d.originCity, d.originUf))
     const tables = all.filter((t) => !t.unitIds.length || t.unitIds.some((id) => siblings.has(id)))
-    const fees = await this.feesFor([d.carrierId], { doc: d.recipientDoc, destZip: p.destZip, destCity: p.destCity, destUf: p.destUf })
+    const fees = await this.feesFor([d.carrierId], { recipientDoc: d.recipientDoc, destZip: p.destZip, destCity: p.destCity, destUf: p.destUf })
     // Versão de cada tabela na data do CT-e: a última publicada até lá, ou uma publicada depois que corrige a anterior
     // e vale desde uma data (ctesFrom) até o CT-e.
     const versions = pickVersionsAt(await this.prisma.freightTableVersion.findMany({ where: { tableId: { in: tables.map((t) => t.id) }, publishedAt: { not: null } }, select: { id: true, tableId: true, publishedAt: true, ctesFrom: true } }), d.date)
