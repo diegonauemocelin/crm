@@ -1295,8 +1295,65 @@ function NewQuote() {
         </Card>
       </form>
       {quote && <QuoteView quote={quote} onChange={setQuote} />}
+      {quote && <MagazordCheck key={quote.id ?? 'q'} destZip={destZip} cargoValue={cargoValue} volumes={volumes} />}
       <InternationalQuote defaultUnit={unitId || active.unitId || ctx?.units[0]?.id || ''} units={(ctx?.units ?? []).filter((u) => u.active)} />
     </div>
+  )
+}
+
+/**
+ * Conferência com a loja virtual: a mesma cotação simulada na Magazord (onde a Azul Cargo e outras transportadoras estão
+ * integradas), pelos produtos (SKU) da cotação, o CEP e o valor da NF. Só consulta.
+ */
+function MagazordCheck({ destZip, cargoValue, volumes }: { destZip: string; cargoValue: number | null; volumes: VolumeRow[] }) {
+  const items = volumes
+    .filter((v) => v.product?.sku && v.product.sku !== 'embalagem' && !/^caixa/i.test(v.product.name))
+    .map((v) => ({ sku: v.product!.sku, quantity: Math.max(1, Math.round(Number(v.quantity) || 1)) }))
+  const check = useMutation({
+    mutationFn: () => api.post<{ options: { name: string; price: number; days: number | null }[] }>('/fretes/magazord-frete', { cep: destZip, cargoValue: cargoValue ?? 0, items }),
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">Conferir na Magazord</p>
+            <p className="text-xs text-muted-foreground">
+              {items.length
+                ? `Simula na loja os mesmos ${items.length} produto(s), o CEP e o valor da NF, com as transportadoras integradas lá (ex.: Azul Cargo e-commerce). A loja usa o peso e as medidas do cadastro de cada produto, não as caixas digitadas.`
+                : 'Para comparar com a loja, a cotação precisa dos produtos (SKU): adicione pelo SKU ou pelo orçamento do Tcar.'}
+            </p>
+          </div>
+          <Button type="button" variant="outline" disabled={!items.length || check.isPending || destZip.replace(/\D/g, '').length !== 8} onClick={() => check.mutate()}>
+            {check.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <RefreshCwIcon aria-hidden />} Simular na Magazord
+          </Button>
+        </div>
+        {check.data &&
+          (check.data.options.length ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Opção na loja</TableHead>
+                  <TableHead className="text-right">Valor</TableHead>
+                  <TableHead className="text-right">Prazo</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {check.data.options.map((o, k) => (
+                  <TableRow key={k}>
+                    <TableCell>{o.name}</TableCell>
+                    <TableCell className="text-right tabular-nums">{money(o.price)}</TableCell>
+                    <TableCell className="text-right">{o.days != null ? `${o.days} dia(s) útil(eis)` : '—'}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="text-sm text-muted-foreground">A Magazord não devolveu opções de frete para estes produtos e CEP.</p>
+          ))}
+      </CardContent>
+    </Card>
   )
 }
 

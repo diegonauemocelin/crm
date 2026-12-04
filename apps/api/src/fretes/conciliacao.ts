@@ -53,6 +53,8 @@ export interface RecResult {
   allowed: number
   lines: RecLine[]
   notes: string[]
+  /** Peso taxado esperado (cotação/tabela) e o do CT-e, para o diagnóstico ver cubagem e isenção. */
+  weights?: { expected: number | null; charged: number | null }
 }
 
 /** Nome comparável: "FRETE PESO", "Frete peso" e "FRETE_PESO" viram FRETEPESO. */
@@ -137,5 +139,6 @@ export function reconcile(expected: ExpectedRef, cte: ChargedCte, tol: Tolerance
     allowed,
     lines,
     notes,
+    weights: { expected: expected.weight ?? null, charged: cte.weight ?? null },
   }
 }

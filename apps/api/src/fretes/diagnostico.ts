@@ -24,7 +24,10 @@ export interface DiagCte {
     allowed?: number
     lines?: { name: string; expected: number | null; charged: number | null; difference: number; status: string }[]
     notes?: string[]
+    weights?: { expected: number | null; charged: number | null }
   } | null
+  /** De onde veio o esperado: COTACAO, TABELA, API, REGRA_NF. */
+  recSource?: string | null
 }
 
 /** AJUSTAR: corrigir no CRM. PEDIR: falar com a transportadora. CONFERIR: olhar caso a caso. */
@@ -133,7 +136,7 @@ export function diagnoseCarrier(list: DiagCte[]): DiagFinding[] {
     if (best && best[1] >= e.ctes.length * 0.5)
       out.push({ code: `NOME_${key}`, action: 'AJUSTAR', title: `"${e.name}" no CT-e é o componente "${best[0]}" da tabela`, detail: `Em ${best[1]} CT-e(s) o valor bate com "${best[0]}". Na aba Componentes, escreva "${e.name}" em "Nomes no CT-e" desse componente.`, count: e.ctes.length, examples: ex(e.ctes), fix: { kind: 'CTE_NAME', component: best[0], cteName: e.name, label: `Pôr "${e.name}" em "Nomes no CT-e" do componente "${best[0]}"` } })
     else
-      out.push({ code: `TAXA_${key}`, action: 'PEDIR', title: `Taxa "${e.name}" cobrada e fora da tabela`, detail: `${e.ctes.length} CT-e(s), em média ${brl(avg)}. Se foi combinada, inclua o componente na tabela; se não, conteste com a transportadora.`, count: e.ctes.length, examples: ex(e.ctes), fix: { kind: 'ADD', name: e.name, value: round2(median(e.values)), label: `Criar o componente "${e.name}" com ${brl(round2(median(e.values)))} (valor mais comum nos CT-es)` } })
+      out.push({ code: `TAXA_${key}`, action: 'PEDIR', title: `Taxa "${e.name}" cobrada e fora da tabela`, detail: `${e.ctes.length} CT-e(s), em média ${brl(avg)}, ${brl(round2(e.values.reduce((t, v) => t + v, 0)))} no período. Se foi combinada, inclua o componente na tabela; se não, conteste com a transportadora.`, count: e.ctes.length, examples: ex(e.ctes), fix: { kind: 'ADD', name: e.name, value: round2(median(e.values)), label: `Criar o componente "${e.name}" com ${brl(round2(median(e.values)))} (valor mais comum nos CT-es)` } })
   }
 
   // 5) Componente cobrado sempre acima (ou abaixo) da tabela: reajuste não informado ou tabela desatualizada.
@@ -192,6 +195,18 @@ export function diagnoseCarrier(list: DiagCte[]): DiagFinding[] {
   const weight = reconciled.filter((c) => c.recTypes.includes('DIVERGENCIA_PESO'))
   if (weight.length >= MIN)
     out.push({ code: 'PESO', action: 'CONFERIR', title: 'Peso do CT-e maior que o da cotação', detail: `${weight.length} CT-e(s). Confira o peso e as medidas cadastrados dos produtos e o fator de cubagem da tabela (a transportadora pode cobrar pelo cubado).`, count: weight.length, examples: ex(weight) })
+
+  // 7b) Peso do CT-e bem abaixo do peso taxado da cotação: a transportadora não cubou (isenção de cubagem que falta na
+  //     tabela, fator de cubagem maior que o dela ou medidas dos produtos exageradas).
+  const light = reconciled.filter((c) => {
+    const w = c.recDetail?.weights
+    return c.recSource === 'COTACAO' && !!w?.expected && !!w.charged && w.charged < w.expected * 0.85 && w.expected - w.charged >= 1
+  })
+  if (light.length >= MIN) {
+    const avgExp = light.reduce((s, c) => s + (c.recDetail!.weights!.expected ?? 0), 0) / light.length
+    const avgCte = light.reduce((s, c) => s + (c.recDetail!.weights!.charged ?? 0), 0) / light.length
+    out.push({ code: 'PESO_MENOR', action: 'AJUSTAR', title: 'A transportadora cobra por um peso menor que o da cotação', detail: `Em ${light.length} CT-e(s) o peso do CT-e (média ${avgCte.toFixed(1).replace('.', ',')} kg) ficou bem abaixo do peso taxado da cotação (média ${avgExp.toFixed(1).replace('.', ',')} kg): ela não cubou essas cargas e a cotação sai mais cara. Confira nos parâmetros da versão da tabela o "Isento de cubagem até (m³)" (ex.: 0,30) e o fator de cubagem, e as medidas cadastradas dos produtos.`, count: light.length, examples: ex(light) })
+  }
 
   // 8) Sem referência: por que nenhuma tabela calculou.
   const noRef = list.filter((c) => c.recStatus === 'SEM_REFERENCIA')

@@ -189,6 +189,9 @@ describe('fretes: layouts reais das transportadoras', () => {
     expect(r.rules.filter((x) => x.uf === 'MT').map((x) => [x.weightMin, x.weightMax, x.values.freight])).toEqual([[0, 5, 71.28], [5, 10, 83.16], [10, 30, 95.04]])
     expect(r.rules.find((x) => x.uf === 'SC')!.values).toMatchObject({ freight_value: 0.5724, over_weight: 1.08816 })
     expect(tableNotes([{ rows: [['ICMS', 'Já incluso no valor do frete calculado pela tabela'], ['Cubagem', '300,00 kg/m³']] }])).toEqual({ icmsIncluded: true, cubage: 300 })
+    // Expresso São Miguel: "Merc. volumosa: 265Kg/m³; Isento fator cubagem até 0,30 M3".
+    expect(tableNotes([{ rows: [['- Merc. volumosa: 265Kg/m³; Isento fator cubagem até 0,30 M3']] }])).toEqual({ icmsIncluded: false, cubage: 265, cubageExemptM3: 0.3 })
+    expect(tableNotes([{ rows: [['3) Parâmetros da versão: cubagem 265 kg/m³ (isento até 0,30 m³).']] }])).toEqual({ icmsIncluded: false, cubage: 265, cubageExemptM3: 0.3 })
   })
 
   it('São Miguel: o fator de cubagem (MERC. VOLUMOSA kg³) vira parâmetro da versão', () => {

@@ -300,10 +300,10 @@ export class ImportacaoService {
         // Observações da proposta (em qualquer aba): ICMS já incluso no frete e cubagem em kg/m³.
         const notes = tableNotes(sheets)
         const factor = (sh ? cubageFactorOf(sh.rows[d.headerRow - 1] ?? [], sh.rows.slice(d.headerRow)) : null) ?? notes.cubage
-        if (factor || notes.icmsIncluded) {
+        if (factor || notes.icmsIncluded || notes.cubageExemptM3) {
           await tx.freightTableVersion.update({
             where: { id: target.id },
-            data: { settings: { ...((target.settings ?? DEFAULT_SETTINGS) as object), ...(factor ? { cubageFactor: factor } : {}), ...(notes.icmsIncluded ? { icmsMode: 'INFORMATIVO' } : {}) } as Prisma.InputJsonValue },
+            data: { settings: { ...((target.settings ?? DEFAULT_SETTINGS) as object), ...(factor ? { cubageFactor: factor } : {}), ...(notes.cubageExemptM3 ? { cubageExemptM3: notes.cubageExemptM3 } : {}), ...(notes.icmsIncluded ? { icmsMode: 'INFORMATIVO' } : {}) } as Prisma.InputJsonValue },
           })
         }
         await tx.freightTableVersion.update({

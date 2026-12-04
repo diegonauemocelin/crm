@@ -130,4 +130,29 @@ describe('automação com WhatsApp e produtos vistos', () => {
     expect(fillWhatsapp('Oi {nome}, vi que você olhou {produto}. Posso ajudar?', { name: 'Maria Souza', product: 'Filtro 1R-0750' })).toBe('Oi Maria, vi que você olhou Filtro 1R-0750. Posso ajudar?')
     expect(fillWhatsapp('Oi {nome}, {produto}!', { name: null, product: null })).toBe('Oi, o produto!')
   })
+
+  it('WhatsApp: {vendedor} e {motivo}', async () => {
+    const { fillWhatsapp } = await import('../src/automacoes/fluxo')
+    expect(fillWhatsapp('Aqui é {vendedor}, sobre {motivo}.', { name: 'Ana', product: null, seller: 'João Silva', reason: 'Preço' })).toBe('Aqui é João, sobre preço.')
+    expect(fillWhatsapp('Aqui é {vendedor}, sobre {motivo}.', { name: 'Ana', product: null })).toBe('Aqui é a equipe, sobre.')
+  })
+
+  it('condição "respondeu no WhatsApp": desde que entrou no fluxo ou nos últimos X dias', () => {
+    const steps = (rule: object) => [{ id: 'c', type: 'condicao', match: 'todas', rules: [rule], yes: [], no: [] }]
+    const a = cleanSteps(steps({ type: 'respondeu_whatsapp' }))
+    expect(a).toEqual({ steps: [expect.objectContaining({ rules: [{ type: 'respondeu_whatsapp', negate: false, scope: 'ultimo' }] })] })
+    expect(cleanSteps(steps({ type: 'respondeu_whatsapp', scope: 'qualquer' }))).toEqual({ error: 'Informe os dias da condição (1 a 365).' })
+    const b = cleanSteps(steps({ type: 'respondeu_whatsapp', scope: 'qualquer', days: 7 }))
+    expect('steps' in b && (b.steps[0] as Extract<Step, { type: 'condicao' }>).rules[0]).toMatchObject({ scope: 'qualquer', days: 7 })
+  })
+
+  it('modelo "Recuperar venda perdida" passa na validação do fluxo', async () => {
+    const { lostSalePreset } = await import('../src/automacoes/fluxo')
+    const p = lostSalePreset('Usaparts')
+    expect(cleanTrigger(p.trigger)).toEqual({ trigger: { type: 'resultado_atendimento', result: 'perda', lostReasonId: null, serviceKind: 'PRE_VENDAS' } })
+    const s = cleanSteps(p.steps)
+    expect('steps' in s && allSteps(s.steps).filter((x) => x.type === 'enviar_whatsapp')).toHaveLength(2)
+    expect(p.exitOnReply).toBe(true)
+    expect(JSON.stringify(p.steps)).toContain('da Usaparts')
+  })
 })
