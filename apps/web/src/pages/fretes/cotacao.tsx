@@ -751,15 +751,19 @@ function FormStep({ n, icon: Icon, title }: { n: number; icon: typeof MapPinIcon
 }
 
 export function FretesCotacaoPage() {
+  // Cada "Nova cotação" (botão ou menu) é uma navegação nova: o formulário recomeça do zero, sem recarregar a página.
+  const location = useLocation()
   return (
     <RequirePermission module="fretes_cotacao" action="create">
-      <NewQuote />
+      <NewQuote key={location.key} />
     </RequirePermission>
   )
 }
 
 function NewQuote() {
   const base = useQuoteBase()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
   const active = useActiveUnit()
   const ctx = active.ctx.data
   const { can, me } = useAuth()
@@ -1265,7 +1269,19 @@ function NewQuote() {
               </div>
             )}
 
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto"
+                title="Limpar tudo e começar outra cotação (sem recarregar a página)"
+                onClick={() => {
+                  navigate(pathname)
+                  window.scrollTo({ top: 0, behavior: 'smooth' })
+                }}
+              >
+                <PlusIcon aria-hidden /> Nova cotação
+              </Button>
               {quote && (
                 <Button type="button" variant="outline" onClick={() => calc.mutate()} disabled={calc.isPending}>
                   <RefreshCwIcon aria-hidden /> Recalcular
