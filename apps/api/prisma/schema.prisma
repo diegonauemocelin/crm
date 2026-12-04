@@ -4590,3 +4590,71 @@ model MachineReminder {
   @@index([machineId])
   @@map("machine_reminders")
 }
+
+/// Garantia e devolução: chamado aberto a partir da conversa do cliente (pedido, NF, peça, fotos e defeito).
+model WarrantyClaim {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  /// Número do chamado na empresa (1, 2, 3...).
+  number         Int
+  /// GARANTIA (defeito) ou DEVOLUCAO (arrependimento, peça errada).
+  kind           String    @default("GARANTIA")
+  /// ANALISE, FORNECEDOR, SOLUCAO (troca ou reembolso) e ENCERRADO.
+  stage          String    @default("ANALISE")
+  /// No fim: TROCA, REEMBOLSO, CONSERTO, CREDITO ou NEGADO.
+  outcome        String?
+  leadId         String?   @db.Uuid
+  conversationId String?   @db.Uuid
+  customerName   String?
+  phone          String?
+  zip            String?
+  orderCode      String?
+  invoiceNumber  String?
+  sku            String?
+  partName       String
+  partBrand      String?
+  supplier       String?
+  machine        String?
+  quantity       Int       @default(1)
+  defect         String
+  /// Motivo: DEFEITO, PECA_ERRADA, AVARIA_TRANSPORTE, ARREPENDIMENTO, FALTA, OUTRO.
+  reason         String    @default("DEFEITO")
+  fileIds        String[]
+  notes          String?
+  /// Cotação do frete de volta (Fretes), quando houver.
+  freightQuoteId String?   @db.Uuid
+  freightValue   Decimal?  @db.Decimal(12, 2)
+  refundValue    Decimal?  @db.Decimal(12, 2)
+  /// Avisar o cliente pelo WhatsApp a cada etapa.
+  notify         Boolean   @default(true)
+  assignedUserId String?   @db.Uuid
+  createdById    String?   @db.Uuid
+  createdByName  String?
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  events WarrantyEvent[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, stage])
+  @@index([tenantId, createdAt])
+  @@index([leadId])
+  @@map("warranty_claims")
+}
+
+/// Histórico do chamado: mudança de etapa, nota interna e aviso enviado ao cliente.
+model WarrantyEvent {
+  id        String        @id @default(uuid()) @db.Uuid
+  claimId   String        @db.Uuid
+  claim     WarrantyClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  stage     String?
+  text      String
+  /// Aviso que foi para o cliente pelo WhatsApp (ou o motivo de não ter ido).
+  notice    String?
+  userName  String?
+  createdAt DateTime      @default(now())
+
+  @@index([claimId, createdAt])
+  @@map("warranty_events")
+}

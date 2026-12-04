@@ -1033,6 +1033,37 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'garantia',
+    title: 'Garantia e devoluções',
+    module: 'garantia',
+    routes: ['/pos-vendas/garantia'],
+    purpose: 'Organiza os pedidos de garantia e devolução: cada caso vira um chamado com número, etapa, fotos, histórico e aviso ao cliente.',
+    howItWorks: 'O chamado nasce na conversa do cliente (botão Garantia no chat), com pedido, nota fiscal, peça, fotos da conversa e o defeito. Ele passa pelas etapas Em análise, Com o fornecedor, Troca ou reembolso e Encerrado. A cada mudança, o cliente recebe um aviso pelo WhatsApp, pelo mesmo número da conversa. O frete de volta é cotado na Cotação de frete (já vem preenchido como compra, do CEP do cliente para a filial). O relatório mostra os defeitos por marca, peça, fornecedor e motivo.',
+    lessons: [
+      {
+        id: 'garantia.abrir',
+        title: 'Abrir um chamado pela conversa',
+        steps: [
+          'Na conversa do cliente, clique em Garantia.',
+          'Escolha garantia ou devolução e o motivo; preencha pedido, nota fiscal, peça, marca, fornecedor e o defeito.',
+          'Toque nas fotos da peça que o cliente mandou para anexar ao chamado.',
+          'Clique em Abrir chamado: o cliente recebe o número do chamado pelo WhatsApp (se o aviso estiver ligado).',
+        ],
+      },
+      {
+        id: 'garantia.etapas',
+        title: 'Andar com o chamado',
+        steps: [
+          'Abra Atendimento e Vendas → Garantia e devoluções e clique no chamado.',
+          'Em Mudar a etapa, escolha a próxima. Em Troca ou reembolso e em Encerrado, escolha a solução.',
+          'Use Cotar frete de volta para trazer a peça e anote o frete e o reembolso pagos.',
+          'Notas internas ficam só no histórico; o cliente não vê.',
+        ],
+        tip: 'Os textos dos avisos ficam na aba Avisos ao cliente.',
+      },
+    ],
+  },
+  {
     key: 'recompra',
     title: 'Frota do cliente e recompra',
     module: 'pos_vendas',

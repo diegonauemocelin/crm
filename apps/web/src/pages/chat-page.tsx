@@ -7,6 +7,7 @@ import { type ChatService, LastSeller, quickPrefill, ServiceButtons, StageBadge,
 import { type ChatClient, ClientButton, ClientInfo } from '@/components/chat/cliente-chat'
 import { ClientPanel } from '@/components/chat/painel-cliente'
 import { FleetButton, FleetInfo } from '@/components/frota/frota'
+import { WarrantyButton } from '@/components/garantia/garantia'
 import { ContactBubble, ShareContactButton } from '@/components/chat/compartilhar-contato'
 import { ForwardDialog } from '@/components/chat/encaminhar'
 import { ToCallPanel } from '@/components/chat/para-chamar'
@@ -717,6 +718,7 @@ export function ThreadView({ id, onBack, monitor = false, compact = false }: { i
       {d.conversation.category === 'CLIENTE' && <ServiceButtons service={d.service} contact={{ name: d.lead?.name ?? d.conversation.name, phone: d.conversation.phone, email: d.lead?.email }} prefill={novo ? () => quickPrefill({ name: d.lead?.name ?? d.conversation.name, phone: d.conversation.phone, email: d.lead?.email }, messages, options.data) : undefined} />}
       {!monitor && <LabelPicker conversationId={d.conversation.id} value={d.conversation.labels ?? []} />}
       {d.conversation.category === 'CLIENTE' && <FleetButton conversationId={d.conversation.id} readOnly={monitor} />}
+      {!monitor && d.conversation.category === 'CLIENTE' && <WarrantyButton conversationId={d.conversation.id} />}
       {!monitor && can('chat', 'edit') && d.conversation.category === 'CLIENTE' && <ClientButton conversationId={d.conversation.id} client={d.client} lastSeller={d.service?.lastSeller?.name} />}
       {can('monitoramento', 'create') && <NoteButton conversationId={d.conversation.id} monitor={monitor} />}
       {!monitor && can('chat', 'create') && d.conversation.jid.endsWith('@lid') && !d.conversation.phone && <MergeButton conversationId={d.conversation.id} />}
