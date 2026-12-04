@@ -14,6 +14,8 @@ import { addBusinessDays } from './motor'
 import { todayUtc } from './tabelas.service'
 import { CteService } from './cte.service'
 import { compareFreight, type FreightFilter } from './confronto'
+import type { FreightCampaign } from './campanhas'
+import { agreementLabel } from './regras-nota'
 import { AUDIT_CAUSES, type AuditCause, type AuditStatus, auditHints, hasDifference, markupHint, suggestedCause } from './conferencia'
 
 export interface ShipmentInput {
@@ -231,15 +233,38 @@ export class PedidosService {
    * Conferência de frete: por pedido, frete cobrado na nota, cobrado no CT-e (soma dos não cancelados) e esperado pela
    * tabela do CRM; "Só com diferença" traz só os que têm diferença além da folga da conciliação.
    */
-  async freightAudit(user: AuthUser, f: { unitId?: string; carrierId?: string; seller?: string; from?: string; to?: string; status?: 'PENDENTE' | 'OK' | 'DIVERGENTE' | 'TODOS'; mode?: 'CIF' | 'FOB' | 'TODOS'; onlyDiff?: boolean; markup?: number; search?: string; page?: number }) {
+  async freightAudit(user: AuthUser, f: { unitId?: string; carrierId?: string | string[]; seller?: string; from?: string; to?: string; status?: 'PENDENTE' | 'OK' | 'DIVERGENTE' | 'TODOS'; mode?: 'CIF' | 'FOB' | 'TODOS'; onlyDiff?: boolean; markup?: number; search?: string; page?: number }) {
     assertCan(user, 'fretes_pedidos', 'view')
     const rec = await this.cteService.recSettings(user.tenantId)
     const tol = rec.nfeValor
+    const ruleTol = rec.valor
+    // Acordos com transportadoras que validam na conferência (campanha ACORDO_CTE, ex.: Zanotelli 5% da NF): o esperado
+    // do pedido passa a ser o do acordo (o da cidade antes do da UF, antes do geral), no lugar do esperado pela tabela.
+    const rank = (c: FreightCampaign) => (c.cities.length ? 0 : c.ufs.length ? 1 : 2)
+    const agreements = (await this.cteService.campaigns(user.tenantId)).filter((c) => c.active && c.mode === 'ACORDO_CTE' && (c.validateIn ?? ['CONCILIACAO', 'CONFERENCIA']).includes('CONFERENCIA')).sort((a, b) => rank(a) - rank(b))
+    const ACCENTS = 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéèêëíìîïóòôõöúùûüç'
+    const PLAIN = 'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc'
+    const fold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase()
+    const day = Prisma.sql`(COALESCE(n."issuedAt", s."createdAt") AT TIME ZONE 'America/Sao_Paulo')::date`
+    const agWhen = agreements.map((c) => {
+      const parts: Prisma.Sql[] = [Prisma.sql`TRUE`]
+      if (c.carrierIds.length) parts.push(Prisma.sql`s."carrierId" = ANY(${c.carrierIds}::uuid[])`)
+      if (c.ufs.length) parts.push(Prisma.sql`upper(s."destUf") = ANY(${c.ufs}::text[])`)
+      if (c.cities.length) parts.push(Prisma.sql`upper(translate(trim(s."destCity"), ${ACCENTS}, ${PLAIN})) = ANY(${c.cities.map((x) => fold(x.split('/')[0] ?? ''))}::text[])`)
+      if (c.startsOn) parts.push(Prisma.sql`${day} >= ${c.startsOn}::date`)
+      if (c.endsOn) parts.push(Prisma.sql`${day} <= ${c.endsOn}::date`)
+      if (c.minCargoValue !== null) parts.push(Prisma.sql`COALESCE(n.value, 0) >= ${c.minCargoValue}::numeric`)
+      const value = c.agreementBase === 'VALOR' ? Prisma.sql`${c.value}::numeric` : Prisma.sql`round(n.value * ${c.value / 100}::numeric, 2)`
+      return { cond: Prisma.join(parts, ' AND '), value, id: c.id }
+    })
+    const ex = agWhen.length ? Prisma.sql`(CASE ${Prisma.join(agWhen.map((a) => Prisma.sql`WHEN ${a.cond} THEN ${a.value}`), ' ')} ELSE c.expected END)` : Prisma.sql`c.expected`
+    const agId = agWhen.length ? Prisma.sql`(CASE ${Prisma.join(agWhen.map((a) => Prisma.sql`WHEN ${a.cond} THEN ${a.id}::text`), ' ')} END)` : Prisma.sql`NULL::text`
     const units = allowedUnits(user, 'fretes_pedidos')
     const conds: Prisma.Sql[] = [Prisma.sql`s."tenantId" = ${user.tenantId}::uuid`, Prisma.sql`s.status <> 'CANCELADO'`]
     if (units) conds.push(Prisma.sql`s."unitId" = ANY(${units}::uuid[])`)
     if (f.unitId) conds.push(Prisma.sql`s."unitId" = ${f.unitId}::uuid`)
-    if (f.carrierId) conds.push(Prisma.sql`s."carrierId" = ${f.carrierId}::uuid`)
+    const carrierIds = (Array.isArray(f.carrierId) ? f.carrierId : f.carrierId ? f.carrierId.split(',') : []).filter((x) => /^[0-9a-f-]{36}$/i.test(x))
+    if (carrierIds.length) conds.push(Prisma.sql`s."carrierId" = ANY(${carrierIds}::uuid[])`)
     if (f.seller?.trim()) conds.push(Prisma.sql`n.seller = ${f.seller.trim()}`)
     if (f.from) conds.push(Prisma.sql`COALESCE(n."issuedAt", s."createdAt") >= ${new Date(`${f.from}T00:00:00-03:00`)}`)
     if (f.to) conds.push(Prisma.sql`COALESCE(n."issuedAt", s."createdAt") < ${new Date(new Date(`${f.to}T00:00:00-03:00`).getTime() + 86_400_000)}`)
@@ -263,14 +288,14 @@ export class PedidosService {
       // Mesmas regras de auditHints (nota CIF abaixo do CT-e ou da tabela; CT-e acima da tabela).
       conds.push(Prisma.sql`(
         (n."freightMode" = '0' AND c.total > 0 AND COALESCE(n."freightValue", 0) - c.total < ${-tol}::numeric)
-        OR (n."freightMode" = '0' AND c.expected > 0 AND COALESCE(n."freightValue", 0) - c.expected < ${-tol}::numeric)
-        OR (c.expected IS NOT NULL AND c.total - c.expected > ${tol}::numeric))`)
+        OR (n."freightMode" = '0' AND ${ex} > 0 AND COALESCE(n."freightValue", 0) - ${ex} < ${-tol}::numeric)
+        OR (${ex} IS NOT NULL AND c.total - ${ex} > ${tol}::numeric))`)
     }
     const from = Prisma.sql`
       FROM freight_shipments s
       LEFT JOIN freight_nfes n ON n."tenantId" = s."tenantId" AND n.key = s."invoiceKey"
       LEFT JOIN (
-        SELECT "shipmentId", sum(total) AS total, CASE WHEN count("expectedTotal") > 0 THEN sum("expectedTotal") END AS expected, string_agg(number, ', ') AS numbers
+        SELECT "shipmentId", sum(total) AS total, CASE WHEN count("expectedTotal") > 0 THEN sum("expectedTotal") END AS expected, string_agg(number, ', ') AS numbers, bool_or("recSource" = 'REGRA_NF') AS rule
         FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' GROUP BY "shipmentId"
       ) c ON c."shipmentId" = s.id
       WHERE ${Prisma.join(conds, ' AND ')}`
@@ -279,18 +304,18 @@ export class PedidosService {
     type Row = {
       id: string; code: number; unitId: string; orderNumber: string | null; invoiceNumber: string | null; customerName: string | null; destCity: string | null; destUf: string | null
       carrierId: string | null; status: string; expectedTotal: Prisma.Decimal | null; createdAt: Date; auditStatus: string | null; auditCause: string | null; auditNote: string | null; auditedByName: string | null; auditedAt: Date | null
-      freightMode: string | null; freightValue: Prisma.Decimal | null; seller: string | null; issuedAt: Date | null; total: Prisma.Decimal | null; expected: Prisma.Decimal | null; numbers: string | null
+      freightMode: string | null; freightValue: Prisma.Decimal | null; seller: string | null; issuedAt: Date | null; total: Prisma.Decimal | null; expected: Prisma.Decimal | null; numbers: string | null; rule: boolean | null; nfeValue: Prisma.Decimal | null; agreementId: string | null
     }
     const [rows, totals] = await Promise.all([
       this.prisma.$queryRaw<Row[]>`
         SELECT s.id, s.code, s."unitId", s."orderNumber", s."invoiceNumber", s."customerName", s."destCity", s."destUf", s."carrierId", s.status, s."expectedTotal", s."createdAt",
           s."auditStatus", s."auditCause", s."auditNote", s."auditedByName", s."auditedAt",
-          n."freightMode", n."freightValue", n.seller, n."issuedAt", c.total, c.expected, c.numbers
+          n."freightMode", n."freightValue", n.seller, n."issuedAt", n.value AS "nfeValue", c.total, ${ex} AS expected, ${agId} AS "agreementId", c.numbers, c.rule
         ${from}
         ORDER BY COALESCE(n."issuedAt", s."createdAt") DESC, s.code DESC
         LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
       this.prisma.$queryRaw<{ count: bigint; nota: Prisma.Decimal | null; cte: Prisma.Decimal | null; tabela: Prisma.Decimal | null }[]>`
-        SELECT count(*) AS count, sum(CASE WHEN n."freightMode" = '0' THEN COALESCE(n."freightValue", 0) END) AS nota, sum(c.total) AS cte, sum(c.expected) AS tabela
+        SELECT count(*) AS count, sum(CASE WHEN n."freightMode" = '0' THEN COALESCE(n."freightValue", 0) END) AS nota, sum(c.total) AS cte, sum(${ex}) AS tabela
         ${from}`,
     ])
     const carriers = await this.prisma.freightCarrier.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } })
@@ -308,6 +333,14 @@ export class PedidosService {
         const hints = auditHints(values, tol)
         const mk = markup !== null ? markupHint(values, markup, tol) : null
         if (mk) hints.unshift(mk)
+        // Acordo com a transportadora (ex.: Zanotelli, 5% da NF): a coluna Tabela traz o esperado pelo acordo.
+        const ag = r.agreementId ? agreements.find((c) => c.id === r.agreementId) : null
+        const ruleText = ag ? `acordo (${agreementLabel(ag)})` : r.rule ? 'acordo da conciliação' : null
+        if (ruleText) {
+          for (const h of hints) h.text = h.text.replace('CT-e sem valor da tabela', `Sem o valor da NF para o ${ruleText}`).replace('da tabela', `do ${ruleText}`)
+          if (values.cteTotal !== null && values.tableExpected !== null && Math.abs(values.cteTotal - values.tableExpected) <= ruleTol)
+            hints.push({ kind: 'CONFERE_ACORDO', text: `CT-e confere com o ${ruleText}${n(r.nfeValue) !== null && ag?.agreementBase !== 'VALOR' ? ` · NF de R$ ${n(r.nfeValue)!.toFixed(2).replace('.', ',')}` : ''}`, diff: null })
+        }
         return {
           id: r.id,
           code: r.code,
@@ -323,6 +356,8 @@ export class PedidosService {
           status: r.status,
           cteNumbers: r.numbers,
           ...values,
+          rule: ag ? { nome: ag.name, label: agreementLabel(ag) } : r.rule ? { nome: 'Acordo da conciliação do CT-e', label: 'acordo' } : null,
+          nfeValue: n(r.nfeValue),
           hints,
           hasDifference: hasDifference(hints),
           suggestedCause: suggestedCause(values, hints),

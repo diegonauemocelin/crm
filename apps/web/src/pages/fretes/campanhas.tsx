@@ -15,7 +15,12 @@ import { UF_LIST } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 
-type Mode = 'PERCENT_NF' | 'PERCENT_NF_ACIMA' | 'REPASSE' | 'DESCONTO' | 'GRATIS' | 'ACRESCIMO' | 'DESPACHO'
+type Mode = 'PERCENT_NF' | 'PERCENT_NF_ACIMA' | 'REPASSE' | 'DESCONTO' | 'GRATIS' | 'ACRESCIMO' | 'DESPACHO' | 'ACORDO_CTE'
+type Place = 'CONCILIACAO' | 'CONFERENCIA'
+const PLACES: { value: Place; label: string }[] = [
+  { value: 'CONCILIACAO', label: 'Conciliação do CT-e' },
+  { value: 'CONFERENCIA', label: 'Conferência de frete' },
+]
 interface Campaign {
   id?: string
   name: string
@@ -29,6 +34,10 @@ interface Campaign {
   tableAbove?: number | null
   startsOn: string | null
   endsOn: string | null
+  /** ACORDO_CTE: % do valor da NF ou valor fixo (R$) por CT-e. */
+  agreementBase?: 'PERCENT_NF' | 'VALOR'
+  /** ACORDO_CTE: onde valida o CT-e. */
+  validateIn?: Place[]
 }
 
 const MODES: { value: Mode; label: string; hint: string }[] = [
@@ -42,6 +51,11 @@ const MODES: { value: Mode; label: string; hint: string }[] = [
     value: 'ACRESCIMO',
     label: 'Acréscimo na tabela (reajuste)',
     hint: 'O cliente paga o frete da tabela + este % no período (todas ou só as transportadoras escolhidas). Só muda o valor a cobrar do cliente: a conferência do CT-e continua pela tabela. Se uma promoção valer para a mesma cotação, vale a promoção.',
+  },
+  {
+    value: 'ACORDO_CTE',
+    label: 'Acordo com a transportadora (valida o CT-e)',
+    hint: 'O que a transportadora cobra da empresa por acordo (ex.: Zanotelli e Urbam, 5% do valor total da NF; ou um valor fixo por CT-e). Não muda a cotação nem o preço ao cliente: o CT-e é validado por este acordo, no lugar da tabela, onde você marcar abaixo.',
   },
 ]
 
@@ -72,6 +86,8 @@ export function FretesCampanhasPage() {
   const set = (i: number, patch: Partial<Campaign>) => setDraft(list.map((c, j) => (j === i ? { ...c, ...patch } : c)))
   const carrierList = (carriers.data ?? []).filter((c) => !c.kind || c.kind === 'TRANSPORTADORA')
   const carrierItems = carrierList.map((c) => ({ id: c.id, name: c.name, active: c.active && c.quote !== false })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  // No acordo com a transportadora vale qualquer transportadora ativa (mesmo as que não entram na cotação).
+  const agreementItems = carrierList.map((c) => ({ id: c.id, name: c.name, active: c.active })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   const nameOf = (id: string) => carrierList.find((c) => c.id === id)?.name ?? 'Transportadora removida'
   const toggleOpen = (i: number) =>
     setOpen((s) => {
@@ -84,6 +100,7 @@ export function FretesCampanhasPage() {
   const rule = (c: Campaign) => {
     const pct = `${c.value.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
     if (c.mode === 'DESPACHO') return `Despacho por terceiro: + ${money(c.value)} no frete`
+    if (c.mode === 'ACORDO_CTE') return `Acordo: CT-e de ${c.agreementBase === 'VALOR' ? money(c.value) : `${pct} do valor da NF`} · valida na ${(c.validateIn ?? ['CONCILIACAO', 'CONFERENCIA']).map((p) => PLACES.find((x) => x.value === p)!.label.toLowerCase()).join(' e na ') || 'nenhuma tela'}`
     return c.mode === 'GRATIS' ? 'Frete grátis' : c.mode === 'DESCONTO' ? `${pct} de desconto na tabela` : c.mode === 'ACRESCIMO' ? `Reajuste: tabela + ${pct}` : c.mode === 'REPASSE' ? `${pct} da nota (repasse)` : c.mode === 'PERCENT_NF_ACIMA' ? `${pct} da nota quando o frete passar de ${c.tableAbove ? money(c.tableAbove) : '—'}` : `${pct} da nota`
   }
   const dayBr = (d: string | null) => (d ? d.split('-').reverse().join('/') : null)
@@ -173,7 +190,7 @@ export function FretesCampanhasPage() {
                 <div className="grid gap-3 sm:grid-cols-4">
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor={`m-${i}`}>Como será a campanha</Label>
-                    <select id={`m-${i}`} className="h-9 w-full rounded-md border bg-transparent px-2" value={c.mode} disabled={!editable} onChange={(e) => set(i, { mode: e.target.value as Mode })}>
+                    <select id={`m-${i}`} className="h-9 w-full rounded-md border bg-transparent px-2" value={c.mode} disabled={!editable} onChange={(e) => set(i, e.target.value === 'ACORDO_CTE' ? { mode: 'ACORDO_CTE', agreementBase: c.agreementBase ?? 'PERCENT_NF', validateIn: c.validateIn ?? ['CONCILIACAO', 'CONFERENCIA'] } : { mode: e.target.value as Mode })}>
                       {MODES.map((m) => (
                         <option key={m.value} value={m.value}>
                           {m.label}
@@ -182,9 +199,18 @@ export function FretesCampanhasPage() {
                     </select>
                     <p className="text-xs text-muted-foreground">{MODES.find((m) => m.value === c.mode)?.hint}</p>
                   </div>
+                  {c.mode === 'ACORDO_CTE' && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`ab-${i}`}>O CT-e é</Label>
+                      <select id={`ab-${i}`} className="h-9 w-full rounded-md border bg-transparent px-2" value={c.agreementBase ?? 'PERCENT_NF'} disabled={!editable} onChange={(e) => set(i, { agreementBase: e.target.value as 'PERCENT_NF' | 'VALOR' })}>
+                        <option value="PERCENT_NF">% do valor total da NF</option>
+                        <option value="VALOR">Valor fixo (R$) por CT-e</option>
+                      </select>
+                    </div>
+                  )}
                   {c.mode !== 'GRATIS' && (
                     <div className="space-y-1.5">
-                      <Label htmlFor={`v-${i}`}>{c.mode === 'DESPACHO' ? 'Valor do despacho (R$)' : c.mode === 'DESCONTO' ? '% de desconto' : c.mode === 'ACRESCIMO' ? '% de acréscimo' : '% da nota'}</Label>
+                      <Label htmlFor={`v-${i}`}>{c.mode === 'ACORDO_CTE' ? (c.agreementBase === 'VALOR' ? 'Valor do CT-e (R$)' : '% do valor da NF') : c.mode === 'DESPACHO' ? 'Valor do despacho (R$)' : c.mode === 'DESCONTO' ? '% de desconto' : c.mode === 'ACRESCIMO' ? '% de acréscimo' : '% da nota'}</Label>
                       <Input id={`v-${i}`} inputMode="decimal" value={String(c.value)} disabled={!editable} onChange={(e) => set(i, { value: Number(e.target.value.replace(',', '.')) || 0 })} />
                     </div>
                   )}
@@ -193,6 +219,23 @@ export function FretesCampanhasPage() {
                       <Label htmlFor={`ta-${i}`}>Quando o frete da tabela passar de (R$)</Label>
                       <Input id={`ta-${i}`} inputMode="decimal" placeholder="Ex.: 150,00" value={c.tableAbove ?? ''} disabled={!editable} onChange={(e) => set(i, { tableAbove: Number(e.target.value.replace(/\./g, '').replace(',', '.')) || null })} />
                       <p className="text-xs text-muted-foreground">Até este valor o cliente paga o frete da tabela; acima, vale a campanha.</p>
+                    </div>
+                  )}
+                  {c.mode === 'ACORDO_CTE' && (
+                    <div className="space-y-1.5 sm:col-span-4">
+                      <Label>Onde valida</Label>
+                      <div className="flex flex-wrap gap-4 text-sm">
+                        {PLACES.map((p) => {
+                          const on = (c.validateIn ?? ['CONCILIACAO', 'CONFERENCIA']).includes(p.value)
+                          return (
+                            <label key={p.value} className="flex items-center gap-2">
+                              <Switch checked={on} disabled={!editable} onCheckedChange={(v) => set(i, { validateIn: v ? [...new Set([...(c.validateIn ?? []), p.value])] : (c.validateIn ?? ['CONCILIACAO', 'CONFERENCIA']).filter((x) => x !== p.value) })} />
+                              {p.label}
+                            </label>
+                          )
+                        })}
+                      </div>
+                      <p className="text-xs text-muted-foreground">Conciliação do CT-e: o CT-e da transportadora é conciliado pelo acordo (bate com o % da nota) em vez da tabela. Conferência de frete: a coluna do esperado traz o valor do acordo e mostra se o CT-e confere. Ao salvar, os CT-es dos últimos 180 dias das transportadoras do acordo são conciliados de novo.</p>
                     </div>
                   )}
                   <div className="space-y-1.5">
@@ -210,8 +253,8 @@ export function FretesCampanhasPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor={`t-${i}`}>Transportadoras {c.carrierIds.length ? `(${c.carrierIds.length})` : '(vazio = todas)'}</Label>
-                  <MultiSelect id={`t-${i}`} items={carrierItems} value={c.carrierIds} disabled={!editable} onChange={(v) => set(i, { carrierIds: v })} placeholder="Todas as transportadoras (clique para escolher)" />
-                  <p className="text-xs text-muted-foreground">Na lista aparecem só as transportadoras ativas que entram na cotação.</p>
+                  <MultiSelect id={`t-${i}`} items={c.mode === 'ACORDO_CTE' ? agreementItems : carrierItems} value={c.carrierIds} disabled={!editable} onChange={(v) => set(i, { carrierIds: v })} placeholder="Todas as transportadoras (clique para escolher)" />
+                  <p className="text-xs text-muted-foreground">{c.mode === 'ACORDO_CTE' ? 'Na lista aparecem as transportadoras ativas.' : 'Na lista aparecem só as transportadoras ativas que entram na cotação.'}</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Estados de destino {c.ufs.length ? `(${c.ufs.join(', ')})` : '(todos)'}</Label>

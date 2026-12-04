@@ -1,15 +1,17 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ClipboardCheckIcon, Loader2Icon, SearchIcon } from 'lucide-react'
+import { ChevronDownIcon, ClipboardCheckIcon, Loader2Icon, SearchIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { FilialSwitch } from '@/components/fretes/filial-switch'
 import { Can, EmptyState, ErrorState, PageHeader, RequirePermission, TableSkeleton } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
@@ -41,6 +43,9 @@ interface Row {
   cteTotal: number | null
   tableExpected: number | null
   quoted: number | null
+  /** Acordo com a transportadora (campanha) que deu o esperado: ex.: "5% da NF". */
+  rule: { nome: string; label: string } | null
+  nfeValue: number | null
   hints: Hint[]
   hasDifference: boolean
   suggestedCause: string | null
@@ -94,7 +99,8 @@ function AuditPage() {
   const markupNum = Number(markup.replace(',', '.'))
   const markupOk = Number.isFinite(markupNum) && markupNum >= 0 && markupNum <= 500
   const [mode, setMode] = useState('CIF')
-  const [carrier, setCarrier] = useState('')
+  // Transportadoras marcadas (vazio = todas).
+  const [carrierSel, setCarrierSel] = useState<string[]>([])
   const [seller, setSeller] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -102,7 +108,7 @@ function AuditPage() {
   const qs = new URLSearchParams({ pagina: String(page), situacao: status, frete: mode, diferenca: onlyDiff ? '1' : '0' })
   if (diff === 'acrescimo' && markupOk) qs.set('acrescimo', String(markupNum))
   if (active.unitId) qs.set('filial', active.unitId)
-  if (carrier) qs.set('transportadora', carrier)
+  if (carrierSel.length) qs.set('transportadora', carrierSel.join(','))
   if (seller) qs.set('vendedor', seller)
   if (from) qs.set('de', from)
   if (to) qs.set('ate', to)
@@ -203,19 +209,7 @@ function AuditPage() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={carrier || '__todas__'} onValueChange={(v) => (setCarrier(v === '__todas__' ? '' : v), setPage(1))}>
-          <SelectTrigger className="w-52" aria-label="Transportadora">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__todas__">Todas as transportadoras</SelectItem>
-            {carriers.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CarrierPicker carriers={carriers} value={carrierSel} onChange={(v) => (setCarrierSel(v), setPage(1))} />
         <Input type="date" className="w-40" aria-label="Notas emitidas desde" value={from} onChange={(e) => (setFrom(e.target.value), setPage(1))} />
         <Input type="date" className="w-40" aria-label="Notas emitidas até" value={to} onChange={(e) => (setTo(e.target.value), setPage(1))} />
       </div>
@@ -285,12 +279,18 @@ function AuditPage() {
                   <TableCell className="text-right text-sm tabular-nums">{money(r.cteTotal)}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums">
                     {money(r.tableExpected)}
-                    {r.quoted != null && <span className="block text-xs text-muted-foreground">cotado {money(r.quoted)}</span>}
+                    {r.rule ? (
+                      <span className="block text-xs text-muted-foreground" title={r.rule.nome}>
+                        acordo {r.rule.label}
+                      </span>
+                    ) : (
+                      r.quoted != null && <span className="block text-xs text-muted-foreground">cotado {money(r.quoted)}</span>
+                    )}
                   </TableCell>
                   <TableCell className="text-xs">
                     {r.hints.length ? (
                       r.hints.map((h) => (
-                        <span key={h.kind} className={cn('block', h.diff !== null ? 'font-medium text-destructive' : h.kind === 'POUPANCA_VENDEDOR' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}>
+                        <span key={h.kind} className={cn('block', h.diff !== null ? 'font-medium text-destructive' : h.kind === 'POUPANCA_VENDEDOR' || h.kind === 'CONFERE_ACORDO' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}>
                           {h.text}
                         </span>
                       ))
@@ -373,12 +373,12 @@ function AuditDialog({ row, causes, onClose }: { row: Row; causes: Record<string
         <div className="grid grid-cols-3 gap-2 text-center text-sm">
           <Value label={`Na nota${modeLabel(row.freightMode) ? ` (${modeLabel(row.freightMode)})` : ''}`} value={row.freightMode === null ? '—' : money(row.nfeFreight ?? 0)} />
           <Value label="CT-e" value={money(row.cteTotal)} />
-          <Value label="Tabela" value={money(row.tableExpected)} />
+          <Value label={row.rule ? `Acordo (${row.rule.label})` : 'Tabela'} value={money(row.tableExpected)} />
         </div>
         {row.hints.length > 0 && (
           <ul className="space-y-0.5 text-sm">
             {row.hints.map((h) => (
-              <li key={h.kind} className={h.diff !== null ? 'text-destructive' : h.kind === 'POUPANCA_VENDEDOR' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}>
+              <li key={h.kind} className={h.diff !== null ? 'text-destructive' : h.kind === 'POUPANCA_VENDEDOR' || h.kind === 'CONFERE_ACORDO' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}>
                 {h.text}
               </li>
             ))}
@@ -438,5 +438,73 @@ function Value({ label, value }: { label: string; value: string }) {
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="font-semibold tabular-nums">{value}</p>
     </div>
+  )
+}
+
+/**
+ * Transportadoras com marcar/desmarcar (vazio = todas). "Desmarcar todas" limpa as marcas para escolher só algumas; o
+ * filtro muda quando a primeira é marcada.
+ */
+function CarrierPicker({ carriers, value, onChange }: { carriers: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+  const [term, setTerm] = useState('')
+  const [cleared, setCleared] = useState(false)
+  const sorted = [...carriers].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  const shown = sorted.filter((c) => !term.trim() || c.name.toLowerCase().includes(term.trim().toLowerCase()))
+  const all = !value.length && !cleared
+  const isOn = (id: string) => all || value.includes(id)
+  const toggle = (id: string) => {
+    const base = all ? sorted.map((c) => c.id) : value
+    const next = base.includes(id) ? base.filter((x) => x !== id) : [...base, id]
+    if (!next.length) {
+      setCleared(true)
+      onChange([])
+      return
+    }
+    setCleared(false)
+    onChange(next.length === sorted.length ? [] : next)
+  }
+  const label = all ? 'Todas as transportadoras' : !value.length ? 'Escolha as transportadoras' : value.length === 1 ? (carriers.find((c) => c.id === value[0])?.name ?? '1 transportadora') : `${value.length} transportadoras`
+  return (
+    <Popover onOpenChange={(o) => !o && cleared && !value.length && setCleared(false)}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" className="w-56 justify-between font-normal" aria-label="Transportadoras">
+          <span className="truncate">{label}</span>
+          <ChevronDownIcon className="size-4 opacity-50" aria-hidden />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72 p-2" align="start">
+        <Input className="mb-2 h-8" placeholder="Buscar transportadora" value={term} onChange={(e) => setTerm(e.target.value)} />
+        <div className="mb-1 flex gap-3 text-xs">
+          <button
+            type="button"
+            className="underline underline-offset-2"
+            onClick={() => {
+              setCleared(false)
+              onChange([])
+            }}
+          >
+            Marcar todas
+          </button>
+          <button
+            type="button"
+            className="underline underline-offset-2"
+            onClick={() => {
+              setCleared(true)
+              onChange([])
+            }}
+          >
+            Desmarcar todas
+          </button>
+        </div>
+        <div className="max-h-72 space-y-0.5 overflow-y-auto">
+          {shown.map((c) => (
+            <label key={c.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-muted">
+              <Checkbox checked={isOn(c.id)} onCheckedChange={() => toggle(c.id)} />
+              <span className="truncate">{c.name}</span>
+            </label>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }

@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileArchiveIcon, Loader2Icon, UploadIcon } from 'lucide-react'
+import { FileArchiveIcon, FolderOpenIcon, Loader2Icon, UploadIcon } from 'lucide-react'
 import { type DragEvent, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { api, errorMessage } from '@/lib/api'
 import { dateTime } from '@/lib/format'
+import { canRead, chooseFolder, folderSupported, forgetFolder, lastImport, newFiles, savedFolder, sendFiles } from '@/lib/pasta-nfe'
 import { cn } from '@/lib/utils'
 
 interface Counts {
@@ -124,6 +125,46 @@ export function ImportNfeDialog({ onClose }: { onClose: () => void }) {
     pick(e.dataTransfer.files)
   }
   const r = m.data
+  // Pasta do computador onde o ERP exporta os XMLs: escolhida uma vez, depois um clique importa só os arquivos novos.
+  const [folder, setFolder] = useState<Awaited<ReturnType<typeof savedFolder>>>(null)
+  const [folderBusy, setFolderBusy] = useState<string | null>(null)
+  const [mark, setMark] = useState(0)
+  useEffect(() => {
+    if (!folderSupported()) return
+    void savedFolder().then((d) => {
+      setFolder(d)
+      setMark(lastImport())
+    })
+  }, [])
+  const importFolder = async (pickNew: boolean) => {
+    let dir = pickNew ? null : folder
+    if (!dir) {
+      dir = await chooseFolder()
+      if (!dir) return
+      setFolder(dir)
+    }
+    try {
+      if (!(await canRead(dir))) return void toast.error('Sem permissão para ler a pasta. Clique de novo e escolha "Permitir".')
+      setFolderBusy('Lendo a pasta…')
+      const files = await newFiles(dir, lastImport())
+      if (!files.length) return void toast.info(`Nenhum arquivo novo na pasta "${dir.name}" desde a última importação.`)
+      setFolderBusy(`Enviando ${files.length} arquivo(s)…`)
+      const res = await sendFiles(
+        files,
+        async (fd) => {
+          const out = await api.post<{ id: string; background?: boolean }>('/fretes/nfe/importar', fd)
+          if (out.background) setWaiting(out.id)
+        },
+        (done, total) => setFolderBusy(`Enviando lote ${done} de ${total}…`),
+      )
+      setMark(lastImport())
+      toast.success(`${res.xmls} XML(s)${res.zips ? ` e ${res.zips} .zip` : ''} da pasta "${dir.name}" enviados. O resultado aparece em Importações anteriores.`)
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setFolderBusy(null)
+    }
+  }
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-2xl">
@@ -145,6 +186,36 @@ export function ImportNfeDialog({ onClose }: { onClose: () => void }) {
           {files.length ? <span className="break-all text-foreground">{files.map((f) => f.name).join(', ')}</span> : <span>Arraste o .zip (ou os .xml) aqui, ou clique para escolher</span>}
         </button>
         <input ref={input} type="file" multiple accept=".xml,.zip" className="hidden" onChange={(e) => (pick(e.target.files), (e.target.value = ''))} />
+        {folderSupported() && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
+            <FolderOpenIcon className="size-4 text-muted-foreground" aria-hidden />
+            {folder ? (
+              <span className="min-w-0 flex-1">
+                Pasta <span className="font-medium">{folder.name}</span>
+                <span className="block text-xs text-muted-foreground">{mark ? `Última importação da pasta: ${dateTime(new Date(mark).toISOString())}. Vão só os arquivos novos.` : 'Ainda não importada: vão todos os arquivos.'}</span>
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 text-muted-foreground">Exporte os XMLs do ERP sempre para a mesma pasta do computador e importe de lá com um clique (Chrome ou Edge).</span>
+            )}
+            {folder && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!!folderBusy}
+                onClick={() => {
+                  void forgetFolder()
+                  setFolder(null)
+                  setMark(0)
+                }}
+              >
+                Trocar pasta
+              </Button>
+            )}
+            <Button size="sm" variant="outline" disabled={!!folderBusy} onClick={() => void importFolder(!folder)}>
+              {folderBusy ? <Loader2Icon className="animate-spin" aria-hidden /> : <FolderOpenIcon aria-hidden />} {folderBusy ?? (folder ? 'Importar da pasta' : 'Escolher a pasta')}
+            </Button>
+          </div>
+        )}
         {waiting && (
           <p className="flex items-center gap-2 rounded-md border bg-muted/40 p-2 text-sm">
             <Loader2Icon className="size-4 animate-spin" /> Importando em segundo plano… pode fechar esta janela; o resultado aparece em Importações anteriores.
