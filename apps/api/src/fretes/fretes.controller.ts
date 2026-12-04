@@ -36,6 +36,7 @@ import { PainelService } from './painel.service'
 import { TabelasService } from './tabelas.service'
 import { TransportadorasService } from './transportadoras.service'
 import { IntegracoesService } from './integracoes.service'
+import { CteService } from './cte.service'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const nullable = ValidateIf((_, v) => v !== null)
@@ -457,6 +458,7 @@ export class FretesController {
     private readonly imports: ImportacaoService,
     private readonly quotes: CotacaoService,
     private readonly online: IntegracoesService,
+    private readonly ctes: CteService,
   ) {}
 
   @Get('contexto')
@@ -536,8 +538,18 @@ export class FretesController {
   }
 
   @Put('campanhas')
-  saveCampaigns(@CurrentUser() user: AuthUser, @Body() dto: CampaignsDto, @ReqContext() ctx: RequestCtx) {
-    return this.quotes.saveCampaigns(user, dto.list, ctx)
+  async saveCampaigns(@CurrentUser() user: AuthUser, @Body() dto: CampaignsDto, @ReqContext() ctx: RequestCtx) {
+    const before = await this.quotes.campaigns(user.tenantId)
+    const list = await this.quotes.saveCampaigns(user, dto.list, ctx)
+    // Acordos com transportadoras (ACORDO_CTE) mudaram: concilia de novo os CT-es das transportadoras envolvidas.
+    const sig = (l: typeof list) => JSON.stringify(l.filter((c) => c.mode === 'ACORDO_CTE'))
+    if (sig(before) !== sig(list)) {
+      const touched = [...before, ...list].filter((c) => c.mode === 'ACORDO_CTE')
+      const all = touched.some((c) => !c.carrierIds.length)
+      const ids = all ? (await this.carriers.ids(user.tenantId)) : touched.flatMap((c) => c.carrierIds)
+      void this.ctes.reconcileAgreements(user, ids)
+    }
+    return list
   }
 
   @Get('icms')

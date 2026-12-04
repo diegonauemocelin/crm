@@ -23,6 +23,7 @@ import { confrontNfeCte, DEFAULT_NFE_TOLERANCE } from './confronto'
 import { type ReformTotals, reformCharged } from '../fiscal/reforma'
 import { autoCarrierFromCte, companyRoles, type CteData, internalRateFrom, parseCteCancel, parseCteXml, type RateLearning } from './cte'
 import { money } from './formula'
+import { agreementFor, agreementLabel, reconcileByAgreement } from './regras-nota'
 import { CTE_SHEET_HEADER, cteSheetRow } from './cte-planilha'
 import { toXlsx } from '../marketing/arquivos'
 
@@ -118,6 +119,11 @@ export class CteService implements OnApplicationBootstrap {
     }
   }
 
+  /** Campanhas de frete (inclui os acordos com transportadoras, ACORDO_CTE). */
+  campaigns(tenantId: string) {
+    return this.quotes.campaigns(tenantId)
+  }
+
   async recSettings(tenantId: string): Promise<RecSettings> {
     return { ...DEFAULT_REC, ...(await this.settings.get<RecSettings>(tenantId, REC_KEY, DEFAULT_REC)) }
   }
@@ -149,6 +155,38 @@ export class CteService implements OnApplicationBootstrap {
     await this.settings.set(user.tenantId, REC_KEY, next)
     await this.audit.byUser(user, ctx, 'frete.conciliacao.parametros', 'tenant_setting', REC_KEY, { antes: cur, depois: next })
     return next
+  }
+
+  /**
+   * Acordos com transportadoras (campanhas ACORDO_CTE) mudaram: concilia de novo os CT-es dos últimos 180 dias dessas
+   * transportadoras (em segundo plano). Decisão automática anterior é desfeita para valer a nova conciliação; decisão de
+   * pessoa fica.
+   */
+  async reconcileAgreements(user: AuthUser, carrierIds: string[]) {
+    const ids = [...new Set(carrierIds)]
+    if (!ids.length) return
+    try {
+      const since = new Date(Date.now() - 180 * 86_400_000)
+      const list = await this.prisma.freightCte.findMany({ where: { tenantId: user.tenantId, carrierId: { in: ids }, fiscalStatus: { not: 'CANCELADO' }, OR: [{ issuedAt: { gte: since } }, { issuedAt: null, createdAt: { gte: since } }] }, select: { id: true, decision: true, decidedByName: true }, take: 20_000 })
+      for (const c of list) {
+        if (c.decision && c.decidedByName?.startsWith('Conciliação automática')) await this.prisma.freightCte.update({ where: { id: c.id }, data: { decision: null, approvedValue: null, decidedByName: null, decidedAt: null } })
+        await this.reconcileOne(user, c.id).catch((e) => this.logger.warn(`Conciliar CT-e ${c.id} pela regra da nota: ${(e as Error).message}`))
+      }
+    } catch (e) {
+      this.logger.error(`Reconciliação pelas regras da nota: ${(e as Error).message}`)
+    }
+  }
+
+  /** Valor total das notas do CT-e (XMLs das NF-e importados); sem as notas, o valor da carga do CT-e. */
+  private async notesTotal(c: { tenantId: string; nfeKeys: string[]; cargoValue: Prisma.Decimal | null }) {
+    const nfes = c.nfeKeys.length ? await this.prisma.freightNfe.findMany({ where: { tenantId: c.tenantId, key: { in: c.nfeKeys } }, select: { number: true, value: true } }) : []
+    const withValue = nfes.filter((x) => x.value !== null)
+    if (withValue.length) {
+      const total = Math.round(withValue.reduce((s, x) => s + Number(x.value), 0) * 100) / 100
+      return { total, label: `NF ${withValue.map((x) => x.number).join(', ')} de R$ ${total.toFixed(2).replace('.', ',')}` }
+    }
+    const cargo = n(c.cargoValue)
+    return cargo ? { total: cargo, label: `valor da carga no CT-e (XML da nota não importado) de R$ ${cargo.toFixed(2).replace('.', ',')}` } : null
   }
 
   private view(c: Prisma.FreightCteGetPayload<object>, extra: Record<string, unknown> = {}) {
@@ -483,6 +521,37 @@ export class CteService implements OnApplicationBootstrap {
     }
     const settings = await this.recSettings(user.tenantId)
     const tol: Tolerance = c.carrierId && settings.porTransportadora[c.carrierId] ? { value: settings.porTransportadora[c.carrierId]!.valor, percent: settings.porTransportadora[c.carrierId]!.percentual } : { value: settings.valor, percent: settings.percentual }
+    // Acordo com a transportadora (campanha ACORDO_CTE, ex.: 5% da NF): vale no lugar da cotação e da tabela.
+    const base = c.carrierId ? await this.notesTotal(c) : null
+    const rule = c.carrierId
+      ? agreementFor(await this.quotes.campaigns(c.tenantId), { carrierId: c.carrierId, destUf: c.ufFim, destCity: c.cityFim, cargoValue: base?.total ?? 0, date: (c.issuedAt ?? c.createdAt).toISOString().slice(0, 10) }, 'CONCILIACAO')
+      : null
+    if (rule) {
+      const shipmentOfRule = c.shipmentId ? await this.prisma.freightShipment.findUnique({ where: { id: c.shipmentId } }) : null
+      if (!base && rule.agreementBase !== 'VALOR') {
+        await this.prisma.freightCte.update({ where: { id }, data: { recStatus: 'SEM_REFERENCIA', recTypes: [], recSource: 'REGRA_NF', expectedTotal: null, difference: null, recDetail: { reason: `Acordo "${rule.name}" (${agreementLabel(rule)}): sem o valor das notas (importe o XML da NF-e) nem o valor da carga no CT-e.` } as Prisma.InputJsonValue, recAt: new Date() } })
+        return
+      }
+      const r = reconcileByAgreement(rule, base?.total ?? 0, base?.label ?? '', Number(c.total), tol)
+      await this.prisma.freightCte.update({
+        where: { id },
+        data: {
+          recStatus: r.status,
+          recTypes: r.types,
+          recSource: 'REGRA_NF',
+          expectedTotal: r.expectedTotal,
+          difference: r.difference,
+          recDetail: { ...r, reference: `Acordo "${rule.name}": ${agreementLabel(rule)}${base && rule.agreementBase !== 'VALOR' ? ` (${base.label})` : ''}`, agreement: { id: rule.id, name: rule.name, label: agreementLabel(rule), base: base?.total ?? null } } as unknown as Prisma.InputJsonValue,
+          recAt: new Date(),
+          ...(r.status === 'CONCILIADO' && !c.decision ? { decision: 'APROVADO', approvedValue: Number(c.total), decidedByName: 'Conciliação automática', decidedAt: new Date() } : {}),
+        },
+      })
+      if (shipmentOfRule && r.status === 'CONCILIADO' && shipmentOfRule.status === 'AGUARDANDO_CONCILIACAO') {
+        await this.prisma.freightShipment.update({ where: { id: shipmentOfRule.id }, data: { status: 'CONCILIADO' } })
+        await this.prisma.freightShipmentEvent.create({ data: { shipmentId: shipmentOfRule.id, status: 'CONCILIADO', note: `CT-e ${c.number} conciliado (acordo: ${agreementLabel(rule)})`, userName: 'Conciliação automática' } })
+      }
+      return
+    }
     let expected: (ExpectedRef & { label: string }) | null = null
     let source: string | null = null
     let tableReasons: { table: string; reason: string }[] | null = null

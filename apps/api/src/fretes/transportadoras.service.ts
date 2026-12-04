@@ -60,6 +60,11 @@ export class TransportadorasService implements OnApplicationBootstrap, OnModuleD
     private readonly files: FilesService,
   ) {}
 
+  /** Ids de todas as transportadoras da empresa. */
+  async ids(tenantId: string) {
+    return (await this.prisma.freightCarrier.findMany({ where: { tenantId }, select: { id: true } })).map((c) => c.id)
+  }
+
   private view(c: Prisma.FreightCarrierGetPayload<object>, extra: { tables?: number; activeTables?: number } = {}) {
     return {
       id: c.id,

@@ -41,7 +41,7 @@ const brl = (v: number) => `R$ ${Math.abs(v).toFixed(2).replace('.', ',')}`
  * - CT-e acima da tabela: a transportadora cobrou mais que a tabela.
  */
 export function auditHints(v: AuditValues, tolerance: number) {
-  const hints: { kind: 'NOTA_MENOR_CTE' | 'NOTA_MENOR_TABELA' | 'CTE_ACIMA_TABELA' | 'SEM_CTE' | 'SEM_TABELA' | 'SEM_NOTA' | 'NOTA_FORA_ACRESCIMO' | 'POUPANCA_VENDEDOR'; text: string; diff: number | null }[] = []
+  const hints: { kind: 'NOTA_MENOR_CTE' | 'NOTA_MENOR_TABELA' | 'CTE_ACIMA_TABELA' | 'SEM_CTE' | 'SEM_TABELA' | 'SEM_NOTA' | 'NOTA_FORA_ACRESCIMO' | 'POUPANCA_VENDEDOR' | 'CONFERE_ACORDO'; text: string; diff: number | null }[] = []
   const cif = v.freightMode === '0'
   const nota = v.nfeFreight ?? 0
   if (v.freightMode === null) hints.push({ kind: 'SEM_NOTA', text: 'XML da NF-e não importado', diff: null })
@@ -72,14 +72,14 @@ export function expectedWithMarkup(cteTotal: number, markup: number) {
 
 /**
  * Nota CIF comparada com o CT-e mais o acréscimo do vendedor (ex.: 20%: CT-e R$ 100 pede nota de R$ 120). Divergência é
- * só a nota abaixo disso (além da folga). Acima está certo: o que passou entra na poupança do vendedor (aviso sem
- * diferença, diff null).
+ * só a nota abaixo disso (além da folga). Acima está certo (aviso sem diferença, diff null); a poupança do vendedor tem
+ * conta própria, sobre a cotação (poupanca.ts).
  */
 export function markupHint(v: AuditValues, markup: number, tolerance: number) {
   if (v.freightMode !== '0' || v.cteTotal === null || v.cteTotal <= 0) return null
   const expected = expectedWithMarkup(v.cteTotal, markup)
   const d = r2((v.nfeFreight ?? 0) - expected)
-  if (d > tolerance) return { kind: 'POUPANCA_VENDEDOR' as const, text: `${brl(d)} acima do CT-e + ${String(markup).replace('.', ',')}%: poupança do vendedor`, diff: null }
+  if (d > tolerance) return { kind: 'POUPANCA_VENDEDOR' as const, text: `${brl(d)} acima do CT-e + ${String(markup).replace('.', ',')}% (sem divergência)`, diff: null }
   if (d >= -tolerance) return null
   return { kind: 'NOTA_FORA_ACRESCIMO' as const, text: `Nota ${brl(d)} abaixo do CT-e + ${String(markup).replace('.', ',')}% (${brl(expected)})`, diff: d }
 }

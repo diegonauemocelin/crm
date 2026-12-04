@@ -48,7 +48,7 @@ describe('nota × CT-e + acréscimo do vendedor', () => {
     expect(h?.text).toBe('Nota R$ 10,00 abaixo do CT-e + 20% (R$ 120,00)')
     const p = markupHint({ ...base, nfeFreight: 130, cteTotal: 100 }, 20, 1)
     expect(p?.diff).toBeNull()
-    expect(p?.text).toBe('R$ 10,00 acima do CT-e + 20%: poupança do vendedor')
+    expect(p?.text).toBe('R$ 10,00 acima do CT-e + 20% (sem divergência)')
   })
 
   it('FOB e sem CT-e não entram', async () => {
