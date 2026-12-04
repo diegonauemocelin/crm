@@ -154,7 +154,7 @@ function FlowEditor({ initial }: { initial: Automation }) {
     setDirty(true)
   }
 
-  const body = () => ({ name: a.name, description: a.description, trigger: a.trigger, steps: a.steps, reentry: a.reentry, exitOnPurchase: a.exitOnPurchase })
+  const body = () => ({ name: a.name, description: a.description, trigger: a.trigger, steps: a.steps, reentry: a.reentry, exitOnPurchase: a.exitOnPurchase, exitOnReply: a.exitOnReply })
   const persist = async () => {
     await api.put(`/automacoes/${a.id}`, body())
     setDirty(false)
@@ -556,6 +556,8 @@ function describeRule(r: Rule, ctx: Ctx): string {
     case 'abriu_email':
     case 'clicou_email':
       return `${base} ${r.scope === 'qualquer' ? `(qualquer, ${r.days} dias)` : 'enviado por este fluxo'}`
+    case 'respondeu_whatsapp':
+      return `${base} ${r.scope === 'qualquer' ? `(${r.days} dias)` : 'desde que entrou no fluxo'}`
     case 'tem_tag':
       return `${base} "${r.tag ?? ''}"`
     case 'etapa':
@@ -785,6 +787,13 @@ function FlowSettings({ a, disabled, onChange }: { a: Automation; disabled: bool
         </span>
       </label>
       <label className="flex items-start gap-2 text-sm">
+        <Checkbox checked={a.exitOnReply} onCheckedChange={(v) => onChange({ exitOnReply: v === true })} disabled={disabled} className="mt-0.5" />
+        <span>
+          Sai do fluxo quando responder no WhatsApp
+          <span className="block text-xs text-muted-foreground">Se o cliente mandar mensagem (figurinha não conta), alguém já está conversando com ele: não recebe as próximas mensagens do fluxo.</span>
+        </span>
+      </label>
+      <label className="flex items-start gap-2 text-sm">
         <Checkbox checked={a.reentry === 'apos_terminar'} onCheckedChange={(v) => onChange({ reentry: v === true ? 'apos_terminar' : 'nunca' })} disabled={disabled} className="mt-0.5" />
         <span>
           Pode entrar de novo depois de terminar
@@ -812,7 +821,7 @@ function RuleEditor({ rule: r, ctx, disabled, onChange, onRemove }: { rule: Rule
       <div className="flex items-center gap-1">
         <Select value={`${r.type}|${r.negate ? '1' : '0'}`} onValueChange={(v) => {
           const [type, neg] = v.split('|') as [RuleType, string]
-          onChange({ type, negate: neg === '1', days: RULE_INFO[type].days ? (r.days ?? 7) : undefined, ...(type === 'abriu_email' || type === 'clicou_email' ? { scope: 'ultimo' } : {}), ...(type === 'nota' ? { grades: ['A'] } : {}), ...(type === 'regiao' ? { regions: ['SUL'] } : {}), ...(type === 'etapa' ? { stage: 'QUALIFICADO' } : {}) })
+          onChange({ type, negate: neg === '1', days: RULE_INFO[type].days ? (r.days ?? 7) : undefined, ...(type === 'abriu_email' || type === 'clicou_email' || type === 'respondeu_whatsapp' ? { scope: 'ultimo' } : {}), ...(type === 'nota' ? { grades: ['A'] } : {}), ...(type === 'regiao' ? { regions: ['SUL'] } : {}), ...(type === 'etapa' ? { stage: 'QUALIFICADO' } : {}) })
         }} disabled={disabled}>
           <SelectTrigger size="sm" className="min-w-0 flex-1">
             <SelectValue />
@@ -843,7 +852,18 @@ function RuleEditor({ rule: r, ctx, disabled, onChange, onRemove }: { rule: Rule
           disabled={disabled}
         />
       )}
-      {info.days && !((r.type === 'abriu_email' || r.type === 'clicou_email') && r.scope !== 'qualquer') && <DaysInput value={r.days} onChange={(days) => onChange({ ...r, days })} disabled={disabled} />}
+      {r.type === 'respondeu_whatsapp' && (
+        <SimpleSelect
+          value={r.scope ?? 'ultimo'}
+          onChange={(v) => onChange({ ...r, scope: v as 'ultimo' | 'qualquer', days: v === 'qualquer' ? (r.days ?? 7) : r.days })}
+          items={[
+            { id: 'ultimo', name: 'desde que entrou neste fluxo' },
+            { id: 'qualquer', name: 'nos últimos dias' },
+          ]}
+          disabled={disabled}
+        />
+      )}
+      {info.days && !((r.type === 'abriu_email' || r.type === 'clicou_email' || r.type === 'respondeu_whatsapp') && r.scope !== 'qualquer') && <DaysInput value={r.days} onChange={(days) => onChange({ ...r, days })} disabled={disabled} />}
       {r.type === 'tem_tag' && <Input className="h-8" placeholder="Tag" maxLength={60} value={r.tag ?? ''} onChange={(e) => onChange({ ...r, tag: e.target.value })} disabled={disabled} aria-label="Tag" />}
       {r.type === 'etapa' && <SimpleSelect value={r.stage ?? 'QUALIFICADO'} onChange={(stage) => onChange({ ...r, stage })} items={STAGES.map((s) => ({ id: s.id, name: s.label }))} disabled={disabled} />}
       {r.type === 'nota' && (
@@ -1001,7 +1021,7 @@ function StepEditor({ step: s, ctx, disabled, onChange }: { step: Step; ctx: Ctx
           <Field label="Número que envia" htmlFor="s-number" hint="Vazio = o primeiro número conectado. Desconectado: tenta de novo a cada 5 minutos por 1 hora.">
             <SimpleSelect id="s-number" value={s.numberId ?? ANY} onChange={(v) => onChange({ ...s, numberId: v === ANY ? null : v })} items={[{ id: ANY, name: 'O primeiro número conectado' }, ...(ctx.options?.numbers ?? []).map((n) => ({ id: n.id, name: n.status === 'CONECTADO' ? n.name : `${n.name} (desconectado)` }))]} disabled={disabled} />
           </Field>
-          <Field label="Mensagem" htmlFor="s-wa" hint="Variáveis: {nome} (primeiro nome) e {produto} (produto visto ou primeiro item do carrinho). Lead sem telefone é pulado.">
+          <Field label="Mensagem" htmlFor="s-wa" hint="Variáveis: {nome} (primeiro nome), {vendedor} (primeiro nome de quem atendeu, ou &quot;a equipe&quot;), {motivo} (motivo da perda, no gatilho Resultado do atendimento) e {produto} (produto visto ou primeiro item do carrinho). Lead sem telefone é pulado.">
             <Textarea id="s-wa" rows={4} maxLength={1000} value={s.text} onChange={(e) => onChange({ ...s, text: e.target.value })} disabled={disabled} />
           </Field>
           <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
@@ -1064,6 +1084,14 @@ function ReportView({ a, report: r, error, onRetry }: { a: Automation; report: A
         <Stat label="E-mails enviados" value={int.format(r.emails.sent)} hint={`${pct(r.emails.opened, r.emails.sent)} abriram · ${pct(r.emails.clicked, r.emails.sent)} clicaram`} />
         <Stat label="Vendas" value={money(r.sales.revenue)} hint={`${int.format(r.sales.orders)} pedido(s) pago(s) até ${r.sales.days} dias depois de entrar`} />
       </div>
+      {r.whatsapp && r.whatsapp.sent > 0 && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat label="Receberam WhatsApp" value={int.format(r.whatsapp.sent)} hint="Leads que receberam a mensagem do fluxo" />
+          <Stat label="Responderam" value={int.format(r.whatsapp.replied)} hint={`${pct(r.whatsapp.replied, r.whatsapp.sent)} de quem recebeu`} />
+          <Stat label="Viraram venda" value={int.format(r.whatsapp.sold)} hint={`${pct(r.whatsapp.sold, r.whatsapp.sent)} de quem recebeu, em até ${r.sales.days} dias`} />
+          <Stat label="Valor das vendas" value={money(r.whatsapp.revenue)} hint="Vendas registradas no atendimento e pedidos pagos na loja" />
+        </div>
+      )}
       <Card className="overflow-hidden py-0">
         <CardHeader className="pt-6">
           <CardTitle className="text-base">Últimos leads no fluxo</CardTitle>

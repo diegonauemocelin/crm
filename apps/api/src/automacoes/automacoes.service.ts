@@ -8,7 +8,7 @@ import { env } from '../config/env'
 import type { CartContent, CartVar } from '../email/blocos'
 import { EmailService } from '../email/email.service'
 import { MagazordService } from '../integracoes/magazord.service'
-import type { Automation, AutomationRun, Prisma } from '../generated/prisma/client'
+import { type Automation, type AutomationRun, Prisma } from '../generated/prisma/client'
 import { LeadConfigService } from '../leads/lead-config.service'
 import { type LeadFilters, LeadsService } from '../leads/leads.service'
 import { PrismaService } from '../prisma/prisma.service'
@@ -29,6 +29,7 @@ import {
   eventMatches,
   fillMessage,
   INTERACTION_EVENTS,
+  lostSalePreset,
   type Node,
   PURCHASE_EVENTS,
   type Rule,
@@ -62,6 +63,7 @@ export interface AutomationInput {
   steps: unknown
   reentry: 'nunca' | 'apos_terminar'
   exitOnPurchase: boolean
+  exitOnReply?: boolean
 }
 
 type RunCtx = Record<string, unknown> & { waiting?: string; lastEmailRecipientId?: string; waTries?: number }
@@ -141,6 +143,19 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     return { id: a.id }
   }
 
+  /** Fluxo pronto (por ora, "Recuperar venda perdida"): nasce desligado para a equipe conferir os textos e ligar. */
+  async fromPreset(user: AuthUser, preset: string, ctx: RequestCtx) {
+    this.assertCan(user, 'create')
+    if (preset !== 'venda-perdida') throw new NotFoundException('Modelo de fluxo não encontrado.')
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { name: true } })
+    const p = lostSalePreset((tenant?.name ?? '').trim().slice(0, 60) || 'nossa equipe')
+    const a = await this.prisma.automation.create({
+      data: { tenantId: user.tenantId, name: p.name, description: p.description, trigger: p.trigger as unknown as Prisma.InputJsonValue, steps: p.steps as unknown as Prisma.InputJsonValue, reentry: p.reentry, exitOnPurchase: p.exitOnPurchase, exitOnReply: p.exitOnReply, createdById: user.id },
+    })
+    await this.audit.byUser(user, ctx, 'automation.created', 'automation', a.id, { nome: a.name, modelo: preset })
+    return { id: a.id }
+  }
+
   async save(user: AuthUser, id: string, d: AutomationInput, ctx: RequestCtx) {
     this.assertCan(user, 'edit')
     const current = await this.load(user, id)
@@ -159,6 +174,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
         steps: s.steps as unknown as Prisma.InputJsonValue,
         reentry: d.reentry === 'apos_terminar' ? 'apos_terminar' : 'nunca',
         exitOnPurchase: d.exitOnPurchase,
+        exitOnReply: d.exitOnReply ?? current.exitOnReply,
       },
     })
     await this.audit.byUser(user, ctx, 'automation.updated', 'automation', id, { nome: a.name, gatilho: t.trigger.type, passos: allSteps(s.steps).length })
@@ -184,7 +200,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     this.assertCan(user, 'create')
     const a = await this.load(user, id)
     const copy = await this.prisma.automation.create({
-      data: { tenantId: user.tenantId, name: `${a.name} (cópia)`.slice(0, 120), description: a.description, trigger: a.trigger as Prisma.InputJsonValue, steps: a.steps as Prisma.InputJsonValue, reentry: a.reentry, exitOnPurchase: a.exitOnPurchase, createdById: user.id },
+      data: { tenantId: user.tenantId, name: `${a.name} (cópia)`.slice(0, 120), description: a.description, trigger: a.trigger as Prisma.InputJsonValue, steps: a.steps as Prisma.InputJsonValue, reentry: a.reentry, exitOnPurchase: a.exitOnPurchase, exitOnReply: a.exitOnReply, createdById: user.id },
     })
     await this.audit.byUser(user, ctx, 'automation.duplicated', 'automation', copy.id, { origem: id })
     return { id: copy.id }
@@ -228,7 +244,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
   async report(user: AuthUser, id: string) {
     this.assertCan(user, 'view')
     await this.load(user, id)
-    const [byStatus, byStep, emails, sales, runs] = await Promise.all([
+    const [byStatus, byStep, emails, sales, runs, wa] = await Promise.all([
       this.prisma.automationRun.groupBy({ by: ['status'], where: { automationId: id }, _count: { _all: true } }),
       this.prisma.automationLog.groupBy({ by: ['stepId', 'kind'], where: { automationId: id, stepId: { not: null } }, _count: { _all: true } }),
       this.prisma.$queryRaw<{ sent: bigint; opened: bigint; clicked: bigint }[]>`
@@ -247,6 +263,23 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
         take: 100,
         select: { id: true, status: true, stepId: true, nextRunAt: true, startedAt: true, finishedAt: true, exitReason: true, lead: { select: { id: true, name: true, email: true } } },
       }),
+      // WhatsApp: quem recebeu a 1ª mensagem do fluxo, quem respondeu depois dela e quem comprou em até 30 dias
+      // (venda registrada no atendimento, pedido pago na loja ou compra no site).
+      this.prisma.$queryRaw<{ sent: bigint; replied: bigint; sold: bigint; revenue: string | null }[]>`
+        WITH s AS (
+          SELECT l."runId", min(l."createdAt") AS at FROM automation_logs l WHERE l."automationId" = ${id}::uuid AND l.kind = 'whatsapp' GROUP BY l."runId"
+        ), x AS (
+          SELECT s.at, r."tenantId", r."leadId",
+            ${this.repliedSql(Prisma.sql`r."tenantId"`, Prisma.sql`r."leadId"`, Prisma.sql`s.at`)} AS replied,
+            (SELECT sum(CASE WHEN jsonb_typeof(e.data->'valor') = 'number' THEN (e.data->>'valor')::numeric ELSE 0 END) FROM lead_events e
+              WHERE e."leadId" = r."leadId" AND e.type = 'venda' AND e."occurredAt" >= s.at AND e."occurredAt" <= s.at + make_interval(days => ${ATTRIBUTION_DAYS})) AS venda,
+            EXISTS (SELECT 1 FROM lead_events e WHERE e."leadId" = r."leadId" AND e.type IN ('venda', 'compra_site') AND e."occurredAt" >= s.at AND e."occurredAt" <= s.at + make_interval(days => ${ATTRIBUTION_DAYS})) AS bought,
+            (SELECT sum(o.total) FROM ecommerce_orders o WHERE o."leadId" = r."leadId" AND o."statusGroup" = 'pago' AND o."orderedAt" >= s.at AND o."orderedAt" <= s.at + make_interval(days => ${ATTRIBUTION_DAYS})) AS loja
+          FROM s JOIN automation_runs r ON r.id = s."runId"
+        )
+        SELECT count(*) AS sent, count(*) FILTER (WHERE replied) AS replied, count(*) FILTER (WHERE bought OR loja IS NOT NULL) AS sold,
+          (sum(COALESCE(venda, 0)) + sum(COALESCE(loja, 0)))::text AS revenue
+        FROM x`,
     ])
     const of = (s: string) => byStatus.find((b) => b.status === s)?._count._all ?? 0
     const steps: Record<string, Record<string, number>> = {}
@@ -259,6 +292,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       errors: of('ERRO'),
       emails: { sent: Number(emails[0]?.sent ?? 0), opened: Number(emails[0]?.opened ?? 0), clicked: Number(emails[0]?.clicked ?? 0) },
       sales: { orders: Number(sales[0]?.orders ?? 0), revenue: Number(sales[0]?.revenue ?? 0), days: ATTRIBUTION_DAYS },
+      whatsapp: { sent: Number(wa[0]?.sent ?? 0), replied: Number(wa[0]?.replied ?? 0), sold: Number(wa[0]?.sold ?? 0), revenue: Number(wa[0]?.revenue ?? 0) },
       steps,
       runs,
     }
@@ -310,6 +344,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       const rates = new Map<string, number>()
       for (const tenantId of tenants) rates.set(tenantId, (await this.email.config(tenantId)).ratePerMinute || 60)
       this.emailBudget = Math.max(1, Math.ceil(Math.min(...[...rates.values(), 60]) / (60_000 / TICK_MS)))
+      await this.exitOnReplies()
       await this.runDue()
     } catch (err) {
       this.logger.error(`Automações: ${(err as Error).message}`)
@@ -361,7 +396,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
           const lead = await this.prisma.lead.findUnique({ where: { id: e.leadId }, select: { stage: true } })
           if (lead?.stage !== trig(a).stage) continue
         }
-        await this.enroll(a, e.leadId, { evento: (product && trig(a).type === 'produto_visto' ? `Viu o produto ${product}` : e.title).slice(0, 200), ...(data?.carrinho ? { carrinho: data.carrinho } : {}), ...(product ? { produto: product } : {}) })
+        await this.enroll(a, e.leadId, { evento: (product && trig(a).type === 'produto_visto' ? `Viu o produto ${product}` : e.title).slice(0, 200), ...(data?.carrinho ? { carrinho: data.carrinho } : {}), ...(product ? { produto: product } : {}), ...(typeof data?.recordId === 'string' ? { recordId: data.recordId } : {}), ...(typeof data?.motivo === 'string' ? { motivo: data.motivo } : {}) })
       }
     }
     if (events.length) cur.events = { at: events.at(-1)!.createdAt.toISOString(), id: events.at(-1)!.id }
@@ -466,6 +501,39 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     })
     await this.log(run, null, 'entrou', `Entrou no fluxo: ${String(context.evento ?? context.origem ?? 'gatilho')}.`)
     return true
+  }
+
+  /**
+   * Fluxos com "Sair quando responder no WhatsApp": quem mandou mensagem (de verdade, não figurinha nem reação) desde
+   * que entrou no fluxo sai dele, mesmo no meio de uma espera. Confere uma vez por minuto.
+   */
+  private repliesAt = 0
+  private async exitOnReplies() {
+    if (Date.now() - this.repliesAt < 60_000) return
+    this.repliesAt = Date.now()
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT r.id FROM automation_runs r
+      JOIN automations a ON a.id = r."automationId" AND a."exitOnReply" AND a.active
+      WHERE r.status = 'ATIVO' AND ${this.repliedSql(Prisma.sql`r."tenantId"`, Prisma.sql`r."leadId"`, Prisma.sql`r."startedAt"`)}
+      LIMIT 500`
+    if (!rows.length) return
+    const runs = await this.prisma.automationRun.findMany({ where: { id: { in: rows.map((r) => r.id) }, status: 'ATIVO' } })
+    for (const r of runs) await this.finish(r, 'SAIU', 'Respondeu no WhatsApp (alguém já está conversando com ele).')
+  }
+
+  /** O lead mandou mensagem no WhatsApp (texto, áudio, foto...; figurinha não conta) depois de `since`? */
+  private repliedSql(tenantId: Prisma.Sql, leadId: Prisma.Sql, since: Prisma.Sql) {
+    return Prisma.sql`EXISTS (
+      SELECT 1 FROM whatsapp_conversations c
+      JOIN whatsapp_messages m ON m."conversationId" = c.id
+      WHERE c."tenantId" = ${tenantId}
+        AND (c."leadId" = ${leadId} OR c.phone IN (SELECT p FROM leads l, LATERAL unnest(ARRAY[l.phone, regexp_replace(l.phone, '^\\+55(\\d{2})9(\\d{8})$', '+55\\1\\2')]) p WHERE l.id = ${leadId} AND l.phone IS NOT NULL))
+        AND m."fromMe" = false AND m.internal = false AND m."deletedAt" IS NULL AND m.type <> 'figurinha' AND m."sentAt" > ${since})`
+  }
+
+  private async replied(tenantId: string, leadId: string, since: Date) {
+    const r = await this.prisma.$queryRaw<{ ok: boolean }[]>`SELECT ${this.repliedSql(Prisma.sql`${tenantId}::uuid`, Prisma.sql`${leadId}::uuid`, Prisma.sql`${since}`)} AS ok`
+    return !!r[0]?.ok
   }
 
   private async exitOnPurchase(leadId: string) {
@@ -661,7 +729,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       return void (await this.log(run, s.id, 'erro', 'WhatsApp desconectado por mais de 1 hora: mensagem não enviada.')), 'ok'
     }
     const product = typeof ctx.produto === 'string' ? ctx.produto : null
-    const text = fillWhatsapp(s.text, { name: lead.name, product })
+    const text = fillWhatsapp(s.text, { name: lead.name, product, seller: await this.sellerName(run, ctx), reason: typeof ctx.motivo === 'string' ? ctx.motivo : null })
     const recordId = s.openRecord ? await this.preVendas(run, a, null, `Automação "${a.name}": mensagem de WhatsApp enviada pelo número ${number.name}.`) : null
     try {
       const sent = await this.chat.sendAutomatic(number, phone, text, `Automação: ${a.name}`.slice(0, 120), { leadId: run.leadId, recordId, name: lead.name })
@@ -672,6 +740,14 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     await this.prisma.leadEvent.create({ data: { tenantId: run.tenantId, leadId: run.leadId, type: 'automacao', title: `Automação "${a.name}": WhatsApp enviado (${number.name})`.slice(0, 300), data: { automacao: a.id } } })
     await this.log(run, s.id, 'whatsapp', `WhatsApp enviado pelo número ${number.name}${recordId ? ' e pré-venda aberta' : s.openRecord ? ' (já havia pré-venda aberta nas últimas 24 h)' : ''}.`)
     return 'ok'
+  }
+
+  /** {vendedor}: quem atendeu (o vendedor do atendimento que disparou o fluxo) ou o vendedor do lead. */
+  private async sellerName(run: AutomationRun, ctx: RunCtx) {
+    const record = typeof ctx.recordId === 'string' ? await this.prisma.serviceRecord.findFirst({ where: { id: ctx.recordId, tenantId: run.tenantId }, select: { sellerId: true } }) : null
+    const sellerId = record?.sellerId ?? (await this.prisma.lead.findUnique({ where: { id: run.leadId }, select: { ownerId: true } }))?.ownerId ?? null
+    if (!sellerId) return null
+    return (await this.prisma.seller.findFirst({ where: { id: sellerId, tenantId: run.tenantId }, select: { name: true } }))?.name ?? null
   }
 
   /** Abre um atendimento de Pré-Vendas para o lead (sem duplicar se já há um aberto nas últimas 24 h). */
@@ -753,6 +829,8 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
         }
         return !!(await this.lastEvent(leadId, r.type === 'abriu_email' ? ['email_aberto', 'email_clique'] : ['email_clique'], since))
       }
+      case 'respondeu_whatsapp':
+        return this.replied(run.tenantId, leadId, r.scope === 'qualquer' ? since : run.startedAt)
     }
     const lead = await this.prisma.lead.findUnique({ where: { id: leadId }, select: { tags: true, stage: true, scoreGrade: true, originId: true, ownerId: true, phone: true, email: true, emailOptIn: true, emailBouncedAt: true, emailInvalidAt: true, country: true, state: true } })
     if (!lead) return false
