@@ -290,7 +290,7 @@ function AuditPage() {
                   <TableCell className="text-xs">
                     {r.hints.length ? (
                       r.hints.map((h) => (
-                        <span key={h.kind} className={cn('block', h.diff !== null ? 'font-medium text-destructive' : 'text-muted-foreground')}>
+                        <span key={h.kind} className={cn('block', h.diff !== null ? 'font-medium text-destructive' : h.kind === 'POUPANCA_VENDEDOR' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}>
                           {h.text}
                         </span>
                       ))
@@ -378,7 +378,7 @@ function AuditDialog({ row, causes, onClose }: { row: Row; causes: Record<string
         {row.hints.length > 0 && (
           <ul className="space-y-0.5 text-sm">
             {row.hints.map((h) => (
-              <li key={h.kind} className={h.diff !== null ? 'text-destructive' : 'text-muted-foreground'}>
+              <li key={h.kind} className={h.diff !== null ? 'text-destructive' : h.kind === 'POUPANCA_VENDEDOR' ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}>
                 {h.text}
               </li>
             ))}
