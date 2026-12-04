@@ -861,7 +861,7 @@ export class CteService implements OnApplicationBootstrap {
       where: {
         AND: [this.scopeWhere(user), { issuedAt: { gte: since } }, { fiscalStatus: { not: 'CANCELADO' } }, { recStatus: { in: ['CONCILIADO', 'DIVERGENTE', 'SEM_REFERENCIA'] } }, ...(f.unitId ? [{ unitId: f.unitId }] : []), ...(f.carrierId ? [{ carrierId: f.carrierId }] : [])],
       },
-      select: { id: true, number: true, carrierId: true, emitName: true, recStatus: true, recTypes: true, total: true, expectedTotal: true, difference: true, icms: true, cityFim: true, ufFim: true, recDetail: true },
+      select: { id: true, number: true, carrierId: true, emitName: true, recStatus: true, recTypes: true, total: true, expectedTotal: true, difference: true, icms: true, cityFim: true, ufFim: true, recDetail: true, recSource: true },
       orderBy: { issuedAt: 'desc' },
       take: 20_000,
     })
@@ -883,6 +883,7 @@ export class CteService implements OnApplicationBootstrap {
         cityFim: r.cityFim,
         ufFim: r.ufFim,
         recDetail: (r.recDetail ?? null) as DiagCte['recDetail'],
+        recSource: r.recSource,
       }
     })
     return { days, analyzed: list.length, carriers: diagnose(list) }
