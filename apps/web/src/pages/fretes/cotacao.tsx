@@ -858,6 +858,41 @@ function NewQuote() {
     onSuccess: (r) => setDest({ city: r.city ?? '', uf: r.uf ?? '' }),
   })
 
+  // Compra: a mercadoria sai do fornecedor (CEP de origem, digitado) e chega na filial (destino = CEP da filial, com
+  // cidade e UF). Ao voltar para venda, a origem volta a ser a filial. Vale ao trocar a operação e ao trocar a filial.
+  const opKey = useRef('')
+  useEffect(() => {
+    if (!ctx || !unitId) return
+    const key = `${operation}|${unitId}`
+    const first = !opKey.current
+    if (opKey.current === key) return
+    const wasCompra = opKey.current.startsWith('COMPRA')
+    opKey.current = key
+    const u = ctx.units.find((x) => x.id === unitId)
+    const uz = u?.zip ? maskCep(u.zip) : ''
+    const unitZips = new Set(ctx.units.map((x) => (x.zip ? maskCep(x.zip) : '')).filter(Boolean))
+    if (operation === 'COMPRA') {
+      // Compra é sempre de pessoa jurídica (fornecedor com CNPJ).
+      setPersonType('PJ')
+      setCustomerDoc((v) => (v.replace(/\D/g, '').length === 11 ? '' : v))
+      setOriginZip((z) => (unitZips.has(z) ? '' : z))
+      if (uz) {
+        setDestZip(uz)
+        cep.mutate(uz.replace(/\D/g, ''))
+      }
+    } else if (!first && wasCompra) {
+      setOriginZip(uz)
+      setDestZip((z) => {
+        if (unitZips.has(z)) {
+          setDest({ city: '', uf: '' })
+          return ''
+        }
+        return z
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [operation, unitId, ctx])
+
   // Frete de volta (ex.: chamado de garantia): o cliente manda a peça para a filial (compra, origem = CEP do cliente).
   const [search] = useSearchParams()
   const reverseDone = useRef(false)
@@ -926,6 +961,8 @@ function NewQuote() {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!cargoValue && cargoValue !== 0) return toast.error('Informe o valor da nota fiscal (mercadoria).')
+    const docDigits = customerDoc.replace(/\D/g, '').length
+    if (operation === 'COMPRA' && docDigits > 0 && docDigits !== 14) return toast.error('Na compra, o fornecedor é pessoa jurídica: informe o CNPJ (14 dígitos), não CPF.')
     calc.mutate()
   }
 
@@ -961,6 +998,7 @@ function NewQuote() {
             <CardTitle className="text-base">Dados do envio</CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
+            {operation === 'VENDA' && (
             <div className="flex flex-wrap items-end gap-2 rounded-md border border-dashed p-3">
               <div className="space-y-1.5">
                 <Label htmlFor="q-erp-type">Documento da Tcar</Label>
@@ -983,6 +1021,7 @@ function NewQuote() {
               </p>
               {erpFill && <ErpItems d={erpFill} />}
             </div>
+            )}
             <FormStep n={1} icon={MapPinIcon} title="Origem e destino" />
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Cotação de</span>
@@ -1000,7 +1039,7 @@ function NewQuote() {
             </div>
             <div className="grid gap-4 md:grid-cols-4">
               <div className="space-y-1.5">
-                <Label htmlFor="q-unit">Filial de origem</Label>
+                <Label htmlFor="q-unit">{operation === 'COMPRA' ? 'Filial que recebe (destino)' : 'Filial de origem'}</Label>
                 <Select
                   value={unitId}
                   onValueChange={(v) => {
@@ -1022,11 +1061,11 @@ function NewQuote() {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="q-origin">CEP de origem</Label>
-                <Input id="q-origin" inputMode="numeric" value={originZip} onChange={(e) => setOriginZip(maskCep(e.target.value))} placeholder="Da filial" />
+                <Label htmlFor="q-origin">{operation === 'COMPRA' ? 'CEP do fornecedor (origem) *' : 'CEP de origem'}</Label>
+                <Input id="q-origin" inputMode="numeric" required={operation === 'COMPRA'} value={originZip} onChange={(e) => setOriginZip(maskCep(e.target.value))} placeholder={operation === 'COMPRA' ? 'CEP de onde sai a mercadoria' : 'Da filial'} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="q-dest">CEP de destino *</Label>
+                <Label htmlFor="q-dest">{operation === 'COMPRA' ? 'CEP de destino (filial) *' : 'CEP de destino *'}</Label>
                 <Input
                   id="q-dest"
                   inputMode="numeric"
@@ -1049,9 +1088,9 @@ function NewQuote() {
               </div>
             </div>
 
-            <FormStep n={2} icon={UserIcon} title="Destinatário" />
+            <FormStep n={2} icon={UserIcon} title={operation === 'COMPRA' ? 'Fornecedor (remetente)' : 'Destinatário'} />
             <div className="grid gap-4 md:grid-cols-4">
-              <div className="space-y-1.5">
+              <div className={cn('space-y-1.5', operation === 'COMPRA' && 'hidden')}>
                 <Label>Destinatário</Label>
                 <ToggleGroup type="single" variant="outline" value={personType} onValueChange={(v) => v && setPersonType(v as 'PF' | 'PJ')} className="w-full">
                   <ToggleGroupItem value="PJ" className="flex-1">
@@ -1063,22 +1102,23 @@ function NewQuote() {
                 </ToggleGroup>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="q-name">Nome do destinatário</Label>
+                <Label htmlFor="q-name">{operation === 'COMPRA' ? 'Nome do fornecedor' : 'Nome do destinatário'}</Label>
                 <Input id="q-name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={160} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="q-doc" title="Algumas transportadoras cobram TDA/TDE de clientes específicos: com o documento, o sistema confere a lista.">CPF/CNPJ (confere TDA/TDE)</Label>
+                <Label htmlFor="q-doc" title="Algumas transportadoras cobram TDA/TDE de clientes específicos: com o documento, o sistema confere a lista.">{operation === 'COMPRA' ? 'CNPJ do fornecedor' : 'CPF/CNPJ (confere TDA/TDE)'}</Label>
                 <Input
                   id="q-doc"
                   inputMode="numeric"
-                  placeholder="Opcional: sem ele, vale Jurídica/Física acima"
+                  placeholder={operation === 'COMPRA' ? 'Opcional' : 'Opcional: sem ele, vale Jurídica/Física acima'}
                   value={customerDoc}
                   onChange={(e) => {
                     const v = e.target.value.replace(/[^\d./-]/g, '').slice(0, 18)
                     setCustomerDoc(v)
                     // CPF (11 dígitos) é pessoa física e CNPJ (14) é jurídica: o destinatário acompanha o documento.
                     const digits = v.replace(/\D/g, '').length
-                    if (digits === 11) setPersonType('PF')
+                    if (operation === 'COMPRA') setPersonType('PJ')
+                    else if (digits === 11) setPersonType('PF')
                     else if (digits === 14) setPersonType('PJ')
                   }}
                 />
@@ -1811,7 +1851,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                           Inclui {money(r.dropOff.cost)} para levar até a transportadora{r.dropOff.provider ? ` (${r.dropOff.provider})` : ''}
                         </p>
                       )}
-                      <ChargeHint r={r} wallet={wallet.data ?? null} />
+                      {quote.operation !== 'COMPRA' && <ChargeHint r={r} wallet={wallet.data ?? null} />}
                       {r.warnings.length > 0 && <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{r.warnings.length} aviso(s): veja os detalhes</p>}
                     </>
                   ) : (
@@ -1908,7 +1948,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                         {money(r.total)}
                         {r.total !== null && r.total === cheapest && <span className="block text-[11px] font-normal text-[#006300] dark:text-[#0ca30c]">menor preço</span>}
                         {bestBalance === r && ok.length > 1 && <span className="block text-[11px] font-normal text-violet-700 dark:text-violet-300">melhor equilíbrio</span>}
-                        <ChargeHint r={r} wallet={wallet.data ?? null} compact />
+                        {quote.operation !== 'COMPRA' && <ChargeHint r={r} wallet={wallet.data ?? null} compact />}
                       </TableCell>
                       <TableCell className="hidden text-right tabular-nums md:table-cell">{money(fp)}</TableCell>
                       <TableCell className="hidden text-right tabular-nums md:table-cell">{r.total === null ? '—' : money(taxes)}</TableCell>

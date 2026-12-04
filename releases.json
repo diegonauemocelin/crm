@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.11",
+      "date": "2026-12-04",
+      "title": "Cotação de frete de compra com origem no fornecedor",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Cotação de frete de compra: ao escolher Compra, a filial vira o destino (CEP, cidade e UF preenchidos) e a origem é o CEP do fornecedor, obrigatório. O ICMS usa o estado do fornecedor e as transportadoras com cotação online recebem o fornecedor como remetente."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação de compra: o bloco do destinatário vira Fornecedor, só com CNPJ (sem pessoa física); o documento do Tcar some, e o resultado não mostra o repasse do vendedor nem o total a cobrar do cliente."
+        }
+      ]
+    },
+    {
       "version": "3.1.10",
       "date": "2026-12-04",
       "title": "Recuperar venda perdida pelo WhatsApp, Simular na Magazord e diagnóstico das tabelas de frete",
