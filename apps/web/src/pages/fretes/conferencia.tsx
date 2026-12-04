@@ -165,12 +165,12 @@ function AuditPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="1">Só com diferença</SelectItem>
-            <SelectItem value="acrescimo">Nota diferente do CT-e + acréscimo</SelectItem>
+            <SelectItem value="acrescimo">Nota abaixo do CT-e + acréscimo</SelectItem>
             <SelectItem value="0">Todos os pedidos</SelectItem>
           </SelectContent>
         </Select>
         {diff === 'acrescimo' && (
-          <div className="flex items-center gap-1.5 text-sm" title="Acréscimo do vendedor sobre o CT-e. Com 20%: CT-e de R$ 100 pede R$ 120 na nota; R$ 110 aparece como divergência.">
+          <div className="flex items-center gap-1.5 text-sm" title="Acréscimo do vendedor sobre o CT-e. Com 20%: CT-e de R$ 100 pede R$ 120 na nota; R$ 110 aparece como divergência; acima de R$ 120 está certo.">
             <span className="text-muted-foreground">CT-e +</span>
             <Input
               className="w-16 text-right"
@@ -235,7 +235,7 @@ function AuditPage() {
         <EmptyState
           icon={ClipboardCheckIcon}
           title="Nada para conferir"
-          description={diff === 'acrescimo' ? `Nenhuma nota CIF fora do CT-e + ${markup}% nestes filtros.` : onlyDiff ? 'Nenhum pedido com diferença nestes filtros. Troque para "Todos os pedidos" para ver os demais.' : 'Nenhum pedido nestes filtros.'}
+          description={diff === 'acrescimo' ? `Nenhuma nota CIF abaixo do CT-e + ${markup}% nestes filtros.` : onlyDiff ? 'Nenhum pedido com diferença nestes filtros. Troque para "Todos os pedidos" para ver os demais.' : 'Nenhum pedido nestes filtros.'}
         />
       ) : (
         <>

@@ -88,7 +88,7 @@ class ConferenciaListDto {
   @IsOptional() @IsIn(['CIF', 'FOB', 'TODOS']) frete?: 'CIF' | 'FOB' | 'TODOS'
   /** Só os pedidos com diferença (padrão: sim). */
   @IsOptional() @bool @IsBoolean() diferenca?: boolean
-  /** Só as notas CIF fora do CT-e + este acréscimo do vendedor (%), para mais ou para menos. */
+  /** Só as notas CIF abaixo do CT-e + este acréscimo do vendedor (%). */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(500) acrescimo?: number
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) pagina?: number
 }

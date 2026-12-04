@@ -71,15 +71,15 @@ export function expectedWithMarkup(cteTotal: number, markup: number) {
 }
 
 /**
- * Nota CIF comparada com o CT-e mais o acréscimo do vendedor (ex.: 20%: CT-e R$ 100 pede nota de R$ 120). Fora da folga,
- * para mais ou para menos, é divergência.
+ * Nota CIF comparada com o CT-e mais o acréscimo do vendedor (ex.: 20%: CT-e R$ 100 pede nota de R$ 120). Divergência é
+ * só a nota abaixo disso (além da folga); acima está certo.
  */
 export function markupHint(v: AuditValues, markup: number, tolerance: number) {
   if (v.freightMode !== '0' || v.cteTotal === null || v.cteTotal <= 0) return null
   const expected = expectedWithMarkup(v.cteTotal, markup)
   const d = r2((v.nfeFreight ?? 0) - expected)
-  if (Math.abs(d) <= tolerance) return null
-  return { kind: 'NOTA_FORA_ACRESCIMO' as const, text: `Nota ${brl(d)} ${d < 0 ? 'abaixo' : 'acima'} do CT-e + ${String(markup).replace('.', ',')}% (${brl(expected)})`, diff: d }
+  if (d >= -tolerance) return null
+  return { kind: 'NOTA_FORA_ACRESCIMO' as const, text: `Nota ${brl(d)} abaixo do CT-e + ${String(markup).replace('.', ',')}% (${brl(expected)})`, diff: d }
 }
 
 /** Tem diferença de valor para conferir (ignora só os avisos de falta de dado). */

@@ -257,8 +257,8 @@ export class PedidosService {
     }
     const markup = f.markup ?? null
     if (markup !== null) {
-      // Nota CIF fora do CT-e + acréscimo do vendedor (mesma regra de markupHint), para mais ou para menos.
-      conds.push(Prisma.sql`(n."freightMode" = '0' AND c.total > 0 AND abs(COALESCE(n."freightValue", 0) - round(c.total * ${1 + markup / 100}::numeric, 2)) > ${tol}::numeric)`)
+      // Nota CIF abaixo do CT-e + acréscimo do vendedor (mesma regra de markupHint); acima está certo.
+      conds.push(Prisma.sql`(n."freightMode" = '0' AND c.total > 0 AND COALESCE(n."freightValue", 0) - round(c.total * ${1 + markup / 100}::numeric, 2) < ${-tol}::numeric)`)
     } else if (f.onlyDiff !== false) {
       // Mesmas regras de auditHints (nota CIF abaixo do CT-e ou da tabela; CT-e acima da tabela).
       conds.push(Prisma.sql`(

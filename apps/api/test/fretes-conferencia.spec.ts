@@ -39,14 +39,14 @@ describe('conferência de frete', () => {
 })
 
 describe('nota × CT-e + acréscimo do vendedor', () => {
-  it('CT-e 100 com 20%: nota 120 certa, 110 e 130 divergentes', async () => {
+  it('CT-e 100 com 20%: nota 120 ou mais certa, 110 divergente', async () => {
     const { markupHint } = await import('../src/fretes/conferencia')
     expect(markupHint({ ...base, nfeFreight: 120, cteTotal: 100 }, 20, 1)).toBeNull()
     expect(markupHint({ ...base, nfeFreight: 119.5, cteTotal: 100 }, 20, 1)).toBeNull()
     const h = markupHint({ ...base, nfeFreight: 110, cteTotal: 100 }, 20, 1)
     expect(h?.diff).toBe(-10)
     expect(h?.text).toBe('Nota R$ 10,00 abaixo do CT-e + 20% (R$ 120,00)')
-    expect(markupHint({ ...base, nfeFreight: 130, cteTotal: 100 }, 20, 1)?.text).toContain('acima')
+    expect(markupHint({ ...base, nfeFreight: 130, cteTotal: 100 }, 20, 1)).toBeNull()
   })
 
   it('FOB e sem CT-e não entram', async () => {
