@@ -1033,6 +1033,45 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'recompra',
+    title: 'Frota do cliente e recompra',
+    module: 'pos_vendas',
+    routes: ['/pos-vendas/recompra'],
+    purpose: 'As máquinas de cada cliente (marca, modelo, série e ano) e o aviso de quando trocar as peças de manutenção, para o cliente voltar a comprar.',
+    howItWorks: 'Na conversa do chat (botão Máquinas) ou na ficha do lead (Frota do cliente), cadastre a máquina e um lembrete de troca: o que trocar, o intervalo em horas de uso (250, 500, 1000 h) ou em dias, e a data da última troca. Com as horas de uso por dia da máquina (se vazio, 8 h), o CRM calcula a próxima data. A tela Recompra lista o que está vencendo; o aviso vai pelo WhatsApp à mão ou sozinho, um de cada vez e com intervalo aleatório entre as mensagens.',
+    lessons: [
+      {
+        id: 'recompra.cadastrar',
+        title: 'Cadastrar a máquina do cliente',
+        steps: [
+          'Abra a conversa do cliente no Chat WhatsApp e clique em Máquinas.',
+          'Clique em Cadastrar máquina e preencha marca, modelo, série e ano (as horas de uso por dia ajudam a calcular a troca).',
+          'Na máquina, clique em Lembrete de troca: diga o que trocar, o intervalo e a data da última troca.',
+          'Da próxima vez que o cliente chamar, a máquina aparece no alto da conversa, sem precisar perguntar de novo.',
+        ],
+      },
+      {
+        id: 'recompra.avisar',
+        title: 'Avisar o cliente da troca',
+        steps: [
+          'Abra Atendimento e Vendas → Recompra (frota).',
+          'Filtre pelo prazo e pela situação (atrasadas, vencem logo, aviso não enviado).',
+          'Clique em Avisar, escolha o número, revise o texto e envie. A conversa continua no chat.',
+          'Quando o cliente comprar ou avisar que trocou, clique em Trocou: a próxima data é recalculada.',
+        ],
+        tip: 'Em Envio automático, o CRM manda os avisos sozinho alguns dias antes, com 2 a 10 minutos entre as mensagens (para não parecer spam).',
+      },
+      {
+        id: 'recompra.campanha',
+        title: 'Campanha para quem tem uma máquina',
+        steps: [
+          'Na Base de leads, filtre por Marca da máquina para ver os clientes com aquela marca.',
+          'Em Email marketing → Segmentos, use Marca e Modelo da máquina para montar a lista de uma campanha (ex.: donos de Caterpillar 320).',
+        ],
+      },
+    ],
+  },
+  {
     key: 'meus-brindes',
     title: 'Meus brindes',
     routes: ['/meus-brindes'],

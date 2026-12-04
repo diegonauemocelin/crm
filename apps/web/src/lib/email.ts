@@ -254,6 +254,9 @@ export interface SegmentFilters {
   serviceFrom?: string
   serviceTo?: string
   serviceDays?: number
+  /** Frota do cliente: tem máquina desta marca (e modelo, parte do nome). */
+  machineBrand?: string
+  machineModel?: string
 }
 
 export interface Campaign {
