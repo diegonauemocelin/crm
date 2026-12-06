@@ -30,6 +30,8 @@ export interface NfeImportCounts {
 @Injectable()
 export class NfeService {
   private readonly logger = new Logger(NfeService.name)
+  /** Importações em andamento (memória do processo): a tela mostra o progresso e sabe quando terminou ou foi interrompida. */
+  private readonly running = new Map<string, { tenantId: string; total: number; done: number; startedAt: number }>()
 
   constructor(
     private readonly prisma: PrismaService,
@@ -72,6 +74,7 @@ export class NfeService {
     // Muitos XMLs passam do tempo da requisição (o navegador ficava "importando" sem fim): a importação segue em segundo
     // plano e o resultado aparece em "Importações anteriores" (a tela acompanha pelo id).
     const total = expanded.docs.length
+    this.running.set(importId, { tenantId: T, total, done: 0, startedAt: Date.now() })
     void (async () => {
       try {
         await this.runImport(user, ctx, T, units, cnpjs, allowed, expanded, importId, counts, issues, issue, files.map((f) => f.originalname))
@@ -81,6 +84,8 @@ export class NfeService {
         await this.prisma.freightNfeImport
           .create({ data: { id: importId, tenantId: T, fileNames: files.map((f) => f.originalname).join(', ').slice(0, 500), counts: counts as unknown as Prisma.InputJsonValue, issues: issues as unknown as Prisma.InputJsonValue, createdById: user.id, createdByName: user.name.slice(0, 120) } })
           .catch(() => undefined)
+      } finally {
+        this.running.delete(importId)
       }
     })()
     return { id: importId, background: true, total, message: `Importando ${total} XML(s) em segundo plano. O resultado aparece em "Importações anteriores".` }
@@ -105,7 +110,9 @@ export class NfeService {
     let mlTaxChanged = false
     // Notas primeiro, cancelamentos depois (o cancelamento pode vir no mesmo .zip da nota).
     const docs = [...expanded.docs].sort((a, b) => Number(/infEvento/.test(a.text)) - Number(/infEvento/.test(b.text)))
+    const progress = this.running.get(importId)
     for (const d of docs) {
+      if (progress) progress.done++
       try {
         if (unsafeXml(d.text)) {
           issue(d.name, 'XML com DOCTYPE/entidades não é aceito.', 'erro')
@@ -321,6 +328,19 @@ export class NfeService {
   }
 
   /** Histórico das importações (as 30 mais recentes). */
+  /**
+   * Situação de uma importação: RODANDO (com o progresso), CONCLUIDA (com o resumo) ou INTERROMPIDA (o servidor
+   * reiniciou no meio, por exemplo numa atualização: importe de novo, as notas já gravadas são puladas pela chave).
+   */
+  async importStatus(user: AuthUser, id: string) {
+    assertCan(user, 'fretes_pedidos', 'view')
+    const r = this.running.get(id)
+    if (r && r.tenantId === user.tenantId) return { status: 'RODANDO' as const, done: r.done, total: r.total, startedAt: new Date(r.startedAt) }
+    const row = await this.prisma.freightNfeImport.findFirst({ where: { id, tenantId: user.tenantId }, select: { counts: true, fileNames: true, createdAt: true } })
+    if (row) return { status: 'CONCLUIDA' as const, counts: row.counts as unknown as NfeImportCounts, fileNames: row.fileNames, at: row.createdAt }
+    return { status: 'INTERROMPIDA' as const }
+  }
+
   async history(user: AuthUser) {
     assertCan(user, 'fretes_pedidos', 'view')
     const rows = await this.prisma.freightNfeImport.findMany({ where: { tenantId: user.tenantId }, orderBy: { createdAt: 'desc' }, take: 30 })
