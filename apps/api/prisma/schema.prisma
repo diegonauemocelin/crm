@@ -3161,6 +3161,8 @@ model FreightSefazConfig {
   certValidTo   DateTime?
   lastNsu       String    @default("0")
   maxNsu        String?
+  /// Primeira leitura (ou "ler de novo"): traz tudo o que a SEFAZ guarda (até 90 dias), sem o corte de dias, até alcançar o último NSU.
+  catchUp       Boolean   @default(false)
   /// A SEFAZ pede 1 hora depois de "nenhum documento" ou de consumo indevido.
   nextAllowedAt DateTime?
   lastRunAt     DateTime?

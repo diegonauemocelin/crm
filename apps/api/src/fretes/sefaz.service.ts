@@ -5,16 +5,21 @@ import { decrypt, encrypt } from '../common/crypto'
 import type { RequestCtx } from '../common/decorators'
 import { can } from '../common/permissions'
 import type { AuthUser } from '../common/types'
+import type { FreightSefazConfig } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { assertCan } from './acesso'
 import { CteService } from './cte.service'
 import { sefazSituation } from './sefaz-situacao'
-import { distEnvelope, docKind, emittedAt, LOOKBACK_OPTIONS, MAX_LOOKBACK_DAYS, nsuLess, parseDistResponse, pfxToPem, readCertificate, SEFAZ_ENDPOINT, SEFAZ_INTERVALS, SEFAZ_WAIT_MS, type SefazEnv, SOAP_ACTION, UF_CODE, withinDays } from './sefaz'
+import { distEnvelope, docKind, FULL_READ_DAYS, emittedAt, LOOKBACK_OPTIONS, MAX_LOOKBACK_DAYS, nsuLess, parseDistResponse, pfxToPem, readCertificate, SEFAZ_ENDPOINT, SEFAZ_INTERVALS, SEFAZ_WAIT_MS, type SefazEnv, SOAP_ACTION, UF_CODE, withinDays } from './sefaz'
 
 const TICK_MS = 10 * 60_000
 /** Consultas por rodada (cada uma traz até 50 documentos). */
 /** Consultas por rodada (50 documentos cada). Atrás do último NSU, o agendador emenda rodadas a cada 10 minutos. */
 const MAX_CALLS = 60
+/** Respiro entre consultas e entre um CNPJ e outro, para não sobrecarregar o certificado na SEFAZ. */
+const CALL_GAP_MS = 2_000
+const CNPJ_GAP_MS = 15_000
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000000'
 
 export interface SefazInput {
@@ -25,8 +30,9 @@ export interface SefazInput {
 }
 
 /**
- * Captura de CT-e na SEFAZ (Distribuição DF-e): o certificado A1 da matriz consulta pelo CNPJ dela (vale para todas
- * as filiais). Busca automática a cada 4, 8, 12 ou 24 horas, ou "Buscar agora"; os CT-es entram pelo mesmo caminho
+ * Captura de CT-e na SEFAZ (Distribuição DF-e): a SEFAZ entrega os documentos do CNPJ consultado (14 dígitos), então o
+ * certificado A1 da matriz consulta o CNPJ dela e o de cada filial com a mesma raiz (cada CNPJ com o seu NSU e a sua
+ * pausa). Busca automática a cada 4, 8, 12 ou 24 horas, ou "Buscar agora"; os CT-es entram pelo mesmo caminho
  * da importação de XML.
  */
 @Injectable()
@@ -54,8 +60,37 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!user.role.isSystem && !can(user.permissions, false, 'fretes_filiais', 'edit')) throw new ForbiddenException('Só o Administrador ou quem edita Filiais configura a captura na SEFAZ.')
   }
 
+  /** Linha da matriz: a que guarda o certificado (ou a primeira). */
   private async config(tenantId: string) {
-    return this.prisma.freightSefazConfig.findFirst({ where: { tenantId }, orderBy: { createdAt: 'asc' } })
+    return (
+      (await this.prisma.freightSefazConfig.findFirst({ where: { tenantId, certEnc: { not: null } }, orderBy: { createdAt: 'asc' } })) ??
+      (await this.prisma.freightSefazConfig.findFirst({ where: { tenantId }, orderBy: { createdAt: 'asc' } }))
+    )
+  }
+
+  /**
+   * Filiais com a mesma raiz de CNPJ do certificado (Logística e Fretes › Filiais, ativas): uma linha de consulta por
+   * CNPJ, com NSU próprio. Usam o certificado, o ambiente e o período da matriz.
+   */
+  private async branches(main: FreightSefazConfig) {
+    if (!main.certEnc) return []
+    const root = (main.certCnpj ?? main.cnpj).slice(0, 8)
+    const units = await this.prisma.unit.findMany({ where: { tenantId: main.tenantId, active: true, cnpj: { not: null } }, orderBy: { createdAt: 'asc' }, select: { id: true, cnpj: true, state: true } })
+    const wanted = new Map<string, { unitId: string; uf: string | null }>()
+    for (const u of units) {
+      const cnpj = (u.cnpj ?? '').replace(/\D/g, '')
+      if (cnpj.length === 14 && cnpj.startsWith(root) && cnpj !== main.cnpj && !wanted.has(cnpj)) wanted.set(cnpj, { unitId: u.id, uf: u.state })
+    }
+    if (!wanted.size) return []
+    const rows = await this.prisma.freightSefazConfig.findMany({ where: { tenantId: main.tenantId, cnpj: { in: [...wanted.keys()] } }, select: { cnpj: true } })
+    const have = new Set(rows.map((r) => r.cnpj))
+    for (const [cnpj, w] of wanted) {
+      if (have.has(cnpj)) continue
+      await this.prisma.freightSefazConfig
+        .create({ data: { tenantId: main.tenantId, cnpj, unitId: w.unitId, env: main.env, ufCode: (w.uf && UF_CODE[w.uf]) || main.ufCode, intervalHours: 0, lookbackDays: main.lookbackDays, catchUp: true } })
+        .catch(() => undefined)
+    }
+    return this.prisma.freightSefazConfig.findMany({ where: { tenantId: main.tenantId, cnpj: { in: [...wanted.keys()] } }, orderBy: { createdAt: 'asc' } })
   }
 
   /** Matriz da empresa: a unidade marcada como matriz (ou a primeira com CNPJ). */
@@ -73,8 +108,13 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
   async view(user: AuthUser) {
     assertCan(user, 'fretes_cte', 'view')
     const [c, hq] = await Promise.all([this.config(user.tenantId), this.headquarters(user.tenantId)])
-    const runs = c ? await this.prisma.freightSefazRun.findMany({ where: { tenantId: user.tenantId, configId: c.id }, orderBy: { startedAt: 'desc' }, take: 10 }) : []
+    const branches = c ? await this.branches(c) : []
+    const unitNames = new Map((await this.prisma.unit.findMany({ where: { tenantId: user.tenantId }, select: { id: true, name: true } })).map((u) => [u.id, u.name]))
+    const ids = c ? [c.id, ...branches.map((b) => b.id)] : []
+    const cnpjOf = new Map([...(c ? [c] : []), ...branches].map((r) => [r.id, r.cnpj]))
+    const runs = ids.length ? (await this.prisma.freightSefazRun.findMany({ where: { tenantId: user.tenantId, configId: { in: ids } }, orderBy: { startedAt: 'desc' }, take: 15 })).map((r) => ({ ...r, cnpj: cnpjOf.get(r.configId) ?? null })) : []
     return {
+      branches: branches.map((b) => ({ id: b.id, cnpj: b.cnpj, unitName: (b.unitId && unitNames.get(b.unitId)) || null, ufCode: b.ufCode, lastNsu: b.lastNsu, maxNsu: b.maxNsu, nextAllowedAt: b.nextAllowedAt, lastRunAt: b.lastRunAt, lastStatus: b.lastStatus, lastMessage: b.lastMessage, catchUp: b.catchUp })),
       headquarters: hq ? { id: hq.id, name: hq.name, cnpj: hq.cnpj, uf: hq.state } : null,
       config: c
         ? {
@@ -89,6 +129,7 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
             certValidTo: c.certValidTo,
             lastNsu: c.lastNsu,
             maxNsu: c.maxNsu,
+            catchUp: c.catchUp,
             nextAllowedAt: c.nextAllowedAt,
             lastRunAt: c.lastRunAt,
             lastStatus: c.lastStatus,
@@ -159,6 +200,8 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
     const saved = cur
       ? await this.prisma.freightSefazConfig.update({ where: { id: cur.id }, data: { ...data, ...(changed ? { lastNsu: '0', maxNsu: null, nextAllowedAt: null } : {}) } })
       : await this.prisma.freightSefazConfig.create({ data: { tenantId: user.tenantId, ufCode: extra.ufCode ?? uf ?? 42, ...data } })
+    // Filiais de outra raiz de CNPJ (certificado de outra empresa) deixam de ser consultadas.
+    if (changed) await this.prisma.freightSefazConfig.deleteMany({ where: { tenantId: user.tenantId, id: { not: saved.id }, certEnc: null, NOT: { cnpj: { startsWith: info.cnpj.slice(0, 8) } } } })
     await this.audit.byUser(user, ctx, 'frete.sefaz.certificado', 'freight_sefaz_config', saved.id, { cnpj: info.cnpj, titular: info.subject, validade: info.validTo })
     return this.view(user)
   }
@@ -169,6 +212,7 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!cur) throw new BadRequestException('Envie primeiro o certificado A1 da matriz.')
     const data = this.clean(d)
     await this.prisma.freightSefazConfig.update({ where: { id: cur.id }, data: { ...data, updatedByName: user.name.slice(0, 120) } })
+    if (data.env) await this.prisma.freightSefazConfig.updateMany({ where: { tenantId: user.tenantId, id: { not: cur.id }, certEnc: null }, data: { env: data.env } })
     await this.audit.byUser(user, ctx, 'frete.sefaz.configuracao', 'freight_sefaz_config', cur.id, { ...data })
     return this.view(user)
   }
@@ -190,8 +234,9 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
     this.assertManage(user)
     const cur = await this.config(user.tenantId)
     if (!cur) throw new BadRequestException('Envie primeiro o certificado A1 da matriz.')
-    if (this.running.has(cur.id)) throw new BadRequestException('Já existe uma busca em andamento.')
-    await this.prisma.freightSefazConfig.update({ where: { id: cur.id }, data: { lastNsu: '0', maxNsu: null, updatedByName: user.name.slice(0, 120) } })
+    const all = [cur, ...(await this.branches(cur))]
+    if (all.some((r) => this.running.has(r.id))) throw new BadRequestException('Já existe uma busca em andamento.')
+    await this.prisma.freightSefazConfig.updateMany({ where: { id: { in: all.map((r) => r.id) } }, data: { lastNsu: '0', maxNsu: null, catchUp: true, updatedByName: user.name.slice(0, 120) } })
     await this.audit.byUser(user, ctx, 'frete.sefaz.reler', 'freight_sefaz_config', cur.id, { nsuAnterior: cur.lastNsu })
     return this.view(user)
   }
@@ -201,25 +246,42 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
     assertCan(user, 'fretes_cte', 'create')
     const c = await this.config(user.tenantId)
     if (!c?.certEnc) throw new BadRequestException('Envie o certificado A1 da matriz antes de buscar.')
-    if (c.nextAllowedAt && c.nextAllowedAt.getTime() > Date.now()) {
-      const min = Math.ceil((c.nextAllowedAt.getTime() - Date.now()) / 60_000)
+    const all = [c, ...(await this.branches(c))]
+    if (all.some((r) => this.running.has(r.id))) throw new BadRequestException('Já existe uma busca em andamento.')
+    // Cada CNPJ tem a sua pausa de 1 hora: consulta os que estão liberados.
+    const free = all.filter((r) => !r.nextAllowedAt || r.nextAllowedAt.getTime() <= Date.now())
+    if (!free.length) {
+      const min = Math.ceil((Math.min(...all.map((r) => r.nextAllowedAt!.getTime())) - Date.now()) / 60_000)
       throw new BadRequestException(`A SEFAZ pede uma pausa de 1 hora depois da última consulta sem documentos novos. Tente de novo em ${min} minuto(s).`)
     }
-    if (this.running.has(c.id)) throw new BadRequestException('Já existe uma busca em andamento.')
-    return this.run(c.id, 'MANUAL', user)
+    // Em segundo plano: com vários CNPJs e o respiro entre consultas, leva alguns minutos. O andamento aparece em "Últimas buscas".
+    void (async () => {
+      for (const [i, r] of free.entries()) {
+        if (i) await sleep(CNPJ_GAP_MS)
+        const d = await this.run(r.id, 'MANUAL', user).catch((e: unknown) => (this.logger.warn(`SEFAZ: ${(e as Error).message}`), null))
+        if (d?.cStat === '656') break
+      }
+    })()
+    return { status: 'INICIADA', cnpjs: free.length, paused: all.length - free.length }
   }
 
   /** A cada 10 minutos: roda as empresas cujo intervalo venceu (e que não estão na pausa da SEFAZ). */
   async tick() {
     try {
-      const due = await this.prisma.freightSefazConfig.findMany({ where: { intervalHours: { gt: 0 }, certEnc: { not: null } } })
-      for (const c of due) {
-        if (this.running.has(c.id)) continue
-        if (c.nextAllowedAt && c.nextAllowedAt.getTime() > Date.now()) continue
-        // Ainda há documentos na SEFAZ (NSU atrás do máximo): continua já, sem esperar o intervalo.
-        const behind = !!c.maxNsu && nsuLess(c.lastNsu, c.maxNsu)
-        if (!behind && c.lastRunAt && Date.now() - c.lastRunAt.getTime() < c.intervalHours * 3_600_000) continue
-        await this.run(c.id, 'AUTO').catch((err: unknown) => this.logger.warn(`SEFAZ: ${(err as Error).message}`))
+      const mains = await this.prisma.freightSefazConfig.findMany({ where: { intervalHours: { gt: 0 }, certEnc: { not: null } } })
+      for (const main of mains) {
+        // A matriz e cada filial (mesma raiz de CNPJ), no intervalo da matriz.
+        for (const c of [main, ...(await this.branches(main))]) {
+          if (this.running.has(c.id)) continue
+          if (c.nextAllowedAt && c.nextAllowedAt.getTime() > Date.now()) continue
+          // Ainda há documentos na SEFAZ (NSU atrás do máximo): continua já, sem esperar o intervalo.
+          const behind = c.catchUp || (!!c.maxNsu && nsuLess(c.lastNsu, c.maxNsu))
+          if (!behind && c.lastRunAt && Date.now() - c.lastRunAt.getTime() < main.intervalHours * 3_600_000) continue
+          const d = await this.run(c.id, 'AUTO').catch((err: unknown) => (this.logger.warn(`SEFAZ: ${(err as Error).message}`), null))
+          // SEFAZ acusou consumo indevido: os outros CNPJs do mesmo certificado esperam a próxima rodada.
+          if (d?.cStat === '656') break
+          await sleep(CNPJ_GAP_MS)
+        }
       }
     } catch (err) {
       this.logger.warn(`SEFAZ (agendador): ${(err as Error).message}`)
@@ -287,12 +349,17 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
     let wait = false
     let newest: Date | null = null
     try {
-      if (!c.certEnc || !c.passEnc) throw new Error('Sem certificado A1.')
-      const pfx = Buffer.from(decrypt(c.certEnc), 'base64')
-      const pass = decrypt(c.passEnc)
+      // Filial: usa o certificado e o período da matriz.
+      const main = c.certEnc ? c : await this.config(c.tenantId)
+      if (!main?.certEnc || !main.passEnc) throw new Error('Sem certificado A1.')
+      const pfx = Buffer.from(decrypt(main.certEnc), 'base64')
+      const pass = decrypt(main.passEnc)
+      // Primeira leitura do CNPJ (ou "ler de novo"): tudo o que a SEFAZ guarda, sem o corte de dias.
+      const lookbackDays = c.catchUp ? FULL_READ_DAYS : main.lookbackDays
       const user = this.systemUser(c.tenantId, by)
       const ctx = { ip: null, userAgent: 'SEFAZ DF-e' } as unknown as RequestCtx
       for (let call = 0; call < MAX_CALLS; call++) {
+        if (call) await sleep(CALL_GAP_MS)
         const r = parseDistResponse(await this.post(c.env as SefazEnv, distEnvelope({ env: c.env as SefazEnv, ufCode: c.ufCode, cnpj: c.cnpj, ultNsu }), pfx, pass))
         cStat = r.cStat
         message = r.xMotivo
@@ -319,7 +386,7 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
           const at = kind === 'CTE' ? emittedAt(d.xml) : null
           if (at && (!newest || at > newest)) newest = at
           if (kind === 'OUTRO') totals.ignored++
-          else if (kind === 'CTE' && !withinDays(d.xml, c.lookbackDays)) totals.skippedOld++
+          else if (kind === 'CTE' && !withinDays(d.xml, lookbackDays)) totals.skippedOld++
           else docs.push({ name: `NSU ${d.nsu}`, text: d.xml })
         }
         if (docs.length) {
@@ -351,7 +418,16 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
     const summary = status === 'ERRO' ? message : `${message}${totals.imported ? ` · ${totals.imported} CT-e(s) novo(s)` : ''}${upTo}`
     await this.prisma.freightSefazConfig.update({
       where: { id: c.id },
-      data: { lastNsu: ultNsu, maxNsu, lastRunAt: now, lastStatus: status, lastMessage: summary.slice(0, 300), nextAllowedAt: wait ? new Date(now.getTime() + SEFAZ_WAIT_MS) : null },
+      data: {
+        lastNsu: ultNsu,
+        maxNsu,
+        lastRunAt: now,
+        lastStatus: status,
+        lastMessage: summary.slice(0, 300),
+        nextAllowedAt: wait ? new Date(now.getTime() + SEFAZ_WAIT_MS) : null,
+        // Alcançou o último NSU: a primeira leitura terminou; daqui em diante vale o período configurado.
+        ...(c.catchUp && (status === 'OK' || status === 'SEM_DOCUMENTOS') && !!maxNsu && !nsuLess(ultNsu, maxNsu) ? { catchUp: false } : {}),
+      },
     })
     const done = await this.prisma.freightSefazRun.update({ where: { id: run.id }, data: { ...totals, status, cStat, message: `${message}${status === 'ERRO' ? '' : upTo}`.slice(0, 300), finishedAt: now, endNsu: ultNsu } })
     await this.audit.log({ tenantId: c.tenantId, userId: by?.id ?? null, userEmail: by?.email ?? null, action: 'frete.sefaz.busca', entity: 'freight_sefaz_run', entityId: run.id, data: { origem: trigger, situacao: status, cStat, ...totals } })
