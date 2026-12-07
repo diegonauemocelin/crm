@@ -15,6 +15,7 @@ import { normalizeCep, normalizeUf, validCnpj } from './cep'
 import { todayUtc } from './tabelas.service'
 import { FREIGHT_ROLES, roleRows } from './perfis'
 import { decisionPanel, type DecisionFact } from './decisao'
+import { carrierIdsOf } from './filtro-transportadoras'
 
 const FREIGHT_MODULES: FreightModule[] = ['fretes_painel', 'fretes_coletas', 'fretes_cotacao', 'fretes_tabelas', 'fretes_transportadoras', 'fretes_filiais', 'fretes_pedidos', 'fretes_cte', 'fretes_financeiro']
 const DAY = 86_400_000
@@ -137,7 +138,8 @@ export class PainelService {
 
   /** Painel: só números calculados dos registros (cotações e tabelas). Cada número aponta para a lista que o forma. */
   /** Painel de decisão: frete de vendas e compras, ICMS dos CT-es, economia, estados, transportadoras e meses (decisao.ts). */
-  async decision(user: AuthUser, f: { from?: string; to?: string; unitId?: string }) {
+  async decision(user: AuthUser, f: { from?: string; to?: string; unitId?: string; carrierId?: string }) {
+    const carrierIds = carrierIdsOf(f.carrierId)
     assertCan(user, 'fretes_painel', 'view')
     const units = allowedUnits(user, 'fretes_painel')
     if (f.unitId) assertUnit(user, 'fretes_painel', f.unitId)
@@ -156,6 +158,7 @@ export class PainelService {
         FROM freight_ctes c LEFT JOIN freight_carriers fc ON fc.id = c."carrierId"
        WHERE c."tenantId" = ${user.tenantId}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."issuedAt" >= ${from} AND c."issuedAt" < ${end}
          ${scope ? Prisma.sql`AND c."unitId" = ANY(${scope}::uuid[])` : Prisma.empty}
+         ${carrierIds.length ? Prisma.sql`AND c."carrierId" = ANY(${carrierIds}::uuid[])` : Prisma.empty}
        LIMIT 60000`
     const n = (d: Prisma.Decimal | string | null) => (d === null || d === undefined || d === '' ? null : Number(d))
     const facts: DecisionFact[] = rows.map((r) => ({
@@ -180,7 +183,10 @@ export class PainelService {
     return { period: { from: from.toISOString(), to: to.toISOString() }, ...decisionPanel(facts) }
   }
 
-  async dashboard(user: AuthUser, f: { from?: string; to?: string; unitId?: string }) {
+  async dashboard(user: AuthUser, f: { from?: string; to?: string; unitId?: string; carrierId?: string }) {
+    // Transportadoras escolhidas (vazio = todas): cotações pela escolhida, CT-es, faturas, entregas e tabelas.
+    const carrierIds = carrierIdsOf(f.carrierId)
+    const byCarriers = carrierIds.length ? { carrierId: { in: carrierIds } } : {}
     assertCan(user, 'fretes_painel', 'view')
     const units = allowedUnits(user, 'fretes_painel')
     if (f.unitId) assertUnit(user, 'fretes_painel', f.unitId)
@@ -190,7 +196,7 @@ export class PainelService {
     const end = new Date(to.getTime() + DAY)
     if (end.getTime() - from.getTime() > 400 * DAY) throw new BadRequestException('Período máximo de 400 dias.')
     const where: Prisma.FreightQuoteWhereInput = { tenantId: user.tenantId, createdAt: { gte: from, lt: end }, status: { not: 'CANCELADA' }, ...(scope ? { unitId: { in: scope } } : {}) }
-    const selected = { ...where, status: 'SELECIONADA' }
+    const selected: Prisma.FreightQuoteWhereInput = { ...where, status: 'SELECIONADA', ...(carrierIds.length ? { selectedCarrierId: { in: carrierIds } } : {}) }
 
     const [count, sel, byUnit, byCarrier, byUf, selectedRows, unitsRows] = await Promise.all([
       this.prisma.freightQuote.count({ where }),
@@ -209,6 +215,7 @@ export class PainelService {
         FROM freight_quotes
        WHERE "tenantId" = ${user.tenantId}::uuid AND "createdAt" >= ${from} AND "createdAt" < ${end} AND status <> 'CANCELADA'
          ${scope ? Prisma.sql`AND "unitId" = ANY(${scope}::uuid[])` : Prisma.empty}
+         ${carrierIds.length ? Prisma.sql`AND "selectedCarrierId" = ANY(${carrierIds}::uuid[])` : Prisma.empty}
        GROUP BY 1 ORDER BY 1`
 
     // Economia estimada: média das opções calculadas menos a escolhida. Estimativa, não economia realizada (essa depende da conciliação).
@@ -224,7 +231,7 @@ export class PainelService {
     const carriers = await this.prisma.freightCarrier.findMany({ where: { id: { in: byCarrier.map((c) => c.selectedCarrierId).filter((x): x is string => !!x) } }, select: { id: true, name: true } })
 
     const today = todayUtc()
-    const tableWhere: Prisma.FreightTableWhereInput = { tenantId: user.tenantId, ...(scope ? { OR: [{ unitIds: { isEmpty: true } }, { unitIds: { hasSome: scope } }] } : {}) }
+    const tableWhere: Prisma.FreightTableWhereInput = { tenantId: user.tenantId, ...byCarriers, ...(scope ? { OR: [{ unitIds: { isEmpty: true } }, { unitIds: { hasSome: scope } }] } : {}) }
     const [vigentes, expiring, expired, drafts, activeCarriers] = await Promise.all([
       this.prisma.freightTable.count({ where: { ...tableWhere, status: 'ATIVA', validFrom: { lte: today }, validTo: { gte: today } } }),
       this.prisma.freightTable.findMany({ where: { ...tableWhere, status: 'ATIVA', validTo: { gte: today, lte: new Date(today.getTime() + 30 * DAY) } }, select: { id: true, name: true, validTo: true, carrier: { select: { name: true } } }, orderBy: { validTo: 'asc' }, take: 20 }),
@@ -235,14 +242,14 @@ export class PainelService {
     const n = (d: Prisma.Decimal | null | undefined) => (d === null || d === undefined ? 0 : Number(d))
     const total = n(sel._sum.selectedTotal)
     // CT-es (cobrado de verdade), faturas e entregas: os números que vêm depois da cotação.
-    const cteWhere: Prisma.FreightCteWhereInput = { tenantId: user.tenantId, fiscalStatus: { not: 'CANCELADO' }, issuedAt: { gte: from, lt: end }, ...(scope ? { unitId: { in: scope } } : {}) }
-    const shipWhere: Prisma.FreightShipmentWhereInput = { tenantId: user.tenantId, createdAt: { gte: from, lt: end }, ...(scope ? { unitId: { in: scope } } : {}) }
+    const cteWhere: Prisma.FreightCteWhereInput = { tenantId: user.tenantId, ...byCarriers, fiscalStatus: { not: 'CANCELADO' }, issuedAt: { gte: from, lt: end }, ...(scope ? { unitId: { in: scope } } : {}) }
+    const shipWhere: Prisma.FreightShipmentWhereInput = { tenantId: user.tenantId, ...byCarriers, createdAt: { gte: from, lt: end }, ...(scope ? { unitId: { in: scope } } : {}) }
     const [cteAgg, cteByStatus, pendingDecision, invOpen, invPaid, delivered] = await Promise.all([
       this.prisma.freightCte.aggregate({ where: cteWhere, _count: { _all: true }, _sum: { total: true, expectedTotal: true, approvedValue: true, creditValue: true, difference: true } }),
       this.prisma.freightCte.groupBy({ by: ['recStatus'], where: cteWhere, _count: { _all: true } }),
       this.prisma.freightCte.count({ where: { ...cteWhere, decision: null, recStatus: { in: ['DIVERGENTE', 'SEM_REFERENCIA'] } } }),
-      this.prisma.freightInvoice.aggregate({ where: { tenantId: user.tenantId, status: { in: ['ABERTA', 'APROVADA'] }, ...(scope ? { unitId: { in: scope } } : {}) }, _count: { _all: true }, _sum: { total: true } }),
-      this.prisma.freightInvoice.aggregate({ where: { tenantId: user.tenantId, status: 'PAGA', paidAt: { gte: from, lt: end }, ...(scope ? { unitId: { in: scope } } : {}) }, _sum: { paidValue: true } }),
+      this.prisma.freightInvoice.aggregate({ where: { tenantId: user.tenantId, ...byCarriers, status: { in: ['ABERTA', 'APROVADA'] }, ...(scope ? { unitId: { in: scope } } : {}) }, _count: { _all: true }, _sum: { total: true } }),
+      this.prisma.freightInvoice.aggregate({ where: { tenantId: user.tenantId, ...byCarriers, status: 'PAGA', paidAt: { gte: from, lt: end }, ...(scope ? { unitId: { in: scope } } : {}) }, _sum: { paidValue: true } }),
       this.prisma.freightShipment.findMany({ where: { ...shipWhere, deliveredAt: { not: null }, expectedDeliveryAt: { not: null } }, select: { deliveredAt: true, expectedDeliveryAt: true }, take: 20_000 }),
     ])
     const onTime = delivered.filter((s) => s.deliveredAt!.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) <= s.expectedDeliveryAt!.toISOString().slice(0, 10)).length

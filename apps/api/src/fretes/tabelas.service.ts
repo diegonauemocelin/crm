@@ -25,6 +25,7 @@ import { cityKey, formatCep, normalizeCep, normalizeUf } from './cep'
 import { applyFix, type DiagFix } from './diagnostico'
 import { checkFormula } from './formula'
 import type { RuleLike } from './motor'
+import { carrierIdsOf } from './filtro-transportadoras'
 
 export interface TableInput {
   carrierId: string
@@ -253,7 +254,7 @@ export class TabelasService implements OnApplicationBootstrap {
   async list(user: AuthUser, q: { search?: string; carrierId?: string; status?: string; validity?: string; unitId?: string }) {
     assertCan(user, 'fretes_tabelas', 'view')
     const and: Prisma.FreightTableWhereInput[] = [{ tenantId: user.tenantId }, unitListWhere(allowedUnits(user, 'fretes_tabelas'))]
-    if (q.carrierId) and.push({ carrierId: q.carrierId })
+    if (carrierIdsOf(q.carrierId).length) and.push({ carrierId: { in: carrierIdsOf(q.carrierId) } })
     if (q.status && (TABLE_STATUS as readonly string[]).includes(q.status)) and.push({ status: q.status })
     if (q.unitId) and.push({ OR: [{ unitIds: { isEmpty: true } }, { unitIds: { has: q.unitId } }] })
     const today = todayUtc()

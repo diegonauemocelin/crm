@@ -27,6 +27,7 @@ import { fmtNum, formatCep, maskCep, parseBr, type Quote, QUOTE_STATUS, type Quo
 import { cn } from '@/lib/utils'
 import { carrierQuoteText } from '@/lib/fretes-texto'
 import { PrintQuoteButton } from './cotacao-impressa'
+import { CarrierPicker } from '@/components/fretes/check-picker'
 
 interface VolumeRow {
   quantity: string
@@ -2070,12 +2071,12 @@ function QuoteList() {
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('__all__')
-  const [carrier, setCarrier] = useState('__all__')
+  const [carriersSel, setCarriersSel] = useState<string[]>([])
   const [page, setPage] = useState(1)
   const params = new URLSearchParams({ pagina: String(page) })
   if (q) params.set('busca', q)
   if (status !== '__all__') params.set('situacao', status)
-  if (carrier !== '__all__') params.set('transportadora', carrier)
+  if (carriersSel.length) params.set('transportadora', carriersSel.join(','))
   if (active.unitId) params.set('filial', active.unitId)
   const list = useQuery({
     queryKey: ['fretes', 'cotacoes', params.toString()],
@@ -2152,19 +2153,7 @@ function QuoteList() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={carrier} onValueChange={(v) => (setCarrier(v), setPage(1))}>
-          <SelectTrigger className="w-52" aria-label="Transportadora escolhida">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">Qualquer transportadora</SelectItem>
-            {active.ctx.data?.carriers.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CarrierPicker carriers={active.ctx.data?.carriers ?? []} value={carriersSel} onChange={(v) => (setCarriersSel(v), setPage(1))} />
         <Button type="submit" variant="outline">
           Buscar
         </Button>

@@ -22,6 +22,7 @@ import { useAuth } from '@/lib/auth'
 import { dateTime, dayBr, money } from '@/lib/format'
 import { type FreightCheck, freightCheckClass, freightModeHint, fmtNum, formatCep, maskCep, type NfeConfront, parseBr, REC_STATUS, SHIPMENT_STATUS, useActiveUnit, useFreightContext } from '@/lib/fretes'
 import { cn } from '@/lib/utils'
+import { CarrierPicker, carrierParam } from '@/components/fretes/check-picker'
 
 interface Shipment {
   id: string
@@ -117,11 +118,13 @@ function ShipmentList() {
   const [importingNfe, setImportingNfe] = useState(false)
   const [freight, setFreight] = useState(params.get('freteNota') ?? '')
   const [seller, setSeller] = useState(params.get('vendedor') ?? '')
+  const [carriersSel, setCarriersSel] = useState<string[]>(() => carrierParam(params.get('transportadora')))
   const status = params.get('situacao') ?? ''
   const late = params.get('atrasados') === '1'
   const qs = new URLSearchParams({ pagina: String(page) })
   if (freight) qs.set('freteNota', freight)
   if (seller) qs.set('vendedor', seller)
+  if (carriersSel.length) qs.set('transportadora', carriersSel.join(','))
   if (late) qs.set('atrasados', '1')
   if (q) qs.set('busca', q)
   if (status) qs.set('situacao', status)
@@ -237,6 +240,7 @@ function ShipmentList() {
             ))}
           </SelectContent>
         </Select>
+        <CarrierPicker carriers={active.ctx.data?.carriers ?? []} value={carriersSel} onChange={(v) => (setCarriersSel(v), setPage(1))} />
       </div>
       {list.isLoading ? (
         <TableSkeleton />

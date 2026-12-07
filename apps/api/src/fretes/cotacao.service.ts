@@ -31,6 +31,7 @@ import { TcarService } from '../tcar/tcar.service'
 import { docNumber, type ErpDocType, weightOf } from '../tcar/erp'
 import { cleanSku, skuVolume } from './produto-sku'
 import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } from './caixas'
+import { carrierIdsOf } from './filtro-transportadoras'
 
 const ONLINE_LABEL: Record<OnlineQuote['source'], string> = {
   CORREIOS: 'Correios (contrato) · cotação online',
@@ -1256,7 +1257,7 @@ export class CotacaoService {
     const and: Prisma.FreightQuoteWhereInput[] = [{ tenantId: user.tenantId }]
     if (units) and.push({ unitId: { in: units } })
     if (f.unitId) and.push({ unitId: f.unitId })
-    if (f.carrierId) and.push({ selectedCarrierId: f.carrierId })
+    if (carrierIdsOf(f.carrierId).length) and.push({ selectedCarrierId: { in: carrierIdsOf(f.carrierId) } })
     if (f.status && ['CALCULADA', 'SELECIONADA', 'CANCELADA'].includes(f.status)) and.push({ status: f.status })
     if (f.from) and.push({ createdAt: { gte: new Date(`${f.from}T00:00:00-03:00`) } })
     if (f.to) and.push({ createdAt: { lt: new Date(new Date(`${f.to}T00:00:00-03:00`).getTime() + 86_400_000) } })

@@ -104,8 +104,8 @@ function UfTable({ title, desc, rows }: { title: string; desc: string; rows: UfR
 }
 
 /** Painel de decisão: frete de vendas e compras, ICMS, economia, estados, transportadoras e meses (CT-es do período). */
-export function DecisionPanel({ from, to, unitId }: { from: string; to: string; unitId: string | null }) {
-  const qs = new URLSearchParams({ de: from, ate: to, ...(unitId ? { filial: unitId } : {}) })
+export function DecisionPanel({ from, to, unitId, carrierIds = [] }: { from: string; to: string; unitId: string | null; carrierIds?: string[] }) {
+  const qs = new URLSearchParams({ de: from, ate: to, ...(unitId ? { filial: unitId } : {}), ...(carrierIds.length ? { transportadora: carrierIds.join(',') } : {}) })
   const d = useQuery({ queryKey: ['fretes', 'painel', 'decisao', qs.toString()], queryFn: () => api.get<Decision>(`/fretes/painel/decisao?${qs}`) })
   if (d.isLoading) return <TableSkeleton />
   if (d.error || !d.data) return <ErrorState error={d.error} onRetry={() => d.refetch()} />
