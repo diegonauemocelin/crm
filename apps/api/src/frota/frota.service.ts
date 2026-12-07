@@ -113,13 +113,28 @@ export class FrotaService implements OnApplicationBootstrap, OnModuleDestroy {
   async ofConversation(user: AuthUser, conversationId: string) {
     this.assertView(user)
     const conv = await this.chat.visibleConversation(user, conversationId)
-    if (conv.category === 'GRUPO') return { leadId: null, machines: [] }
+    if (conv.category === 'GRUPO') return { leadId: null, machines: [], reseller: false }
     const lead = conv.leadId
       ? await this.prisma.lead.findFirst({ where: { id: conv.leadId, tenantId: user.tenantId, deletedAt: null }, select: { id: true } })
       : conv.phone
         ? await this.prisma.lead.findFirst({ where: { tenantId: user.tenantId, deletedAt: null, anonymizedAt: null, phone: { in: phoneVariants(conv.phone) } }, orderBy: { createdAt: 'asc' }, select: { id: true } })
         : null
-    return { leadId: lead?.id ?? null, machines: lead ? await this.machinesOf(user.tenantId, lead.id) : [] }
+    return { leadId: lead?.id ?? null, machines: lead ? await this.machinesOf(user.tenantId, lead.id) : [], reseller: lead ? await this.isReseller(user.tenantId, lead.id) : false }
+  }
+
+  /**
+   * Cliente de revenda não tem frota: o atendimento mais recente do lead está com o tipo de cliente "Revenda" (nome do
+   * tipo contém "revend"). A tela esconde a frota (a não ser que já tenha máquina cadastrada).
+   */
+  async isReseller(tenantId: string, leadId: string) {
+    const r = await this.prisma.serviceRecord.findFirst({ where: { tenantId, leadId, deletedAt: null, customerTypeId: { not: null } }, orderBy: { leadAt: 'desc' }, select: { customerType: { select: { name: true } } } })
+    return /revend/i.test(r?.customerType?.name ?? '')
+  }
+
+  async reseller(user: AuthUser, leadId: string) {
+    this.assertView(user)
+    await this.lead(user, leadId)
+    return { reseller: await this.isReseller(user.tenantId, leadId) }
   }
 
   /** Cadastra a máquina pela conversa: usa o lead da conversa ou cria um com o nome e o telefone do contato. */

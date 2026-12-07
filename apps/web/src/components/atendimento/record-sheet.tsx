@@ -263,6 +263,8 @@ export function RecordSheet({ kind, record, onClose, prefill }: { kind: Kind; re
   // Nota da venda: pelo número, a NF-e importada traz o valor (e as peças); sem ela, o valor entra quando o XML chegar.
   const invoice = useInvoiceLookup(record?.kind ?? kind, form.invoiceNumber, form.unitId, form.saleStatus === 'SIM')
   const invoiceFound = form.saleStatus === 'SIM' && !!invoice.data?.found && invoice.data.value !== null
+  // Cliente de revenda não tem frota: a aba mostra só as peças compradas.
+  const reseller = /revend/i.test(options.data?.customerTypes?.find((t) => t.id === form.customerTypeId)?.name ?? '')
   const module = KIND_INFO[record?.kind ?? kind].module
   const canEdit = record ? can(module, 'edit') : can(module, 'create')
   const o = options.data
@@ -425,7 +427,7 @@ export function RecordSheet({ kind, record, onClose, prefill }: { kind: Kind; re
           {record && (
             <TabsList>
               <TabsTrigger value="dados">Dados</TabsTrigger>
-              <TabsTrigger value="cliente">Peças e frota</TabsTrigger>
+              <TabsTrigger value="cliente">{reseller ? 'Peças compradas' : 'Peças e frota'}</TabsTrigger>
               <TabsTrigger value="historico">Histórico</TabsTrigger>
             </TabsList>
           )}
@@ -784,7 +786,7 @@ export function RecordSheet({ kind, record, onClose, prefill }: { kind: Kind; re
                 <h3 className="text-sm font-medium">Peças compradas pelo cliente</h3>
                 <PurchaseHistory recordId={record.id} />
               </section>
-              {record.leadId ? <LeadFleetCard leadId={record.leadId} /> : <p className="text-sm text-muted-foreground">Sem lead ligado a este atendimento: a frota fica na ficha do lead.</p>}
+              {reseller ? null : record.leadId ? <LeadFleetCard leadId={record.leadId} reseller={false} /> : <p className="text-sm text-muted-foreground">Sem lead ligado a este atendimento: a frota fica na ficha do lead.</p>}
             </TabsContent>
           )}
           {record && (

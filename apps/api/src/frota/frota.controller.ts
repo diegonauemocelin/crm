@@ -70,6 +70,12 @@ export class FrotaController {
     return this.frota.brands(user)
   }
 
+  /** Cliente de revenda (tipo de cliente do último atendimento): a tela esconde a frota. */
+  @Get('leads/:leadId/revenda')
+  reseller(@CurrentUser() user: AuthUser, @Param('leadId', ParseUUIDPipe) leadId: string) {
+    return this.frota.reseller(user, leadId)
+  }
+
   @Get('leads/:leadId/maquinas')
   list(@CurrentUser() user: AuthUser, @Param('leadId', ParseUUIDPipe) leadId: string) {
     return this.frota.list(user, leadId)
