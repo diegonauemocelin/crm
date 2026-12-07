@@ -126,4 +126,4 @@ export function CarrierPicker({ carriers, value, onChange, className }: { carrie
 }
 
 /** Lê e grava a lista de transportadoras no endereço (?transportadora=id1,id2). */
-export const carrierParam = (v: string | null) => (v ?? '').split(',').filter((x) => /^[0-9a-f-]{36}$/i.test(x))
+export const carrierParam = (v: string | null) => (v ?? '').split(',').filter((x) => /^([0-9a-f-]{36}|cnpj-\d{14})$/i.test(x))

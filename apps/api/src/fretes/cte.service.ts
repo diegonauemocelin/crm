@@ -26,7 +26,7 @@ import { money } from './formula'
 import { agreementFor, agreementLabel, reconcileByAgreement } from './regras-nota'
 import { CTE_SHEET_HEADER, cteSheetRow } from './cte-planilha'
 import { toXlsx } from '../marketing/arquivos'
-import { carrierIdsOf } from './filtro-transportadoras'
+import { carrierIdsOf, emitterCnpjsOf } from './filtro-transportadoras'
 
 /** Papéis em que a carga sai da empresa (venda, saída da filial). */
 const SHIPPER_ROLES = ['REMETENTE', 'EXPEDIDOR']
@@ -757,12 +757,34 @@ export class CteService implements OnApplicationBootstrap {
     return rows.map((r) => r.id)
   }
 
+  /**
+   * Emitentes dos CT-es para o filtro de transportadora: as cadastradas (mesmo inativas) e os emitentes sem cadastro
+   * (pelo CNPJ), com a quantidade de CT-es.
+   */
+  async emitters(user: AuthUser) {
+    assertCan(user, 'fretes_cte', 'view')
+    const rows = await this.prisma.freightCte.groupBy({ by: ['carrierId', 'emitCnpj'], where: { AND: [this.scopeWhere(user)] }, _count: { _all: true }, _max: { emitName: true } })
+    const carriers = await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true, active: true } })
+    const out = new Map<string, { id: string; name: string; count: number }>()
+    for (const r of rows) {
+      const c = r.carrierId ? carriers.find((x) => x.id === r.carrierId) : null
+      const id = c ? c.id : r.emitCnpj ? `cnpj-${r.emitCnpj}` : null
+      if (!id) continue
+      const name = c ? `${c.name}${c.active ? '' : ' (inativa)'}` : `${r._max.emitName ?? r.emitCnpj} (sem cadastro)`
+      const cur = out.get(id)
+      out.set(id, { id, name: cur?.name ?? name, count: (cur?.count ?? 0) + r._count._all })
+    }
+    return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  }
+
   /** Filtros da lista de CT-e (os mesmos na tela e na planilha). */
   private async cteWhere(user: AuthUser, f: CteFilters) {
     const and: Prisma.FreightCteWhereInput[] = [this.scopeWhere(user)]
     if (f.unitId) and.push({ unitId: f.unitId })
+    // Transportadoras escolhidas: as cadastradas (id) e os emitentes sem cadastro (CNPJ do emitente do CT-e).
     const carrierIds = carrierIdsOf(f.carrierId)
-    if (carrierIds.length) and.push({ carrierId: { in: carrierIds } })
+    const emitters = emitterCnpjsOf(f.carrierId)
+    if (carrierIds.length || emitters.length) and.push({ OR: [...(carrierIds.length ? [{ carrierId: { in: carrierIds } }] : []), ...(emitters.length ? [{ carrierId: null, emitCnpj: { in: emitters } }] : [])] })
     // Venda: a empresa manda a carga (remetente ou expedidora, saída da filial). Compra: só recebe ou paga o frete.
     // CIF: a empresa é a tomadora do CT-e (paga o frete). FOB: o tomador é outro (o cliente, o fornecedor).
     if (f.pays === 'CIF') and.push({ companyRoles: { has: 'TOMADOR' } })

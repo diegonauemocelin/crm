@@ -343,6 +343,12 @@ export class FretesOperacaoController {
     return this.ctes.importXml(user, files ?? [], ctx)
   }
 
+  /** Emitentes dos CT-es (filtro de transportadora da lista), inclusive os sem cadastro. */
+  @Get('ctes/emitentes')
+  cteEmitters(@CurrentUser() user: AuthUser) {
+    return this.ctes.emitters(user)
+  }
+
   @Get('ctes')
   listCtes(@CurrentUser() user: AuthUser, @Query() q: CteListDto) {
     return this.ctes.list(user, { ...cteFiltersOf(q), page: q.pagina })

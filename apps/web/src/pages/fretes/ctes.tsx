@@ -319,7 +319,10 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
     enabled: !!active.ctx.data,
   })
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1
+  // Filtro: todos os emitentes dos CT-es (cadastrados, mesmo inativos, e os sem cadastro, como Ebazar, Magalu e Shopee).
+  const emitters = useQuery({ queryKey: ['fretes', 'ctes', 'emitentes'], queryFn: () => api.get<{ id: string; name: string; count: number }[]>('/fretes/ctes/emitentes'), staleTime: 300_000 })
   const carriers = active.ctx.data?.carriers ?? []
+  const filterCarriers = emitters.data ?? carriers
   const qc = useQueryClient()
   const redo = useMutation({
     mutationFn: () => api.post<{ total: number; resolved: number; still: number }>('/fretes/ctes/reconciliar-sem-referencia'),
@@ -417,7 +420,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input className="pl-8" placeholder="Nº do CT-e ou da NF, nome ou CNPJ do destinatário/remetente, cidade, chave do CT-e ou da NF-e" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
-        <CarrierPicker carriers={carriers} value={carrierParam(carrier)} onChange={(v) => setParam('transportadora', v.join(','))} />
+        <CarrierPicker carriers={filterCarriers} value={carrierParam(carrier)} onChange={(v) => setParam('transportadora', v.join(','))} />
         <CheckPicker
           items={Object.entries(CTE_DIVERGENCES).map(([id, d]) => ({ id, name: d.label, hint: d.hint }))}
           value={divergences}
