@@ -2,6 +2,49 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.13",
+      "date": "2026-12-07",
+      "title": "Pré-venda ligada à nota fiscal, qualidade do atendimento e frete no Mercado Livre",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Qualidade do atendimento (Atendimento › Qualidade do atendimento): o CRM lê o que os vendedores escrevem e falam no WhatsApp (os áudios são transcritos) e marca com cor a conversa quando o vendedor diz que não tem a peça sem oferecer alternativa ou responde seco. Dá para usar só as regras (grátis) ou pedir para a IA confirmar e ler as conversas do dia."
+        },
+        {
+          "type": "novo",
+          "text": "Pré-venda e pós-venda: basta informar o número da nota fiscal; o valor da venda vem da nota importada pelo XML, e o cliente ganha o histórico das peças compradas (aba Peças e frota)."
+        },
+        {
+          "type": "novo",
+          "text": "Frete no Mercado Livre (Fretes › Frete no Mercado Livre): gera a tabela de frete ME1 do Mercado Livre a partir das tabelas das transportadoras cadastradas no CRM, com origem na Matriz."
+        },
+        {
+          "type": "novo",
+          "text": "Cotação de frete: quando há entregas suficientes, mostra o prazo real que a transportadora costuma levar (prazo aprendido dos CT-e)."
+        },
+        {
+          "type": "novo",
+          "text": "Assistente ML: relatório do tempo de resposta das perguntas nas faixas do painel do Mercado Livre e aviso no celular/computador quando uma pergunta fica esperando aprovação."
+        },
+        {
+          "type": "melhoria",
+          "text": "Fretes: todas as telas de relatórios e dados permitem escolher uma ou mais transportadoras; no CT-e o filtro lista também os emitentes sem cadastro (como Ebazar, Magalu e Shopee) e as divergências podem ser escolhidas em várias, incluindo CT-e acima do frete da nota."
+        },
+        {
+          "type": "melhoria",
+          "text": "Repassar contato ao vendedor: a mensagem leva em destaque \"Montar Cotação e encaminhar no Grupo\"."
+        },
+        {
+          "type": "melhoria",
+          "text": "Recompra: a mensagem sai pelo WhatsApp do vendedor responsável pelo cliente, quando ele está conectado ao CRM."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cliente marcado como Revenda não mostra o campo de frota."
+        }
+      ]
+    },
+    {
       "version": "3.1.12",
       "date": "2026-12-06",
       "title": "Aviso quando a importação de NF-e termina",
