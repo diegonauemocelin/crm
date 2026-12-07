@@ -27,6 +27,8 @@ interface AiSettings {
   max_answer_chars: number
   auto_reply: boolean
   min_confidence: number
+  alert_pending?: boolean
+  alert_repeat_minutes?: number
   upsell_enabled: boolean
   upsell_rules: string
   max_complementary: number
@@ -320,6 +322,18 @@ function SettingsForm({ part }: { part: 'respostas' | 'motor' }) {
           <Field label={`Confiança mínima para responder sozinho: ${Math.round(s.min_confidence * 100)}%`}>
             <input type="range" min={50} max={99} value={Math.round(s.min_confidence * 100)} onChange={(e) => set('min_confidence', Number(e.target.value) / 100)} disabled={!edit} className="w-full max-w-md" />
           </Field>
+          <label className="flex items-start gap-3 text-sm">
+            <Switch checked={s.alert_pending !== false} onCheckedChange={(v) => set('alert_pending', v)} disabled={!edit} className="mt-0.5" />
+            <span>
+              Avisar quando uma pergunta ficar esperando uma pessoa
+              <span className="block text-xs text-muted-foreground">Notificação no celular (app) e no computador para quem pode aprovar respostas, na hora e de novo enquanto ninguém responder. O Mercado Livre mede o prazo de resposta: o ideal é responder em até 1 hora.</span>
+            </span>
+          </label>
+          {s.alert_pending !== false && (
+            <Field label="Repetir o aviso a cada (minutos)">
+              <Input type="number" min={10} max={240} className="w-28" value={s.alert_repeat_minutes ?? 30} onChange={(e) => set('alert_repeat_minutes', Math.min(240, Math.max(10, Number(e.target.value) || 30)))} disabled={!edit} />
+            </Field>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Nome do assistente">
               <Input value={s.assistant_name} onChange={(e) => set('assistant_name', e.target.value)} disabled={!edit} />

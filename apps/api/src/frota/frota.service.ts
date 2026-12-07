@@ -113,13 +113,28 @@ export class FrotaService implements OnApplicationBootstrap, OnModuleDestroy {
   async ofConversation(user: AuthUser, conversationId: string) {
     this.assertView(user)
     const conv = await this.chat.visibleConversation(user, conversationId)
-    if (conv.category === 'GRUPO') return { leadId: null, machines: [] }
+    if (conv.category === 'GRUPO') return { leadId: null, machines: [], reseller: false }
     const lead = conv.leadId
       ? await this.prisma.lead.findFirst({ where: { id: conv.leadId, tenantId: user.tenantId, deletedAt: null }, select: { id: true } })
       : conv.phone
         ? await this.prisma.lead.findFirst({ where: { tenantId: user.tenantId, deletedAt: null, anonymizedAt: null, phone: { in: phoneVariants(conv.phone) } }, orderBy: { createdAt: 'asc' }, select: { id: true } })
         : null
-    return { leadId: lead?.id ?? null, machines: lead ? await this.machinesOf(user.tenantId, lead.id) : [] }
+    return { leadId: lead?.id ?? null, machines: lead ? await this.machinesOf(user.tenantId, lead.id) : [], reseller: lead ? await this.isReseller(user.tenantId, lead.id) : false }
+  }
+
+  /**
+   * Cliente de revenda não tem frota: o atendimento mais recente do lead está com o tipo de cliente "Revenda" (nome do
+   * tipo contém "revend"). A tela esconde a frota (a não ser que já tenha máquina cadastrada).
+   */
+  async isReseller(tenantId: string, leadId: string) {
+    const r = await this.prisma.serviceRecord.findFirst({ where: { tenantId, leadId, deletedAt: null, customerTypeId: { not: null } }, orderBy: { leadAt: 'desc' }, select: { customerType: { select: { name: true } } } })
+    return /revend/i.test(r?.customerType?.name ?? '')
+  }
+
+  async reseller(user: AuthUser, leadId: string) {
+    this.assertView(user)
+    await this.lead(user, leadId)
+    return { reseller: await this.isReseller(user.tenantId, leadId) }
   }
 
   /** Cadastra a máquina pela conversa: usa o lead da conversa ou cria um com o nome e o telefone do contato. */
@@ -280,9 +295,11 @@ export class FrotaService implements OnApplicationBootstrap, OnModuleDestroy {
       },
       orderBy: { nextAt: 'asc' },
       take: 500,
-      include: { machine: { select: { id: true, brand: true, model: true, year: true, serial: true, hoursPerDay: true, lead: { select: { id: true, name: true, phone: true, owner: { select: { name: true } } } } } } },
+      include: { machine: { select: { id: true, brand: true, model: true, year: true, serial: true, hoursPerDay: true, lead: { select: { id: true, name: true, phone: true, ownerId: true, owner: { select: { name: true } } } } } } },
     })
-    const list = rows.map((r) => ({ ...r, status: dueStatus(r.nextAt, now) }))
+    // Número do vendedor do cliente: o envio à mão já vem com ele escolhido.
+    const sellerNumbers = await this.sellerNumbers(user.tenantId, rows.map((r) => ({ leadId: r.machine.lead.id, ownerId: r.machine.lead.ownerId })))
+    const list = rows.map((r) => ({ ...r, status: dueStatus(r.nextAt, now), sellerNumber: sellerNumbers.get(r.machine.lead.id) ?? null }))
     return q.status ? list.filter((r) => r.status === q.status || (q.status === 'NAO_ENVIADO' && !r.lastSentAt)) : list
   }
 
@@ -324,6 +341,36 @@ export class FrotaService implements OnApplicationBootstrap, OnModuleDestroy {
     return { ok: true, conversationId: sent.conversationId }
   }
 
+  /**
+   * Número de WhatsApp do vendedor de cada cliente: o responsável no lead (senão o vendedor do último atendimento),
+   * pelo número ligado a ele (vendedor do número, usuário do número ou atendente padrão). Só números conectados e de
+   * atendimento; com mais de um, o que já conversa com o cliente.
+   */
+  async sellerNumbers(tenantId: string, leads: { leadId: string; ownerId: string | null }[]) {
+    const out = new Map<string, { id: string; name: string; seller: string }>()
+    if (!leads.length) return out
+    const missing = leads.filter((l) => !l.ownerId).map((l) => l.leadId)
+    const recs = missing.length
+      ? await this.prisma.serviceRecord.findMany({ where: { tenantId, leadId: { in: missing }, deletedAt: null, sellerId: { not: null } }, orderBy: { leadAt: 'desc' }, distinct: ['leadId'], select: { leadId: true, sellerId: true } })
+      : []
+    const sellerOf = new Map(leads.map((l) => [l.leadId, l.ownerId ?? recs.find((r) => r.leadId === l.leadId)?.sellerId ?? null]))
+    const sellerIds = [...new Set([...sellerOf.values()].filter((x): x is string => !!x))]
+    if (!sellerIds.length) return out
+    const [sellers, numbers] = await Promise.all([
+      this.prisma.seller.findMany({ where: { tenantId, id: { in: sellerIds } }, select: { id: true, name: true, userId: true } }),
+      this.prisma.whatsappNumber.findMany({ where: { tenantId, deletedAt: null, status: 'CONECTADO', NOT: { purpose: 'MONITORAMENTO' } }, select: { id: true, name: true, sellerIds: true, userIds: true, defaultUserId: true } }),
+    ])
+    const convs = await this.prisma.whatsappConversation.findMany({ where: { tenantId, leadId: { in: leads.map((l) => l.leadId) }, numberId: { in: numbers.map((n) => n.id) } }, select: { leadId: true, numberId: true } })
+    for (const [leadId, sellerId] of sellerOf) {
+      const s = sellers.find((x) => x.id === sellerId)
+      if (!s) continue
+      const mine = numbers.filter((n) => n.sellerIds.includes(s.id) || (!!s.userId && (n.userIds.includes(s.userId) || n.defaultUserId === s.userId)))
+      const pick = mine.find((n) => convs.some((c) => c.leadId === leadId && c.numberId === n.id)) ?? mine[0]
+      if (pick) out.set(leadId, { id: pick.id, name: pick.name, seller: s.name })
+    }
+    return out
+  }
+
   // ---------- Envio automático ----------
 
   async tick(now = new Date()) {
@@ -337,42 +384,59 @@ export class FrotaService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  /** Manda um aviso vencido por vez, respeitando o horário comercial e o intervalo aleatório do número. */
+  /**
+   * Manda os avisos vencidos respeitando o horário comercial e o intervalo aleatório de cada número: o aviso sai pelo
+   * número do vendedor do cliente (responsável no lead ou do último atendimento); sem vendedor com número, pelo número
+   * padrão da configuração. Um aviso por número a cada rodada.
+   */
   async sendDue(tenantId: string, now = new Date()) {
     const cfg = await this.config(tenantId)
     if (!cfg.enabled || !cfg.numberId) return null
     const hours = (await this.chat.rules(tenantId)).businessHours
     if (!sendWindowOpen(hours.enabled, isOpen(hours, now), now)) return null
-    const number = await this.prisma.whatsappNumber.findFirst({ where: { id: cfg.numberId, tenantId, deletedAt: null } })
-    if (number?.status !== 'CONECTADO' || number.purpose === 'MONITORAMENTO') return null
-    let at = this.nextWa.get(number.id)
-    if (at === undefined) {
-      const last = await this.prisma.whatsappMessage.findFirst({ where: { sentByName: LABEL, conversation: { numberId: number.id } }, orderBy: { sentAt: 'desc' }, select: { sentAt: true } })
-      at = last ? last.sentAt.getTime() + cfg.gapMin * 60_000 : 0
-      this.nextWa.set(number.id, at)
-    }
-    if (now.getTime() < at) return null
-    const r = await this.prisma.machineReminder.findFirst({
+    const due = await this.prisma.machineReminder.findMany({
       where: { tenantId, active: true, lastSentAt: null, nextAt: { lte: new Date(now.getTime() + cfg.daysBefore * 86_400_000), gte: new Date(now.getTime() - 60 * 86_400_000) }, machine: { lead: { deletedAt: null, anonymizedAt: null, phone: { not: null } } } },
       orderBy: { nextAt: 'asc' },
-      include: { machine: { include: { lead: { select: { id: true, name: true, phone: true } } } } },
+      take: 100,
+      include: { machine: { include: { lead: { select: { id: true, name: true, phone: true, ownerId: true } } } } },
     })
-    if (!r) return null
-    // Marca antes de enviar: se o envio falhar, não fica tentando o mesmo cliente a cada minuto.
-    const claimed = await this.prisma.machineReminder.updateMany({ where: { id: r.id, lastSentAt: null }, data: { lastSentAt: now } })
-    if (!claimed.count) return null
-    try {
-      const sent = await this.chat.sendAutomatic(number, r.machine.lead.phone!, await this.message(tenantId, r, cfg.template), LABEL, { leadId: r.machine.lead.id, recordId: null, name: r.machine.lead.name })
-      if (!sent) {
-        await this.prisma.machineReminder.update({ where: { id: r.id }, data: { lastSentAt: null } })
-        this.nextWa.set(number.id, now.getTime() + 2 * 60_000)
-        return null
+    if (!due.length) return null
+    const bySeller = await this.sellerNumbers(tenantId, due.map((r) => ({ leadId: r.machine.lead.id, ownerId: r.machine.lead.ownerId })))
+    const used = new Set<string>()
+    const sentIds: string[] = []
+    for (const r of due) {
+      const numberId = bySeller.get(r.machine.lead.id)?.id ?? cfg.numberId
+      if (used.has(numberId)) continue
+      const number = await this.prisma.whatsappNumber.findFirst({ where: { id: numberId, tenantId, deletedAt: null } })
+      if (number?.status !== 'CONECTADO' || number.purpose === 'MONITORAMENTO') {
+        used.add(numberId)
+        continue
       }
-      await this.prisma.leadEvent.create({ data: { tenantId, leadId: r.machine.lead.id, type: 'frota', title: `Aviso de recompra enviado: ${r.item} (${machineLabel(r.machine)})` } }).catch(() => undefined)
-    } catch (e) {
-      this.logger.warn(`Aviso ${r.id}: ${(e as Error).message}`)
+      let at = this.nextWa.get(number.id)
+      if (at === undefined) {
+        const last = await this.prisma.whatsappMessage.findFirst({ where: { sentByName: LABEL, conversation: { numberId: number.id } }, orderBy: { sentAt: 'desc' }, select: { sentAt: true } })
+        at = last ? last.sentAt.getTime() + cfg.gapMin * 60_000 : 0
+        this.nextWa.set(number.id, at)
+      }
+      used.add(number.id)
+      if (now.getTime() < at) continue
+      // Marca antes de enviar: se o envio falhar, não fica tentando o mesmo cliente a cada minuto.
+      const claimed = await this.prisma.machineReminder.updateMany({ where: { id: r.id, lastSentAt: null }, data: { lastSentAt: now } })
+      if (!claimed.count) continue
+      try {
+        const sent = await this.chat.sendAutomatic(number, r.machine.lead.phone!, await this.message(tenantId, r, cfg.template), LABEL, { leadId: r.machine.lead.id, recordId: null, name: r.machine.lead.name })
+        if (!sent) {
+          await this.prisma.machineReminder.update({ where: { id: r.id }, data: { lastSentAt: null } })
+          this.nextWa.set(number.id, now.getTime() + 2 * 60_000)
+          continue
+        }
+        await this.prisma.leadEvent.create({ data: { tenantId, leadId: r.machine.lead.id, type: 'frota', title: `Aviso de recompra enviado pelo número ${number.name}: ${r.item} (${machineLabel(r.machine)})` } }).catch(() => undefined)
+        sentIds.push(r.id)
+      } catch (e) {
+        this.logger.warn(`Aviso ${r.id}: ${(e as Error).message}`)
+      }
+      this.nextWa.set(number.id, now.getTime() + nextGapMs(cfg.gapMin, cfg.gapMax, this.random))
     }
-    this.nextWa.set(number.id, now.getTime() + nextGapMs(cfg.gapMin, cfg.gapMax, this.random))
-    return r.id
+    return sentIds[0] ?? null
   }
 }

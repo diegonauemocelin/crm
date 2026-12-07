@@ -31,6 +31,8 @@ import { TcarService } from '../tcar/tcar.service'
 import { docNumber, type ErpDocType, weightOf } from '../tcar/erp'
 import { cleanSku, skuVolume } from './produto-sku'
 import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } from './caixas'
+import { carrierIdsOf } from './filtro-transportadoras'
+import { type Learned, learnDeadlines, learnedFor } from './prazo-real'
 
 const ONLINE_LABEL: Record<OnlineQuote['source'], string> = {
   CORREIOS: 'Correios (contrato) · cotação online',
@@ -90,6 +92,12 @@ export interface QuoteResult {
   components: CalcResult['components']
   weights: CalcResult['weights'] | null
   deadlineDays: number | null
+  /**
+   * Prazo real das últimas entregas da transportadora para o destino (cidade ou estado), pelo rastreio. Sem prazo na
+   * tabela, ele vira o deadlineDays (deadlineLearned = true).
+   */
+  learned?: Learned | null
+  deadlineLearned?: boolean
   deliveryDate: string | null
   validUntil: string | null
   rule: { id: string | null; by: string; label: string } | null
@@ -1024,6 +1032,20 @@ export class CotacaoService {
         r.campaign = bestCampaign(campaigns, target, r.total)
       }
     }
+    // Prazo aprendido pelas entregas rastreadas: ao lado do prazo da tabela, ou no lugar dele quando a tabela não tem.
+    const learned = await this.learnedDeadlines(user.tenantId).catch(() => null)
+    if (learned?.size) {
+      const city = cityKey(p.destCity)
+      for (const r of results) {
+        if (r.status !== 'OK' || !r.carrierId) continue
+        r.learned = learnedFor(learned, r.carrierId, p.destUf, city)
+        if (r.deadlineDays === null && r.learned) {
+          r.deadlineDays = r.learned.days
+          r.deadlineLearned = true
+          r.deliveryDate = iso(addBusinessDays(p.quoteDate, r.learned.days))
+        }
+      }
+    }
     results.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || (a.total ?? Infinity) - (b.total ?? Infinity) || (a.deadlineDays ?? 999) - (b.deadlineDays ?? 999))
     return { p, results }
   }
@@ -1037,6 +1059,33 @@ export class CotacaoService {
     const volumes = d.dims ? [{ quantity: 1, weight: d.weight, ...d.dims }] : undefined
     const { results } = await this.compute({ tenantId }, { unitId: d.unitId, destZip: d.destZip, personType: 'PF', cargoValue: d.cargoValue, weight: d.weight, volumes }, false, { carrierIds })
     return results
+  }
+
+  private readonly learnedCache = new Map<string, { at: number; map: Promise<Map<string, { days: number; count: number }>> }>()
+
+  /**
+   * Prazos reais (mediana em dias úteis) das entregas do último ano: da coleta (ou do despacho, ou da emissão do CT-e)
+   * até a entrega registrada pelo rastreio. Guardado por 1 hora.
+   */
+  learnedDeadlines(tenantId: string) {
+    const cur = this.learnedCache.get(tenantId)
+    if (cur && Date.now() - cur.at < 3_600_000) return cur.map
+    const map = (async () => {
+      const rows = await this.prisma.$queryRaw<{ carrierId: string; destUf: string | null; destCity: string | null; deliveredAt: Date; start: Date | null }[]>`
+        SELECT s."carrierId", s."destUf", s."destCity", s."deliveredAt", COALESCE(s."collectedAt", s."shippedAt", c.issued) AS start
+        FROM freight_shipments s
+        LEFT JOIN (
+          SELECT "shipmentId", min("issuedAt") AS issued FROM freight_ctes
+          WHERE "tenantId" = ${tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' GROUP BY "shipmentId"
+        ) c ON c."shipmentId" = s.id
+        WHERE s."tenantId" = ${tenantId}::uuid AND s.status <> 'CANCELADO' AND s."carrierId" IS NOT NULL AND s."deliveredAt" IS NOT NULL
+          AND s."deliveredAt" > now() - interval '365 days'
+        LIMIT 50000`
+      return learnDeadlines(rows.filter((r) => r.start).map((r) => ({ carrierId: r.carrierId, uf: r.destUf, city: cityKey(r.destCity), start: r.start!, delivered: r.deliveredAt })))
+    })()
+    this.learnedCache.set(tenantId, { at: Date.now(), map })
+    map.catch(() => this.learnedCache.delete(tenantId))
+    return map
   }
 
   /** Versões publicadas das tabelas ativas da filial (para saber se alguma tabela mudou desde a última conta). */
@@ -1256,7 +1305,7 @@ export class CotacaoService {
     const and: Prisma.FreightQuoteWhereInput[] = [{ tenantId: user.tenantId }]
     if (units) and.push({ unitId: { in: units } })
     if (f.unitId) and.push({ unitId: f.unitId })
-    if (f.carrierId) and.push({ selectedCarrierId: f.carrierId })
+    if (carrierIdsOf(f.carrierId).length) and.push({ selectedCarrierId: { in: carrierIdsOf(f.carrierId) } })
     if (f.status && ['CALCULADA', 'SELECIONADA', 'CANCELADA'].includes(f.status)) and.push({ status: f.status })
     if (f.from) and.push({ createdAt: { gte: new Date(`${f.from}T00:00:00-03:00`) } })
     if (f.to) and.push({ createdAt: { lt: new Date(new Date(`${f.to}T00:00:00-03:00`).getTime() + 86_400_000) } })

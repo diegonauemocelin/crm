@@ -13,6 +13,7 @@ import { dayBr, money, num, pct, todaySP } from '@/lib/format'
 import { useActiveUnit } from '@/lib/fretes'
 import { DecisionPanel } from '@/components/fretes/decisao'
 import { cn } from '@/lib/utils'
+import { CarrierPicker } from '@/components/fretes/check-picker'
 
 interface Dashboard {
   quotes: number
@@ -68,7 +69,8 @@ function Painel() {
   const active = useActiveUnit()
   const [from, setFrom] = useState(todaySP(-29))
   const [to, setTo] = useState(todaySP())
-  const qs = new URLSearchParams({ de: from, ate: to, ...(active.unitId ? { filial: active.unitId } : {}) })
+  const [carriersSel, setCarriersSel] = useState<string[]>([])
+  const qs = new URLSearchParams({ de: from, ate: to, ...(active.unitId ? { filial: active.unitId } : {}), ...(carriersSel.length ? { transportadora: carriersSel.join(',') } : {}) })
   const d = useQuery({ queryKey: ['fretes', 'painel', qs.toString()], queryFn: () => api.get<Dashboard>(`/fretes/painel?${qs}`), enabled: !!active.ctx.data })
   const alerts = useQuery({ queryKey: ['fretes', 'alertas'], queryFn: () => api.get<FreightAlert[]>('/fretes/alertas') })
   return (
@@ -81,6 +83,7 @@ function Painel() {
             <Input type="date" className="w-40" aria-label="De" value={from} onChange={(e) => setFrom(e.target.value)} />
             <Input type="date" className="w-40" aria-label="Até" value={to} onChange={(e) => setTo(e.target.value)} />
             <FilialSwitch active={active} />
+            <CarrierPicker carriers={active.ctx.data?.carriers ?? []} value={carriersSel} onChange={setCarriersSel} />
             <Button asChild variant="outline">
               <Link to="/fretes/painel-tv">
                 <MonitorIcon aria-hidden /> Painel de coletas (TV)
@@ -96,7 +99,7 @@ function Painel() {
         <ErrorState error={d.error} onRetry={() => d.refetch()} />
       ) : (
         <>
-          <DecisionPanel from={from} to={to} unitId={active.unitId ?? null} />
+          <DecisionPanel from={from} to={to} unitId={active.unitId ?? null} carrierIds={carriersSel} />
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label="Aguardando decisão" value={num(d.data.ctes.pendingDecision)} hint={`${num(d.data.ctes.byStatus.DIVERGENTE ?? 0)} divergente(s) no período`} to="/fretes/conciliacao" />

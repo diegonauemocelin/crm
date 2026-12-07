@@ -17,6 +17,7 @@ import { compareFreight, type FreightFilter } from './confronto'
 import type { FreightCampaign } from './campanhas'
 import { agreementLabel } from './regras-nota'
 import { AUDIT_CAUSES, type AuditCause, type AuditStatus, auditHints, DEFAULT_MARKUP, hasDifference, markupHint, suggestedCause } from './conferencia'
+import { carrierIdsOf } from './filtro-transportadoras'
 
 export interface ShipmentInput {
   unitId: string
@@ -59,6 +60,9 @@ export function expectedFromResult(r: QuoteResult, quoteCode: number) {
 }
 
 /** Pedidos expedidos: do pedido/NF à cotação escolhida, à coleta, à entrega e ao CT-e. */
+/** Diferenças do filtro da conferência de frete (vale qualquer uma das marcadas). */
+export const AUDIT_DIFFS = ['CTE_ACIMA_NOTA', 'NOTA_ABAIXO_ACRESCIMO', 'NOTA_ABAIXO_TABELA', 'CTE_ACIMA_TABELA'] as const
+
 @Injectable()
 export class PedidosService {
   constructor(
@@ -153,7 +157,7 @@ export class PedidosService {
     if (units) and.push({ unitId: { in: units } })
     if (f.unitId) and.push({ unitId: f.unitId })
     if (f.status && (SHIPMENT_STATUS as readonly string[]).includes(f.status)) and.push({ status: f.status })
-    if (f.carrierId) and.push({ carrierId: f.carrierId })
+    if (carrierIdsOf(f.carrierId).length) and.push({ carrierId: { in: carrierIdsOf(f.carrierId) } })
     // Atrasados: previsão de entrega vencida e ainda não entregue (mesmo critério do alerta).
     if (f.late) and.push({ status: { in: ['DESPACHADO', 'EM_TRANSITO', 'AGUARDANDO_COLETA'] }, expectedDeliveryAt: { lt: todayUtc() } })
     if (f.from) and.push({ createdAt: { gte: new Date(`${f.from}T00:00:00-03:00`) } })
@@ -233,7 +237,7 @@ export class PedidosService {
    * Conferência de frete: por pedido, frete cobrado na nota, cobrado no CT-e (soma dos não cancelados) e esperado pela
    * tabela do CRM; "Só com diferença" traz só os que têm diferença além da folga da conciliação.
    */
-  async freightAudit(user: AuthUser, f: { unitId?: string; carrierId?: string | string[]; seller?: string; from?: string; to?: string; status?: 'PENDENTE' | 'OK' | 'DIVERGENTE' | 'TODOS'; mode?: 'CIF' | 'FOB' | 'TODOS'; onlyDiff?: boolean; markup?: number; search?: string; page?: number }) {
+  async freightAudit(user: AuthUser, f: { unitId?: string; carrierId?: string | string[]; seller?: string; from?: string; to?: string; status?: 'PENDENTE' | 'OK' | 'DIVERGENTE' | 'TODOS'; mode?: 'CIF' | 'FOB' | 'TODOS'; onlyDiff?: boolean; markup?: number; diffs?: string[]; search?: string; page?: number }) {
     assertCan(user, 'fretes_pedidos', 'view')
     const rec = await this.cteService.recSettings(user.tenantId)
     const tol = rec.nfeValor
@@ -263,7 +267,7 @@ export class PedidosService {
     const conds: Prisma.Sql[] = [Prisma.sql`s."tenantId" = ${user.tenantId}::uuid`, Prisma.sql`s.status <> 'CANCELADO'`]
     if (units) conds.push(Prisma.sql`s."unitId" = ANY(${units}::uuid[])`)
     if (f.unitId) conds.push(Prisma.sql`s."unitId" = ${f.unitId}::uuid`)
-    const carrierIds = (Array.isArray(f.carrierId) ? f.carrierId : f.carrierId ? f.carrierId.split(',') : []).filter((x) => /^[0-9a-f-]{36}$/i.test(x))
+    const carrierIds = carrierIdsOf(f.carrierId)
     if (carrierIds.length) conds.push(Prisma.sql`s."carrierId" = ANY(${carrierIds}::uuid[])`)
     if (f.seller?.trim()) conds.push(Prisma.sql`n.seller = ${f.seller.trim()}`)
     if (f.from) conds.push(Prisma.sql`COALESCE(n."issuedAt", s."createdAt") >= ${new Date(`${f.from}T00:00:00-03:00`)}`)
@@ -282,8 +286,17 @@ export class PedidosService {
       const like = `%${term}%`
       conds.push(Prisma.sql`(s."invoiceNumber" ILIKE ${like} OR s."orderNumber" ILIKE ${like} OR s."customerName" ILIKE ${like} OR c.numbers ILIKE ${like}${/^\d{1,9}$/.test(term) ? Prisma.sql` OR s.code = ${Number(term)}` : Prisma.empty})`)
     }
-    const markup = f.markup ?? null
-    if (markup !== null) {
+    const diffs = (f.diffs ?? []).filter((d) => (AUDIT_DIFFS as readonly string[]).includes(d))
+    const markup = f.markup ?? (diffs.includes('NOTA_ABAIXO_ACRESCIMO') ? DEFAULT_MARKUP : null)
+    if (f.diffs) {
+      // Diferenças marcadas na tela (vale qualquer uma); nenhuma marcada = todos os pedidos.
+      const or: Prisma.Sql[] = []
+      if (diffs.includes('CTE_ACIMA_NOTA')) or.push(Prisma.sql`(n."freightMode" = '0' AND c.total > 0 AND COALESCE(n."freightValue", 0) - c.total < ${-tol}::numeric)`)
+      if (diffs.includes('NOTA_ABAIXO_ACRESCIMO')) or.push(Prisma.sql`(n."freightMode" = '0' AND c.total > 0 AND COALESCE(n."freightValue", 0) - round(c.total * ${1 + (markup ?? DEFAULT_MARKUP) / 100}::numeric, 2) < ${-tol}::numeric)`)
+      if (diffs.includes('NOTA_ABAIXO_TABELA')) or.push(Prisma.sql`(n."freightMode" = '0' AND ${ex} > 0 AND COALESCE(n."freightValue", 0) - ${ex} < ${-tol}::numeric)`)
+      if (diffs.includes('CTE_ACIMA_TABELA')) or.push(Prisma.sql`(${ex} IS NOT NULL AND c.total - ${ex} > ${tol}::numeric)`)
+      if (or.length) conds.push(Prisma.sql`(${Prisma.join(or, ' OR ')})`)
+    } else if (markup !== null) {
       // Nota CIF abaixo do CT-e + acréscimo do vendedor (mesma regra de markupHint); acima está certo.
       conds.push(Prisma.sql`(n."freightMode" = '0' AND c.total > 0 AND COALESCE(n."freightValue", 0) - round(c.total * ${1 + markup / 100}::numeric, 2) < ${-tol}::numeric)`)
     } else if (f.onlyDiff !== false) {

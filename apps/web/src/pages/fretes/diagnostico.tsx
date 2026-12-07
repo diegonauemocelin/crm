@@ -26,6 +26,7 @@ import { api, errorMessage } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useActiveUnit } from "@/lib/fretes";
 import { cn } from "@/lib/utils";
+import { CarrierPicker } from "@/components/fretes/check-picker";
 
 type Action = "AJUSTAR" | "PEDIR" | "CONFERIR";
 type Finding = {
@@ -83,6 +84,7 @@ export function FretesDiagnosticoPage() {
 function Diagnostico() {
   const active = useActiveUnit();
   const [days, setDays] = useState(90);
+  const [carriersSel, setCarriersSel] = useState<string[]>([]);
   const [only, setOnly] = useState<Action | "">("");
   // Transportadoras fechadas: só o resumo; clicar no nome abre os achados.
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -95,6 +97,7 @@ function Diagnostico() {
     });
   const qs = new URLSearchParams({ dias: String(days) });
   if (active.unitId) qs.set("filial", active.unitId);
+  if (carriersSel.length) qs.set("transportadora", carriersSel.join(","));
   const q = useQuery({
     queryKey: ["fretes", "diagnostico", qs.toString()],
     queryFn: () => api.get<Result>(`/fretes/ctes/diagnostico?${qs}`),
@@ -124,6 +127,8 @@ function Diagnostico() {
             {d} dias
           </Button>
         ))}
+        <span className="mx-2 h-5 w-px bg-border" aria-hidden />
+        <CarrierPicker carriers={active.ctx.data?.carriers ?? []} value={carriersSel} onChange={setCarriersSel} className="h-8" />
         <span className="mx-2 h-5 w-px bg-border" aria-hidden />
         <Button
           size="sm"

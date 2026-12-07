@@ -27,6 +27,7 @@ import { fmtNum, formatCep, maskCep, parseBr, type Quote, QUOTE_STATUS, type Quo
 import { cn } from '@/lib/utils'
 import { carrierQuoteText } from '@/lib/fretes-texto'
 import { PrintQuoteButton } from './cotacao-impressa'
+import { CarrierPicker } from '@/components/fretes/check-picker'
 
 interface VolumeRow {
   quantity: string
@@ -1636,6 +1637,29 @@ function ChargeHint({ r, wallet, compact = false }: { r: QuoteResult; wallet: { 
   )
 }
 
+/**
+ * Prazo real das últimas entregas (rastreio): "média de 12 entregas" quando o prazo veio delas; ao lado do prazo da
+ * tabela, "real ~5 d" (em vermelho quando passa do prazo da tabela).
+ */
+function LearnedHint({ r }: { r: QuoteResult }) {
+  const l = r.learned
+  if (!l) return null
+  const where = l.scope === 'CIDADE' ? 'para a cidade' : 'para o estado'
+  const title = `Mediana dos dias úteis da coleta até a entrega nas últimas ${l.count} entregas desta transportadora ${where} (rastreio).`
+  if (r.deadlineLearned)
+    return (
+      <span className="block text-[11px] font-normal text-muted-foreground" title={title}>
+        real: {l.count} entrega(s)
+      </span>
+    )
+  const late = r.deadlineDays !== null && l.days > r.deadlineDays
+  return (
+    <span className={cn('block text-[11px] font-normal', late ? 'text-destructive' : 'text-muted-foreground')} title={title}>
+      real ~{l.days} d ({l.count})
+    </span>
+  )
+}
+
 export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quote) => void }) {
   const [sort, setSort] = useState<'preco' | 'prazo' | 'equilibrio'>('preco')
   const [open, setOpen] = useState<string | null>(null)
@@ -1833,6 +1857,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                         <div>
                           <p className="text-[11px] text-muted-foreground">Prazo</p>
                           <p className="text-sm font-semibold">{r.deadlineDays === null ? '—' : `${r.deadlineDays} ${r.deadlineDays === 1 ? 'dia útil' : 'dias úteis'}`}</p>
+                          <LearnedHint r={r} />
                         </div>
                         <div>
                           <p className="text-[11px] text-muted-foreground">Entrega estimada</p>
@@ -1955,6 +1980,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                       <TableCell className="hidden text-right tabular-nums lg:table-cell">{r.icms ? money(r.icms.value) : '—'}</TableCell>
                       <TableCell>
                         {r.deadlineDays === null ? '—' : `${r.deadlineDays} dia(s) úteis`}
+                        <LearnedHint r={r} />
                         {r.deliveryDate && <span className="block text-xs text-muted-foreground">{dayBr(r.deliveryDate)}</span>}
                         {r.deadlineDays !== null && r.deadlineDays === fastest && r.status === 'OK' && <span className="block text-[11px] text-sky-700 dark:text-sky-300">menor prazo</span>}
                         {r.pickups?.map((p) => (
@@ -2070,12 +2096,12 @@ function QuoteList() {
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('__all__')
-  const [carrier, setCarrier] = useState('__all__')
+  const [carriersSel, setCarriersSel] = useState<string[]>([])
   const [page, setPage] = useState(1)
   const params = new URLSearchParams({ pagina: String(page) })
   if (q) params.set('busca', q)
   if (status !== '__all__') params.set('situacao', status)
-  if (carrier !== '__all__') params.set('transportadora', carrier)
+  if (carriersSel.length) params.set('transportadora', carriersSel.join(','))
   if (active.unitId) params.set('filial', active.unitId)
   const list = useQuery({
     queryKey: ['fretes', 'cotacoes', params.toString()],
@@ -2152,19 +2178,7 @@ function QuoteList() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={carrier} onValueChange={(v) => (setCarrier(v), setPage(1))}>
-          <SelectTrigger className="w-52" aria-label="Transportadora escolhida">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">Qualquer transportadora</SelectItem>
-            {active.ctx.data?.carriers.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CarrierPicker carriers={active.ctx.data?.carriers ?? []} value={carriersSel} onChange={(v) => (setCarriersSel(v), setPage(1))} />
         <Button type="submit" variant="outline">
           Buscar
         </Button>

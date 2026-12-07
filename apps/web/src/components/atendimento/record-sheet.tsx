@@ -43,6 +43,8 @@ import {
 } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
 import { StartDialog } from '@/pages/chat-page'
+import { InvoiceStatus, PurchaseHistory, useInvoiceLookup } from '@/components/atendimento/nota-venda'
+import { LeadFleetCard } from '@/components/frota/frota'
 
 const NONE = '__none__'
 
@@ -124,7 +126,7 @@ function validate(f: FormState, r: ServiceRecord | null): { field: string; messa
   if (r?.followStatus && f.followStatus !== r.followStatus && !f.followNote.trim()) return { field: 'r-follow-note', message: 'Escreva uma observação sobre o contato com o cliente.' }
   if (f.saleStatus === 'NAO' && !f.lostReasonId) return { field: 'r-lost', message: 'Informe o motivo da venda perdida.' }
   if (f.saleStatus === 'SIM' && !f.invoiceNumber.trim()) return { field: 'r-nf', message: 'Informe o número da nota fiscal.' }
-  if (f.saleStatus === 'SIM' && !(f.saleValue && f.saleValue > 0)) return { field: 'r-value', message: 'Informe o valor da venda.' }
+  if (f.saleStatus === 'SIM' && f.saleValue !== null && !(f.saleValue > 0)) return { field: 'r-value', message: 'Valor da venda inválido.' }
   if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) return { field: 'r-email', message: 'E-mail inválido.' }
   return null
 }
@@ -258,6 +260,11 @@ export function RecordSheet({ kind, record, onClose, prefill }: { kind: Kind; re
   /** Campo (id) apontado pela validação: fica marcado e com a mensagem logo abaixo. */
   const [invalid, setInvalid] = useState<{ field: string; message: string } | null>(null)
   const confirm = useConfirm()
+  // Nota da venda: pelo número, a NF-e importada traz o valor (e as peças); sem ela, o valor entra quando o XML chegar.
+  const invoice = useInvoiceLookup(record?.kind ?? kind, form.invoiceNumber, form.unitId, form.saleStatus === 'SIM')
+  const invoiceFound = form.saleStatus === 'SIM' && !!invoice.data?.found && invoice.data.value !== null
+  // Cliente de revenda não tem frota: a aba mostra só as peças compradas.
+  const reseller = /revend/i.test(options.data?.customerTypes?.find((t) => t.id === form.customerTypeId)?.name ?? '')
   const module = KIND_INFO[record?.kind ?? kind].module
   const canEdit = record ? can(module, 'edit') : can(module, 'create')
   const o = options.data
@@ -420,6 +427,7 @@ export function RecordSheet({ kind, record, onClose, prefill }: { kind: Kind; re
           {record && (
             <TabsList>
               <TabsTrigger value="dados">Dados</TabsTrigger>
+              <TabsTrigger value="cliente">{reseller ? 'Peças compradas' : 'Peças e frota'}</TabsTrigger>
               <TabsTrigger value="historico">Histórico</TabsTrigger>
             </TabsList>
           )}
@@ -707,13 +715,20 @@ export function RecordSheet({ kind, record, onClose, prefill }: { kind: Kind; re
                     </Field>
                   )}
                   {form.saleStatus === 'SIM' && (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="Número da nota fiscal" htmlFor="r-nf" required error={fieldError('r-nf')}>
-                        <Input id="r-nf" {...invalidProps('r-nf')} value={form.invoiceNumber} maxLength={40} onChange={(e) => set('invoiceNumber', e.target.value)} />
-                      </Field>
-                      <Field label="Valor da venda" htmlFor="r-value" required error={fieldError('r-value')}>
-                        <MoneyInput id="r-value" invalid={invalid?.field === 'r-value'} value={form.saleValue} onChange={(v) => set('saleValue', v)} />
-                      </Field>
+                    <div className="space-y-2">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Número da nota fiscal" htmlFor="r-nf" required error={fieldError('r-nf')}>
+                          <Input id="r-nf" {...invalidProps('r-nf')} value={form.invoiceNumber} maxLength={40} onChange={(e) => set('invoiceNumber', e.target.value)} />
+                        </Field>
+                        <Field label={invoiceFound ? 'Valor da venda (da nota)' : 'Valor da venda'} htmlFor="r-value" error={fieldError('r-value')}>
+                          {invoiceFound ? (
+                            <Input id="r-value" value={invoice.data?.found && invoice.data.value !== null ? money(invoice.data.value) : ''} readOnly className="bg-muted/40" title="Vem do valor total da NF-e importada" />
+                          ) : (
+                            <MoneyInput id="r-value" invalid={invalid?.field === 'r-value'} value={form.saleValue} onChange={(v) => set('saleValue', v)} />
+                          )}
+                        </Field>
+                      </div>
+                      <InvoiceStatus q={invoice} typed={form.invoiceNumber} />
                     </div>
                   )}
                   <Field label="Observações" htmlFor="r-notes" {...at('notes')}>
@@ -765,6 +780,15 @@ export function RecordSheet({ kind, record, onClose, prefill }: { kind: Kind; re
               </div>
             </form>
           </TabsContent>
+          {record && (
+            <TabsContent value="cliente" className="space-y-4">
+              <section className="space-y-2">
+                <h3 className="text-sm font-medium">Peças compradas pelo cliente</h3>
+                <PurchaseHistory recordId={record.id} />
+              </section>
+              {reseller ? null : record.leadId ? <LeadFleetCard leadId={record.leadId} reseller={false} /> : <p className="text-sm text-muted-foreground">Sem lead ligado a este atendimento: a frota fica na ficha do lead.</p>}
+            </TabsContent>
+          )}
           {record && (
             <TabsContent value="historico">
               <History id={record.id} names={namesOf(o)} />

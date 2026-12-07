@@ -35,6 +35,7 @@ const CANCEL = `<?xml version="1.0" encoding="UTF-8"?>
 describe('NF-e: leitura do XML', () => {
   it('lê chave, valores, frete, transportadora, volumes, pesos, destino e protocolo', () => {
     const nf = parseNfeXml(NFE)
+    expect(nf.items).toEqual([{ code: 'PROD001', description: 'FILTRO', ncm: null, quantity: 2, unit: null, unitPrice: null, total: 91.8 }])
     expect(nf).toMatchObject({
       key: KEY,
       number: '12345',

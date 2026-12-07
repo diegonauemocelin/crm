@@ -29,6 +29,7 @@ import { useAuth } from '@/lib/auth'
 import { dateTime, dayBr } from '@/lib/format'
 import { fmtNum, KIND_LABEL, LOAD_LABEL, parseBr, PERSON_LABEL, STATUS_LABEL, USAGE_LABEL, useActiveUnit, useFreightContext, VALIDITY, VERSION_STATUS } from '@/lib/fretes'
 import { cn } from '@/lib/utils'
+import { CarrierPicker, carrierParam } from '@/components/fretes/check-picker'
 
 export interface FreightTable {
   id: string
@@ -209,19 +210,7 @@ function TableList() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={carrier} onValueChange={(v) => set('transportadora', v)}>
-          <SelectTrigger className="w-52" aria-label="Transportadora">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">Todas as transportadoras</SelectItem>
-            {active.ctx.data?.carriers.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CarrierPicker carriers={active.ctx.data?.carriers ?? []} value={carrier === '__all__' ? [] : carrierParam(carrier)} onChange={(v) => set('transportadora', v.join(',') || '__all__')} />
         <Button type="submit" variant="outline">
           Buscar
         </Button>

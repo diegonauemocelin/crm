@@ -8,6 +8,7 @@ import type { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { SettingsService } from '../settings/settings.service'
 import { ChatService } from './chat.service'
+import { isRateLimit } from './qualidade'
 import { audioMime, type ChatLine, cleanSuggestion, cleanTranscript, searchTerms, suggestPrompt, TRANSCRIBE_KEY, TRANSCRIBE_MAX_BYTES, TRANSCRIBE_PROMPT } from './ia-chat'
 
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models'
@@ -103,6 +104,27 @@ export class IaChatService implements OnApplicationBootstrap, OnModuleDestroy {
     const text = cleanTranscript(await this.gemini(apiKey, [{ inline_data: { mime_type: audioMime(m.mime), data: content.toString('base64') } }, { text: TRANSCRIBE_PROMPT }], 4096))
     await this.prisma.whatsappMessage.update({ where: { id: m.id }, data: { transcript: text, transcriptStatus: text ? 'OK' : 'VAZIO' } })
     return text
+  }
+
+  /** Tem chave do Gemini para transcrever? */
+  async canTranscribe(tenantId: string) {
+    return !!(await this.key(tenantId))
+  }
+
+  /**
+   * Transcreve um áudio para a Qualidade do atendimento (do vendedor ou do cliente), mesmo com a transcrição automática
+   * desligada. Sem chave: null. Erro de limite do Gemini sobe (a análise tenta de novo depois); outro erro marca o áudio.
+   */
+  async transcribeForQuality(tenantId: string, m: { id: string; fileId: string | null; mime: string | null }) {
+    const key = await this.key(tenantId)
+    if (!key || !m.fileId) return null
+    try {
+      return await this.transcribeOne(tenantId, key, m)
+    } catch (e) {
+      const msg = (e as Error).message
+      if (!isRateLimit(msg)) await this.prisma.whatsappMessage.update({ where: { id: m.id }, data: { transcriptStatus: 'ERRO' } }).catch(() => undefined)
+      throw e
+    }
   }
 
   /** Transcrição automática dos áudios recebidos, nas empresas que ligaram. */

@@ -45,6 +45,7 @@ import { UF_LIST } from "@/lib/atendimento";
 import { dateTime, money, num, pct } from "@/lib/format";
 import { fmtNum } from "@/lib/fretes";
 import { cn } from "@/lib/utils";
+import { CarrierPicker } from "@/components/fretes/check-picker";
 
 interface Rank {
   name: string;
@@ -147,7 +148,8 @@ export function FreightManagement({
   unitId: string | null;
   carriers: { id: string; name: string }[];
 }) {
-  const [carrier, setCarrier] = useState("");
+  const [carrierSel, setCarrierSel] = useState<string[]>([]);
+  const carrier = carrierSel.join(",");
   const [uf, setUf] = useState("");
   const qs = new URLSearchParams({ de: from, ate: to });
   if (unitId) qs.set("filial", unitId);
@@ -161,22 +163,7 @@ export function FreightManagement({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <Select
-          value={carrier || "__todas__"}
-          onValueChange={(v) => setCarrier(v === "__todas__" ? "" : v)}
-        >
-          <SelectTrigger className="w-60" aria-label="Transportadora">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__todas__">Todas as transportadoras</SelectItem>
-            {carriers.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CarrierPicker carriers={carriers} value={carrierSel} onChange={setCarrierSel} className="w-60" />
         <Select
           value={uf || "__todos__"}
           onValueChange={(v) => setUf(v === "__todos__" ? "" : v)}

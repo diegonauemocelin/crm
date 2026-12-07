@@ -269,6 +269,27 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'qualidade-atendimento',
+    title: 'Qualidade do atendimento',
+    module: 'monitoramento',
+    routes: ['/atendimento/qualidade'],
+    purpose: 'Achar vendas perdidas por atendimento: vendedor que diz que não tem a peça sem oferecer alternativa, responde seco ou não tenta vender.',
+    howItWorks: 'A cada 2 minutos o CRM lê o que os vendedores escreveram no WhatsApp. As regras (grátis) marcam "não tenho / sem estoque / não trabalhamos" sem alternativa (similar, encomenda, previsão de chegada) e respostas secas. Conforme o modo escolhido, a IA (Claude Haiku, o mais barato) confirma ou descarta o que as regras marcaram, ou lê uma vez por dia as conversas do dia. A conversa fica com uma faixa vermelha ou amarela na lista e um aviso no chat, só para quem monitora. Antes de ir para a IA, o CRM tira telefone, e-mail, CPF e CNPJ do texto.',
+    lessons: [
+      {
+        id: 'qualidade.usar',
+        title: 'Escolher o formato e acompanhar',
+        steps: [
+          'Abra Atendimento e Vendas → Qualidade do atendimento.',
+          'Escolha o formato: Só regras (grátis), Regras + IA nas marcadas, ou Regras + IA em todas do dia. Escolha os números monitorados (vazio = todos) e salve.',
+          'Acompanhe a tabela por vendedor (número) e a lista de apontamentos. Abrir conversa leva ao chat em modo monitoramento.',
+          'No chat, o aviso mostra o motivo e o trecho. Use Analisar com IA para a IA ler a conversa na hora, e Visto depois de conversar com o vendedor (a cor sai da lista).',
+        ],
+        tip: 'A cor de tempo de espera do cliente continua a mesma de antes; esta é a cor do conteúdo do atendimento. A IA usa a mesma chave da Anthropic do Assistente ML e o gasto do mês aparece na tela.',
+      },
+    ],
+  },
+  {
     key: 'pos-vendas',
     title: 'Pós-Vendas',
     module: 'pos_vendas',

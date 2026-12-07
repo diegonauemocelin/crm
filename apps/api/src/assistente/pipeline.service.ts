@@ -14,6 +14,7 @@ import { buildAnswer, classifyQuestion, correiosOptionName, type FreightOption, 
 import { AiError, type AiResult, type AssistContext, type CtxIds, generateAnswer } from './ia'
 import { type Complement, titleComplements } from './venda-adicional'
 import { codeKey, extractCodes, greetingFor, itemCodes, norm, normCode, questionSimilarity, searchTokens } from './texto'
+import { AssistAlertService } from './avisos.service'
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v))
 
@@ -30,6 +31,7 @@ export class AssistPipelineService {
     private readonly knowledge: AssistKnowledgeService,
     private readonly magazord: MagazordService,
     private readonly fretes: IntegracoesService,
+    private readonly alerts?: AssistAlertService,
   ) {}
 
   private get prisma() {
@@ -345,6 +347,8 @@ export class AssistPipelineService {
 
   private async markPending(tenantId: string, q: { id: number }, reason: string, note: string, actor?: Actor) {
     await this.assist.setStatus(tenantId, q.id, 'aguardando_analise', { reason, note, actor, type: 'pendencia' })
+    // Prazo de resposta do Mercado Livre: quem pode aprovar recebe o aviso na hora.
+    void this.alerts?.pending(tenantId, q.id, reason)
   }
 
   async process(tenantId: string, questionId: number, actor: Actor = SYSTEM) {

@@ -23,6 +23,7 @@ import { useAuth } from '@/lib/auth'
 import { dateTime, dayBr, money } from '@/lib/format'
 import { CONTEST, DECISION, fmtNum, formatCep, formatCnpj, formatKey, INVOICE_STATUS, NFE_CHECK_STATUS, type NfeConfront, REC_STATUS, REC_TYPE, SHIPMENT_STATUS, useActiveUnit } from '@/lib/fretes'
 import { cn } from '@/lib/utils'
+import { CarrierPicker, carrierParam, CheckPicker } from '@/components/fretes/check-picker'
 
 interface RecLine {
   name: string
@@ -120,6 +121,16 @@ const LINE_STATUS: Record<RecLine['status'], { label: string; className: string 
   NAO_COBRADA: { label: 'Não cobrada', className: 'text-muted-foreground' },
 }
 
+/** Filtro de divergências da lista (vale qualquer uma das marcadas). */
+const CTE_DIVERGENCES: Record<string, { label: string; hint: string }> = {
+  DIVERGENCIA_VALOR: { label: 'Cobrado acima do esperado', hint: 'CT-e acima da cotação ou da tabela, além da folga' },
+  COBRADO_A_MENOR: { label: 'Cobrado abaixo do esperado', hint: 'Pode vir cobrança complementar' },
+  CTE_ACIMA_NOTA: { label: 'CT-e acima do frete da nota', hint: 'Nota CIF cobrou do cliente menos que o CT-e' },
+  DIVERGENCIA_PESO: { label: 'Peso maior que o da cotação', hint: 'Peso do CT-e acima do cotado' },
+  TAXA_NAO_PREVISTA: { label: 'Taxa fora da tabela', hint: 'Componente cobrado que a tabela não tem' },
+  TAXA_DUPLICADA: { label: 'Taxa duplicada', hint: 'O mesmo componente cobrado duas vezes' },
+}
+
 export function FretesCtesPage() {
   return (
     <RequirePermission module="fretes_cte">
@@ -147,6 +158,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   const status = params.get('situacao') ?? ''
   const decision = params.get('decisao') ?? ''
   const carrier = params.get('transportadora') ?? ''
+  const divergences = (params.get('divergencias') ?? '').split(',').filter((x) => x in CTE_DIVERGENCES)
   const kind = params.get('tipo') ?? ''
   const uf = params.get('uf') ?? ''
   const order = params.get('ordem') ?? ''
@@ -197,6 +209,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   if (status) qs.set('situacao', status)
   if (decision) qs.set('decisao', decision)
   if (carrier) qs.set('transportadora', carrier)
+  if (divergences.length) qs.set('divergencias', divergences.join(','))
   if (kind) qs.set('tipo', kind)
   if (from) qs.set('de', from)
   if (to) qs.set('ate', to)
@@ -306,7 +319,10 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
     enabled: !!active.ctx.data,
   })
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1
+  // Filtro: todos os emitentes dos CT-es (cadastrados, mesmo inativos, e os sem cadastro, como Ebazar, Magalu e Shopee).
+  const emitters = useQuery({ queryKey: ['fretes', 'ctes', 'emitentes'], queryFn: () => api.get<{ id: string; name: string; count: number }[]>('/fretes/ctes/emitentes'), staleTime: 300_000 })
   const carriers = active.ctx.data?.carriers ?? []
+  const filterCarriers = emitters.data ?? carriers
   const qc = useQueryClient()
   const redo = useMutation({
     mutationFn: () => api.post<{ total: number; resolved: number; still: number }>('/fretes/ctes/reconciliar-sem-referencia'),
@@ -404,19 +420,17 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input className="pl-8" placeholder="Nº do CT-e ou da NF, nome ou CNPJ do destinatário/remetente, cidade, chave do CT-e ou da NF-e" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
-        <Select value={carrier || '__all__'} onValueChange={(v) => setParam('transportadora', v === '__all__' ? '' : v)}>
-          <SelectTrigger className="w-52" aria-label="Transportadora">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">Todas as transportadoras</SelectItem>
-            {carriers.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <CarrierPicker carriers={filterCarriers} value={carrierParam(carrier)} onChange={(v) => setParam('transportadora', v.join(','))} />
+        <CheckPicker
+          items={Object.entries(CTE_DIVERGENCES).map(([id, d]) => ({ id, name: d.label, hint: d.hint }))}
+          value={divergences}
+          onChange={(v) => setParam('divergencias', v.join(','))}
+          allLabel="Qualquer divergência"
+          plural="divergências"
+          emptyMeansAll={false}
+          sort={false}
+          ariaLabel="Divergências"
+        />
         <Select value={kind || '__all__'} onValueChange={(v) => setParam('tipo', v === '__all__' ? '' : v)}>
           <SelectTrigger className="w-56" aria-label="Compra e venda">
             <SelectValue />

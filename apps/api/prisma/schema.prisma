@@ -450,6 +450,8 @@ model ServiceRecord {
   saleStatus           SaleStatus    @default(NEGOCIACAO)
   lostReasonId         String?       @db.Uuid
   invoiceNumber        String?
+  /// Chave da NF-e importada (XML) da venda, achada pelo número da nota: o valor da venda vem dela.
+  invoiceKey           String?       @db.Char(44)
   saleValue            Decimal?      @db.Decimal(12, 2)
   notes                String?
   /// Pós-venda: pré-venda que o originou (criado automaticamente ao fechar a pré-venda).
@@ -521,6 +523,7 @@ model ServiceRecord {
   @@index([sellerId])
   @@index([unitId])
   @@index([tenantId, kind, callDueAt])
+  @@index([tenantId, invoiceKey])
   @@index([leadId])
   @@index([phone])
   @@index([parentId])
@@ -1571,6 +1574,10 @@ model WhatsappConversation {
   /// Foto do perfil no WhatsApp (arquivo guardado no CRM, tipo whatsapp-foto) e quando foi conferida (vazia + data = sem foto).
   photoFileId      String?   @db.Uuid
   photoCheckedAt   DateTime?
+  /// Qualidade do atendimento (monitoramento): pior apontamento em aberto (VERMELHO/AMARELO) e o motivo, para a cor na lista.
+  qualityLevel     String?
+  qualityReason    String?
+  qualityAt        DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -1858,6 +1865,10 @@ model FreightNfe {
   netWeight    Decimal?  @db.Decimal(12, 3)
   /// Só CNPJ (empresa); destinatário pessoa física não tem o CPF guardado.
   destCnpj     String?   @db.Char(14)
+  /// Nome do destinatário (cliente) da nota.
+  destName     String?
+  /// Produtos da nota [{ code, description, ncm, quantity, unit, unitPrice, total }] (histórico de peças do cliente).
+  items        Json?
   destZip      String?   @db.Char(8)
   destCity     String?
   destUf       String?   @db.Char(2)
@@ -4659,4 +4670,32 @@ model WarrantyEvent {
 
   @@index([claimId, createdAt])
   @@map("warranty_events")
+}
+
+/// Apontamentos da qualidade do atendimento no WhatsApp: o que o vendedor escreveu (regra) ou o que a IA viu na conversa.
+model ChatQualityFlag {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  conversationId String    @db.Uuid
+  numberId       String    @db.Uuid
+  messageId      String?   @db.Uuid
+  /// SEM_ESTOQUE | RESPOSTA_SECA | IA
+  code           String
+  /// VERMELHO | AMARELO
+  level          String
+  /// REGRA | IA
+  source         String
+  reason         String
+  snippet        String?
+  /// Quem escreveu (usuário do CRM; vazio = pelo celular do número).
+  author         String?
+  /// IA: CONFIRMADO ou DESCARTADO (a IA leu a conversa e não viu problema).
+  aiVerdict      String?
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+  resolvedByName String?
+
+  @@index([tenantId, createdAt])
+  @@index([conversationId, resolvedAt])
+  @@map("chat_quality_flags")
 }

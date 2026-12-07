@@ -50,6 +50,9 @@ function mentionJids(m: { mentions: Prisma.JsonValue; text?: string | null }) {
   return [...new Set([...(m.text ?? '').matchAll(/@(\d{8,20})\b/g)].map((x) => x[1]!))].slice(0, 20).map((id) => ({ id, jids: [`${id}@s.whatsapp.net`, `${id}@lid`], name: null as string | null }))
 }
 
+/** Observação em destaque (negrito do WhatsApp) quando a pré-venda repassa um contato ao vendedor. */
+export const SELLER_QUOTE_NOTE = '*Montar Cotação e encaminhar no Grupo*'
+
 @Injectable()
 export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger('WhatsAppChat')
@@ -1095,6 +1098,7 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
       const ids = r.assignedSellerId ? [r.assignedSellerId] : (numberSellers?.get(r.numberId) ?? [])
       return ids.map((id) => sellerName.get(id)).filter(Boolean).join(', ') || null
     }
+    const canQuality = can(user.permissions, user.role.isSystem, 'monitoramento', 'view')
     return {
       total,
       page,
@@ -1121,6 +1125,8 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
         lastFromMe: r.lastFromMe,
         noReplyNeeded: r.noReplyNeeded,
         lastInboundAt: r.lastInboundAt,
+        // Qualidade do atendimento: só quem monitora vê a cor.
+        ...(canQuality && r.qualityLevel ? { quality: { level: r.qualityLevel, reason: r.qualityReason, at: r.qualityAt } } : {}),
         category: r.category,
         status: r.status,
         reminderAt: reminders.get(r.id) ?? null,
@@ -1948,6 +1954,11 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     const card = contactCard(d.name, d.phone)
     if ('error' in card) throw new BadRequestException(card.error)
     const c = await this.sendContext(user, id)
+    // Contato repassado a um colega (vendedor): vai junto a observação em destaque para ele montar a cotação.
+    if (c.conv.category === 'COLEGA') {
+      const t = await c.client.sendText(c.number.instanceName, c.target, SELLER_QUOTE_NOTE).catch((e: unknown) => this.fail(e))
+      await this.recordSent(user, c, t, { type: 'texto', text: SELLER_QUOTE_NOTE })
+    }
     const r = await c.client.sendContact(c.number.instanceName, c.target, card).catch((e: unknown) => this.fail(e))
     return this.recordSent(user, c, r, { type: 'contato', text: card.text })
   }
@@ -1977,7 +1988,7 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!before) await this.prisma.whatsappConversation.update({ where: { id: target.id }, data: { category: 'COLEGA', name: seller.name } })
     const lead = conv.leadId ? await this.prisma.lead.findUnique({ where: { id: conv.leadId }, select: { customerCode: true } }) : null
     const c = await this.sendContext(user, target.id)
-    const intro = `Contato do cliente ${name}${lead?.customerCode ? ` (código ${lead.customerCode})` : ''}, enviado pela pré-venda:`
+    const intro = `Contato do cliente ${name}${lead?.customerCode ? ` (código ${lead.customerCode})` : ''}, enviado pela pré-venda.\n\n${SELLER_QUOTE_NOTE}`
     const t = await c.client.sendText(c.number.instanceName, c.target, intro).catch((e: unknown) => this.fail(e))
     await this.recordSent(user, c, t, { type: 'texto', text: intro })
     const r = await c.client.sendContact(c.number.instanceName, c.target, card).catch((e: unknown) => this.fail(e))

@@ -21,6 +21,7 @@ import { FretesResumoSemanalService } from './resumo-semanal.service'
 import { PoupancaService } from './poupanca.service'
 import { RastreioService } from './rastreio.service'
 import { TabelasService } from './tabelas.service'
+import { CARRIER_LIST } from './filtro-transportadoras'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const nullable = ValidateIf((_, v) => v !== null)
@@ -60,7 +61,7 @@ class StatusDto {
 class ShipmentListDto {
   @IsOptional() @IsUUID() filial?: string
   @IsOptional() @IsString() @MaxLength(40) situacao?: string
-  @IsOptional() @IsUUID() transportadora?: string
+  @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
   @IsOptional() @Matches(DATE) de?: string
   @IsOptional() @Matches(DATE) ate?: string
   @IsOptional() @IsString() @MaxLength(100) busca?: string
@@ -78,7 +79,7 @@ class PedidosListDto extends ShipmentListDto {
 class ConferenciaListDto {
   @IsOptional() @IsUUID() filial?: string
   /** Uma ou mais transportadoras (ids separados por vírgula). */
-  @IsOptional() @Matches(/^[0-9a-f-]{36}(,[0-9a-f-]{36}){0,199}$/i) transportadora?: string
+  @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
   @IsOptional() @IsString() @MaxLength(120) vendedor?: string
   @IsOptional() @Matches(DATE) de?: string
   @IsOptional() @Matches(DATE) ate?: string
@@ -91,6 +92,8 @@ class ConferenciaListDto {
   @IsOptional() @bool @IsBoolean() diferenca?: boolean
   /** Só as notas CIF abaixo do CT-e + este acréscimo do vendedor (%). */
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(500) acrescimo?: number
+  /** Diferenças marcadas (CTE_ACIMA_NOTA, NOTA_ABAIXO_ACRESCIMO, NOTA_ABAIXO_TABELA, CTE_ACIMA_TABELA); "nenhuma" = todos. */
+  @IsOptional() @Matches(/^(nenhuma|[A-Z_]{3,30}(,[A-Z_]{3,30}){0,9})$/) diferencas?: string
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) pagina?: number
 }
 
@@ -114,14 +117,16 @@ class CteListDto extends ShipmentListDto {
   /** pendentes: cancelados depois de recebidos e ainda não conferidos no ERP. */
   @IsOptional() @IsIn(['pendentes']) cancelados?: 'pendentes'
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) parte?: number
+  /** Divergências (qualquer uma), separadas por vírgula: DIVERGENCIA_VALOR, COBRADO_A_MENOR, ..., CTE_ACIMA_NOTA. */
+  @IsOptional() @Matches(/^[A-Z_]{3,30}(,[A-Z_]{3,30}){0,9}$/) divergencias?: string
 }
 
 /** Filtros da lista de CT-e (tela, planilha e XMLs). */
-const cteFiltersOf = (q: CteListDto) => ({ unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete, cancelPending: q.cancelados === 'pendentes' })
+const cteFiltersOf = (q: CteListDto) => ({ unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete, cancelPending: q.cancelados === 'pendentes', divergences: q.divergencias ? q.divergencias.split(',') : undefined })
 
 class DiagDto {
   @IsOptional() @IsUUID() filial?: string
-  @IsOptional() @IsUUID() transportadora?: string
+  @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
   @IsOptional() @Type(() => Number) @IsInt() @Min(7) @Max(365) dias?: number
 }
 
@@ -178,7 +183,7 @@ class InvoiceStatusDto {
 }
 
 class InvoiceListDto {
-  @IsOptional() @IsUUID() transportadora?: string
+  @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
   @IsOptional() @IsString() @MaxLength(20) situacao?: string
   @IsOptional() @Matches(DATE) de?: string
   @IsOptional() @Matches(DATE) ate?: string
@@ -217,7 +222,7 @@ class WalletMoveDto {
 }
 
 class GerencialDto extends ReportDto {
-  @IsOptional() @IsUUID() transportadora?: string
+  @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
   @IsOptional() @Matches(/^[A-Za-z]{2}$/) uf?: string
 }
 
@@ -274,7 +279,7 @@ export class FretesOperacaoController {
 
   @Get('conferencia')
   listAudit(@CurrentUser() user: AuthUser, @Query() q: ConferenciaListDto) {
-    return this.shipments.freightAudit(user, { unitId: q.filial, carrierId: q.transportadora, seller: q.vendedor, from: q.de, to: q.ate, search: q.busca, status: q.situacao, mode: q.frete, onlyDiff: q.diferenca, markup: q.acrescimo, page: q.pagina })
+    return this.shipments.freightAudit(user, { unitId: q.filial, carrierId: q.transportadora, seller: q.vendedor, from: q.de, to: q.ate, search: q.busca, status: q.situacao, mode: q.frete, onlyDiff: q.diferenca, markup: q.acrescimo, diffs: q.diferencas === undefined ? undefined : q.diferencas === 'nenhuma' ? [] : q.diferencas.split(','), page: q.pagina })
   }
 
   @Patch('conferencia/:id')
@@ -336,6 +341,12 @@ export class FretesOperacaoController {
   @UseInterceptors(FilesInterceptor('arquivos', 500, { limits: { fileSize: 20 * 1024 * 1024 } }))
   importCtes(@CurrentUser() user: AuthUser, @UploadedFiles() files: Express.Multer.File[], @ReqContext() ctx: RequestCtx) {
     return this.ctes.importXml(user, files ?? [], ctx)
+  }
+
+  /** Emitentes dos CT-es (filtro de transportadora da lista), inclusive os sem cadastro. */
+  @Get('ctes/emitentes')
+  cteEmitters(@CurrentUser() user: AuthUser) {
+    return this.ctes.emitters(user)
   }
 
   @Get('ctes')

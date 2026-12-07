@@ -115,6 +115,17 @@ export function dayEnd(date: string) {
   return new Date(`${date}T23:59:59.999-03:00`)
 }
 
+/** Produto da NF-e importada (histórico de peças do cliente). */
+export interface NfeItemView {
+  code: string | null
+  description: string | null
+  ncm: string | null
+  quantity: number | null
+  unit: string | null
+  unitPrice: number | null
+  total: number | null
+}
+
 @Injectable()
 export class ServiceRecordsService {
   constructor(
@@ -293,6 +304,66 @@ export class ServiceRecordsService {
     return own?.entryPage || own?.entryChannel ? { campaignId: null, campaign: null, label: '', at: null, page: own.entryPage, channel: own.entryChannel, byOrigin: false, first, notAds: true } : null
   }
 
+  /**
+   * NF-e importada (XML) pelo número da nota: a da filial do atendimento quando há mais de uma com o mesmo número
+   * (séries ou filiais), senão a mais recente. Nota cancelada não vale.
+   */
+  async invoiceByNumber(tenantId: string, numberRaw: string | null | undefined, unitId: string | null) {
+    const number = Number(String(numberRaw ?? '').replace(/\D/g, '').replace(/^0+/, '') || 'x')
+    if (!Number.isInteger(number) || number <= 0 || number > 999_999_999) return null
+    const list = await this.prisma.freightNfe.findMany({
+      where: { tenantId, number, status: { not: 'CANCELADA' } },
+      orderBy: [{ issuedAt: 'desc' }, { createdAt: 'desc' }],
+      take: 10,
+      select: { key: true, number: true, series: true, issuedAt: true, value: true, unitId: true, destName: true, destCity: true, destUf: true, seller: true, items: true },
+    })
+    const nf = (unitId ? list.find((x) => x.unitId === unitId) : null) ?? list[0] ?? null
+    if (!nf) return null
+    const unit = nf.unitId ? await this.prisma.unit.findUnique({ where: { id: nf.unitId }, select: { name: true } }) : null
+    return { ...nf, value: nf.value === null ? null : Number(nf.value), unitName: unit?.name ?? null, items: (nf.items ?? []) as unknown as NfeItemView[], others: list.length - 1 }
+  }
+
+  /** Prévia da nota na tela do atendimento (o valor e as peças, antes de salvar). */
+  async invoicePreview(user: AuthUser, kind: ServiceKind, numberRaw: string, unitId: string | null) {
+    this.assertCan(user, kind, 'view')
+    const nf = await this.invoiceByNumber(user.tenantId, numberRaw, unitId)
+    return nf ? { found: true as const, ...nf } : { found: false as const }
+  }
+
+  /** Liga o atendimento com venda à nota importada e grava o valor da nota (sem nota ainda: fica para quando o XML chegar). */
+  private async linkInvoice<T extends { id: string; tenantId: string; saleStatus: string; invoiceNumber: string | null; invoiceKey: string | null; unitId: string | null; saleValue: Prisma.Decimal | null }>(r: T): Promise<T> {
+    if (r.saleStatus !== 'SIM' || !r.invoiceNumber) {
+      return r.invoiceKey ? ((await this.prisma.serviceRecord.update({ where: { id: r.id }, data: { invoiceKey: null } })) as unknown as T) : r
+    }
+    const nf = await this.invoiceByNumber(r.tenantId, r.invoiceNumber, r.unitId)
+    const key = nf?.key ?? null
+    const value = nf?.value ?? null
+    if (key === r.invoiceKey && (value === null || (r.saleValue !== null && Number(r.saleValue) === value))) return r
+    return (await this.prisma.serviceRecord.update({ where: { id: r.id }, data: { invoiceKey: key, ...(value !== null ? { saleValue: value } : {}) } })) as unknown as T
+  }
+
+  /**
+   * Peças que o cliente comprou: as notas importadas ligadas aos atendimentos do mesmo lead (ou só deste atendimento,
+   * sem lead), da mais recente para a mais antiga.
+   */
+  async purchases(user: AuthUser, id: string) {
+    const r = await this.load(user, id)
+    this.assertCan(user, r.kind, 'view')
+    const records = await this.prisma.serviceRecord.findMany({
+      where: { tenantId: user.tenantId, deletedAt: null, invoiceKey: { not: null }, ...(r.leadId ? { leadId: r.leadId } : { id: r.id }) },
+      select: { id: true, kind: true, invoiceKey: true },
+      take: 200,
+    })
+    return this.purchasesOf(user.tenantId, records)
+  }
+
+  async purchasesOf(tenantId: string, records: { id: string; kind: string; invoiceKey: string | null }[]) {
+    const keys = [...new Set(records.map((x) => x.invoiceKey!).filter(Boolean))]
+    if (!keys.length) return []
+    const nfs = await this.prisma.freightNfe.findMany({ where: { tenantId, key: { in: keys } }, orderBy: { issuedAt: 'desc' }, select: { key: true, number: true, series: true, issuedAt: true, value: true, status: true, items: true } })
+    return nfs.map((n) => ({ key: n.key, number: n.number, series: n.series, issuedAt: n.issuedAt, value: n.value === null ? null : Number(n.value), cancelled: n.status === 'CANCELADA', recordId: records.find((x) => x.invoiceKey === n.key)?.id ?? null, items: (n.items ?? []) as unknown as NfeItemView[] }))
+  }
+
   async history(user: AuthUser, id: string) {
     const r = await this.load(user, id)
     this.assertCan(user, r.kind, 'view')
@@ -397,7 +468,7 @@ export class ServiceRecordsService {
     const hours = await this.hours(user.tenantId)
     const callDueAt = nextCallDue({ ...state, kind: d.kind }, null, callHoursOf(await this.alertSettings(user.tenantId)), base.callDueAt as Date | null | undefined, undefined, hours)
 
-    const record = await this.prisma.serviceRecord.create({
+    let record = await this.prisma.serviceRecord.create({
       data: {
         ...(state as unknown as Prisma.ServiceRecordUncheckedCreateInput),
         callDueAt,
@@ -416,6 +487,7 @@ export class ServiceRecordsService {
       },
     })
     await this.audit.byUser(user, ctx, 'atendimento.created', 'service_record', record.id, { kind: d.kind })
+    record = await this.linkInvoice(record)
     await this.leadSync.syncRecord(record)
     const postSale = await this.afterResult(user, record, null, ctx)
     const { alertHours } = await this.alertSettings(user.tenantId)
@@ -457,7 +529,7 @@ export class ServiceRecordsService {
     // Pré-venda: a primeira alteração de uma pessoa tira o "aguardando atendimento".
     if (current.kind === 'PRE_VENDAS' && !current.firstActionAt) data.firstActionAt = new Date()
 
-    const record = await this.prisma.serviceRecord.update({
+    let record = await this.prisma.serviceRecord.update({
       where: { id },
       data: {
         ...(data as Prisma.ServiceRecordUncheckedUpdateInput),
@@ -466,6 +538,7 @@ export class ServiceRecordsService {
       },
     })
     await this.audit.byUser(user, ctx, 'atendimento.updated', 'service_record', id, { campos: Object.keys(changes) })
+    record = await this.linkInvoice(record)
     await this.leadSync.syncRecord(record, { saleStatus: current.saleStatus })
     const postSale = await this.afterResult(user, record, current.saleStatus, ctx)
     const { alertHours } = await this.alertSettings(user.tenantId)

@@ -26,6 +26,7 @@ import { money } from './formula'
 import { agreementFor, agreementLabel, reconcileByAgreement } from './regras-nota'
 import { CTE_SHEET_HEADER, cteSheetRow } from './cte-planilha'
 import { toXlsx } from '../marketing/arquivos'
+import { carrierIdsOf, emitterCnpjsOf } from './filtro-transportadoras'
 
 /** Papéis em que a carga sai da empresa (venda, saída da filial). */
 const SHIPPER_ROLES = ['REMETENTE', 'EXPEDIDOR']
@@ -34,7 +35,7 @@ const EXPORT_MAX = 20_000
 export type CteFilters = {
   /** Cancelados depois de recebidos e ainda não conferidos no ERP. */
   cancelPending?: boolean
-  unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB' }
+  unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB'; divergences?: string[] }
 
 export const REC_KEY = 'fretes.conciliacao'
 export interface RecSettings {
@@ -59,6 +60,9 @@ const MAX_FILES = 500
 const n = (d: Prisma.Decimal | null | undefined) => (d === null || d === undefined ? null : Number(d))
 
 /** CT-e: importação dos XMLs, vínculo com transportadora, filial e pedido, conciliação e decisão (aprovar ou contestar). */
+/** Divergências do filtro da lista de CT-e: os tipos da conciliação e o CT-e acima do frete das notas. */
+export const CTE_DIVERGENCES = ['DIVERGENCIA_VALOR', 'COBRADO_A_MENOR', 'DIVERGENCIA_PESO', 'TAXA_NAO_PREVISTA', 'TAXA_DUPLICADA', 'CTE_ACIMA_NOTA'] as const
+
 @Injectable()
 export class CteService implements OnApplicationBootstrap {
   private readonly logger = new Logger(CteService.name)
@@ -732,11 +736,55 @@ export class CteService implements OnApplicationBootstrap {
     return this.get(user, id)
   }
 
+  /**
+   * CT-es cobrados acima do frete destacado nas notas (todas as notas do CT-e importadas, todas CIF), além da folga do
+   * confronto: frete que a empresa pagou e não repassou ao cliente. Os 20 mil mais recentes do período.
+   */
+  private async aboveNoteIds(tenantId: string, f: CteFilters) {
+    const tol = (await this.recSettings(tenantId)).nfeValor
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT c.id FROM freight_ctes c
+      JOIN LATERAL (
+        SELECT count(*) AS qty, sum(COALESCE(n."freightValue", 0)) AS frete, bool_and(n."freightMode" = '0') AS cif
+        FROM freight_nfes n WHERE n."tenantId" = c."tenantId" AND n.key = ANY(c."nfeKeys")
+      ) x ON true
+      WHERE c."tenantId" = ${tenantId}::uuid AND cardinality(c."nfeKeys") > 0 AND x.qty = cardinality(c."nfeKeys") AND x.cif
+        AND x.frete < c.total - ${tol}::numeric
+        ${f.from ? Prisma.sql`AND c."issuedAt" >= ${new Date(`${f.from}T00:00:00-03:00`)}` : Prisma.empty}
+        ${f.to ? Prisma.sql`AND c."issuedAt" < ${new Date(new Date(`${f.to}T00:00:00-03:00`).getTime() + 86_400_000)}` : Prisma.empty}
+      ORDER BY c."issuedAt" DESC NULLS LAST
+      LIMIT 20000`
+    return rows.map((r) => r.id)
+  }
+
+  /**
+   * Emitentes dos CT-es para o filtro de transportadora: as cadastradas (mesmo inativas) e os emitentes sem cadastro
+   * (pelo CNPJ), com a quantidade de CT-es.
+   */
+  async emitters(user: AuthUser) {
+    assertCan(user, 'fretes_cte', 'view')
+    const rows = await this.prisma.freightCte.groupBy({ by: ['carrierId', 'emitCnpj'], where: { AND: [this.scopeWhere(user)] }, _count: { _all: true }, _max: { emitName: true } })
+    const carriers = await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true, active: true } })
+    const out = new Map<string, { id: string; name: string; count: number }>()
+    for (const r of rows) {
+      const c = r.carrierId ? carriers.find((x) => x.id === r.carrierId) : null
+      const id = c ? c.id : r.emitCnpj ? `cnpj-${r.emitCnpj}` : null
+      if (!id) continue
+      const name = c ? `${c.name}${c.active ? '' : ' (inativa)'}` : `${r._max.emitName ?? r.emitCnpj} (sem cadastro)`
+      const cur = out.get(id)
+      out.set(id, { id, name: cur?.name ?? name, count: (cur?.count ?? 0) + r._count._all })
+    }
+    return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  }
+
   /** Filtros da lista de CT-e (os mesmos na tela e na planilha). */
   private async cteWhere(user: AuthUser, f: CteFilters) {
     const and: Prisma.FreightCteWhereInput[] = [this.scopeWhere(user)]
     if (f.unitId) and.push({ unitId: f.unitId })
-    if (f.carrierId) and.push({ carrierId: f.carrierId })
+    // Transportadoras escolhidas: as cadastradas (id) e os emitentes sem cadastro (CNPJ do emitente do CT-e).
+    const carrierIds = carrierIdsOf(f.carrierId)
+    const emitters = emitterCnpjsOf(f.carrierId)
+    if (carrierIds.length || emitters.length) and.push({ OR: [...(carrierIds.length ? [{ carrierId: { in: carrierIds } }] : []), ...(emitters.length ? [{ carrierId: null, emitCnpj: { in: emitters } }] : [])] })
     // Venda: a empresa manda a carga (remetente ou expedidora, saída da filial). Compra: só recebe ou paga o frete.
     // CIF: a empresa é a tomadora do CT-e (paga o frete). FOB: o tomador é outro (o cliente, o fornecedor).
     if (f.pays === 'CIF') and.push({ companyRoles: { has: 'TOMADOR' } })
@@ -748,6 +796,14 @@ export class CteService implements OnApplicationBootstrap {
     // Contadores das abas: os mesmos filtros, sem a situação.
     const byRec: Prisma.FreightCteWhereInput | null = f.recStatus ? { recStatus: f.recStatus } : null
     if (byRec) and.push(byRec)
+    // Divergências escolhidas (vale qualquer uma): os tipos da conciliação e o CT-e acima do frete cobrado nas notas CIF.
+    const divs = (f.divergences ?? []).filter((d) => (CTE_DIVERGENCES as readonly string[]).includes(d))
+    if (divs.length) {
+      const types = divs.filter((d) => d !== 'CTE_ACIMA_NOTA')
+      const or: Prisma.FreightCteWhereInput[] = types.length ? [{ recTypes: { hasSome: types } }] : []
+      if (divs.includes('CTE_ACIMA_NOTA')) or.push({ id: { in: await this.aboveNoteIds(user.tenantId, f) } })
+      and.push({ OR: or })
+    }
     if (f.decision === 'SEM_DECISAO') and.push({ decision: null })
     else if (f.decision === 'CONTESTACAO_ABERTA') and.push({ contestStatus: 'ABERTA' })
     else if (f.decision) and.push({ decision: f.decision })
@@ -859,7 +915,7 @@ export class CteService implements OnApplicationBootstrap {
     const since = new Date(Date.now() - days * 86_400_000)
     const rows = await this.prisma.freightCte.findMany({
       where: {
-        AND: [this.scopeWhere(user), { issuedAt: { gte: since } }, { fiscalStatus: { not: 'CANCELADO' } }, { recStatus: { in: ['CONCILIADO', 'DIVERGENTE', 'SEM_REFERENCIA'] } }, ...(f.unitId ? [{ unitId: f.unitId }] : []), ...(f.carrierId ? [{ carrierId: f.carrierId }] : [])],
+        AND: [this.scopeWhere(user), { issuedAt: { gte: since } }, { fiscalStatus: { not: 'CANCELADO' } }, { recStatus: { in: ['CONCILIADO', 'DIVERGENTE', 'SEM_REFERENCIA'] } }, ...(f.unitId ? [{ unitId: f.unitId }] : []), ...(carrierIdsOf(f.carrierId).length ? [{ carrierId: { in: carrierIdsOf(f.carrierId) } }] : [])],
       },
       select: { id: true, number: true, carrierId: true, emitName: true, recStatus: true, recTypes: true, total: true, expectedTotal: true, difference: true, icms: true, cityFim: true, ufFim: true, recDetail: true, recSource: true },
       orderBy: { issuedAt: 'desc' },

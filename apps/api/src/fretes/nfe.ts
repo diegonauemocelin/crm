@@ -27,6 +27,33 @@ export function unsafeXml(xml: string) {
   return /<!DOCTYPE|<!ENTITY/i.test(xml)
 }
 
+/** Item (produto) da nota: código e descrição como saem no XML (cProd, xProd), quantidade e valores. */
+export interface NfeItem {
+  code: string | null
+  description: string | null
+  ncm: string | null
+  quantity: number | null
+  unit: string | null
+  unitPrice: number | null
+  total: number | null
+}
+
+/** Itens da nota (det/prod), até 300. */
+export function nfeItems(inf: string): NfeItem[] {
+  return [...inf.matchAll(/<(?:\w+:)?det(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?det>/g)].slice(0, 300).map((m) => {
+    const p = block(m[1]!, 'prod') ?? ''
+    return {
+      code: str(tag(p, 'cProd'), 60),
+      description: str(tag(p, 'xProd'), 200),
+      ncm: str(tag(p, 'NCM'), 10),
+      quantity: num(tag(p, 'qCom')),
+      unit: str(tag(p, 'uCom'), 10),
+      unitPrice: num(tag(p, 'vUnCom')),
+      total: num(tag(p, 'vProd')),
+    }
+  })
+}
+
 export interface NfeData {
   key: string
   number: string | null
@@ -59,6 +86,8 @@ export interface NfeData {
   seller: string | null
   /** Reforma tributária (NF-e do leiaute novo): totais de IBS, CBS, IS e o vNFTot. null no leiaute antigo. */
   reform?: ReformTotals | null
+  /** Produtos da nota (para o histórico de peças compradas pelo cliente). */
+  items: NfeItem[]
 }
 
 /** Lê o XML da NF-e (ou do nfeProc). Lança erro se não parecer uma NF-e. */
@@ -115,6 +144,7 @@ export function parseNfeXml(raw: string): NfeData {
     protocolStatus: prot ? tag(prot, 'cStat') : null,
     seller: sellerOf(tag(block(inf, 'infAdic') ?? '', 'infCpl')),
     reform: nfeReformTotals(block(inf, 'total') ?? ''),
+    items: nfeItems(inf),
   }
 }
 

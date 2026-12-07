@@ -102,6 +102,10 @@ export interface AiSettings {
   frete_source: 'correios' | 'magazord'
   /** CEP de onde sai o envio (vazio: o da matriz). */
   frete_origem_cep: string
+  /** Avisa no celular/computador (notificação) quem pode aprovar respostas quando uma pergunta fica esperando uma pessoa. */
+  alert_pending?: boolean
+  /** Repete o aviso a cada X minutos enquanto a pergunta não for respondida (até 3 vezes). */
+  alert_repeat_minutes?: number
 }
 
 /** Texto padrão anterior das regras de venda adicional (trocado pelo novo ao carregar as configurações). */
@@ -143,6 +147,8 @@ export const AI_DEFAULTS: AiSettings = {
   frete_ask_cep: true,
   frete_source: 'correios',
   frete_origem_cep: '',
+  alert_pending: true,
+  alert_repeat_minutes: 30,
   frete_ask_cep_text: 'Para calcular o frete, por favor nos informe o seu CEP aqui nas perguntas que respondemos com as opções de envio e os prazos. Obrigado!',
 }
 
