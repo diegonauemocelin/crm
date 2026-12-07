@@ -126,6 +126,7 @@ export const NAVIGATION: NavGroup[] = [
       { title: 'Chat WhatsApp', to: '/chat', icon: MessageCircleIcon, module: 'chat' },
       { title: 'Agenda de contatos', to: '/agenda', icon: BookUserIcon, module: 'whatsapp' },
       { title: 'Conversas da equipe', to: '/chat?monitorar=1', icon: UsersIcon, module: 'monitoramento' },
+      { title: 'Qualidade do atendimento', to: '/atendimento/qualidade', icon: ShieldAlertIcon, module: 'monitoramento' },
       { title: 'Consulta de produtos', to: '/consulta-produtos', icon: PackageSearchIcon, module: 'consulta_produtos' },
       { title: 'Meus brindes', to: '/meus-brindes', icon: GiftIcon, anyOf: ['pre_vendas', 'pos_vendas', 'chat', 'brindes'] },
     ],

@@ -1095,6 +1095,7 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
       const ids = r.assignedSellerId ? [r.assignedSellerId] : (numberSellers?.get(r.numberId) ?? [])
       return ids.map((id) => sellerName.get(id)).filter(Boolean).join(', ') || null
     }
+    const canQuality = can(user.permissions, user.role.isSystem, 'monitoramento', 'view')
     return {
       total,
       page,
@@ -1121,6 +1122,8 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
         lastFromMe: r.lastFromMe,
         noReplyNeeded: r.noReplyNeeded,
         lastInboundAt: r.lastInboundAt,
+        // Qualidade do atendimento: só quem monitora vê a cor.
+        ...(canQuality && r.qualityLevel ? { quality: { level: r.qualityLevel, reason: r.qualityReason, at: r.qualityAt } } : {}),
         category: r.category,
         status: r.status,
         reminderAt: reminders.get(r.id) ?? null,

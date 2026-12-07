@@ -1574,6 +1574,10 @@ model WhatsappConversation {
   /// Foto do perfil no WhatsApp (arquivo guardado no CRM, tipo whatsapp-foto) e quando foi conferida (vazia + data = sem foto).
   photoFileId      String?   @db.Uuid
   photoCheckedAt   DateTime?
+  /// Qualidade do atendimento (monitoramento): pior apontamento em aberto (VERMELHO/AMARELO) e o motivo, para a cor na lista.
+  qualityLevel     String?
+  qualityReason    String?
+  qualityAt        DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -4666,4 +4670,32 @@ model WarrantyEvent {
 
   @@index([claimId, createdAt])
   @@map("warranty_events")
+}
+
+/// Apontamentos da qualidade do atendimento no WhatsApp: o que o vendedor escreveu (regra) ou o que a IA viu na conversa.
+model ChatQualityFlag {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  conversationId String    @db.Uuid
+  numberId       String    @db.Uuid
+  messageId      String?   @db.Uuid
+  /// SEM_ESTOQUE | RESPOSTA_SECA | IA
+  code           String
+  /// VERMELHO | AMARELO
+  level          String
+  /// REGRA | IA
+  source         String
+  reason         String
+  snippet        String?
+  /// Quem escreveu (usuário do CRM; vazio = pelo celular do número).
+  author         String?
+  /// IA: CONFIRMADO ou DESCARTADO (a IA leu a conversa e não viu problema).
+  aiVerdict      String?
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+  resolvedByName String?
+
+  @@index([tenantId, createdAt])
+  @@index([conversationId, resolvedAt])
+  @@map("chat_quality_flags")
 }

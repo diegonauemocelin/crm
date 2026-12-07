@@ -15,13 +15,14 @@ import { FluxosController, SetoresController, WhatsappController, WhatsappWebhoo
 import { FluxosService } from './fluxos.service'
 import { SetoresService } from './setores.service'
 import { IaChatService } from './ia-chat.service'
+import { ChatQualityController, ChatQualityService } from './qualidade.service'
 import { WhatsappService } from './whatsapp.service'
 
 /** Fase 9: números de WhatsApp da empresa pela Evolution API (conexão por QR Code, limites de números e de conexões). */
 @Module({
   imports: [LeadsModule, CapturaModule, EmailModule],
-  controllers: [WhatsappController, WhatsappWebhookController, SetoresController, FluxosController, ChatController, WhatsappRulesController, RelatorioSemanalController, PerdasIaController],
-  providers: [WhatsappService, ChatService, WhatsappDashboardService, DiaSeguinteService, RepasseService, ReativacaoService, ResumoVendedoresService, RelatorioSemanalService, PerdasIaService, SetoresService, FluxosService, IaChatService],
+  controllers: [WhatsappController, WhatsappWebhookController, SetoresController, FluxosController, ChatController, WhatsappRulesController, RelatorioSemanalController, PerdasIaController, ChatQualityController],
+  providers: [WhatsappService, ChatService, WhatsappDashboardService, DiaSeguinteService, RepasseService, ReativacaoService, ResumoVendedoresService, RelatorioSemanalService, PerdasIaService, SetoresService, FluxosService, IaChatService, ChatQualityService],
   exports: [WhatsappService, ChatService],
 })
 export class WhatsappModule {}

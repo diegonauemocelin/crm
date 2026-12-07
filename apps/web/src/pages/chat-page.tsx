@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlarmClockIcon, AlertCircleIcon, BanIcon, ChevronLeftIcon, CopyIcon, ChevronRightIcon, CircleCheckBigIcon, FileTextIcon, CheckCheckIcon, EllipsisVerticalIcon, PencilIcon, DownloadIcon, ForwardIcon, ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, BellIcon, BookUserIcon, BellOffIcon, CheckIcon, EyeIcon, FileIcon, HandIcon, HourglassIcon, InfoIcon, ListChecksIcon, ReplyIcon, SmilePlusIcon, SmileIcon, StickerIcon, Loader2Icon, LockIcon, MailIcon, MapPinIcon, MegaphoneIcon, MessageCircleIcon, MessageSquarePlusIcon, MicIcon, PaperclipIcon, PhoneOutgoingIcon, PhoneIcon, PhoneIncomingIcon, SearchIcon, SendIcon, SmartphoneIcon, StickyNoteIcon, Trash2Icon, UserIcon, UsersIcon, VideoIcon, Volume2Icon, VolumeXIcon, XIcon, ZapIcon, SparklesIcon } from 'lucide-react'
+import { AlarmClockIcon, AlertCircleIcon, AlertTriangleIcon, BanIcon, ChevronLeftIcon, CopyIcon, ChevronRightIcon, CircleCheckBigIcon, FileTextIcon, CheckCheckIcon, EllipsisVerticalIcon, PencilIcon, DownloadIcon, ForwardIcon, ArchiveIcon, ArchiveRestoreIcon, ArrowLeftIcon, BellIcon, BookUserIcon, BellOffIcon, CheckIcon, EyeIcon, FileIcon, HandIcon, HourglassIcon, InfoIcon, ListChecksIcon, ReplyIcon, SmilePlusIcon, SmileIcon, StickerIcon, Loader2Icon, LockIcon, MailIcon, MapPinIcon, MegaphoneIcon, MessageCircleIcon, MessageSquarePlusIcon, MicIcon, PaperclipIcon, PhoneOutgoingIcon, PhoneIcon, PhoneIncomingIcon, SearchIcon, SendIcon, SmartphoneIcon, StickyNoteIcon, Trash2Icon, UserIcon, UsersIcon, VideoIcon, Volume2Icon, VolumeXIcon, XIcon, ZapIcon, SparklesIcon } from 'lucide-react'
 import { createContext, Fragment, type FormEvent, type KeyboardEvent, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -38,6 +38,7 @@ import { type BusinessHours, waitingMinutes } from '@/lib/horario'
 import { splitLinks, splitPhones } from '@/lib/links'
 import { menuFor } from '@/lib/menu'
 import { cn } from '@/lib/utils'
+import { QualityBanner } from '@/components/chat/qualidade'
 
 export interface NumberRef {
   id: string
@@ -76,6 +77,8 @@ export interface ConvItem {
   noReplyNeeded?: boolean
   /** Última mensagem do cliente: o tempo de "aguardando retorno" conta daqui. */
   lastInboundAt?: string | null
+  /** Qualidade do atendimento (só para quem monitora): pior apontamento em aberto. */
+  quality?: { level: 'VERMELHO' | 'AMARELO'; reason: string | null; at: string | null }
   category?: ContactCategory | 'GRUPO'
   status?: string
   /** Etiquetas que este usuário vê (padrão da empresa e as pessoais dele). */
@@ -577,6 +580,8 @@ function Chat({ onlyMonitor = false }: { onlyMonitor?: boolean }) {
                     aria-pressed={picking ? picked!.has(c.id) : undefined}
                     className={cn(
                       'flex w-full items-start gap-3 border-b px-3 py-2.5 text-left hover:bg-muted/50',
+                      c.quality?.level === 'VERMELHO' && 'border-l-4 border-l-red-500',
+                      c.quality?.level === 'AMARELO' && 'border-l-4 border-l-amber-400',
                       openId === c.id && !picking && 'bg-[#f0f2f5] dark:bg-[#2a3942]',
                       picking && picked!.has(c.id) && 'bg-primary/5',
                       colors && openId !== c.id && wc?.label === 'atrasada' && 'bg-orange-50 dark:bg-orange-500/10',
@@ -605,6 +610,11 @@ function Chat({ onlyMonitor = false }: { onlyMonitor?: boolean }) {
                           {c.lastFromMe && <CheckIcon className="mr-0.5 inline size-3" aria-label="Enviada pela empresa" />}
                           {c.lastPreview}
                         </span>
+                        {c.quality && (
+                          <span className={cn('inline-flex shrink-0 items-center gap-0.5 rounded px-1 text-xs font-medium', c.quality.level === 'VERMELHO' ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300')} title={`Qualidade do atendimento: ${c.quality.reason ?? ''}`}>
+                            <AlertTriangleIcon className="size-3" /> Atenção
+                          </span>
+                        )}
                         {c.noteUnread && !monitor && (
                           <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-100 px-1 text-xs font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-300" title="Nota interna nova da gestão">
                             <StickyNoteIcon className="size-3" /> Nota
@@ -928,6 +938,7 @@ export function ThreadView({ id, onBack, monitor = false, compact = false }: { i
         </GalleryContext.Provider>
         <div ref={end} />
       </div>
+      <QualityBanner conversationId={d.conversation.id} />
       {colors && !monitor && d.conversation.category === 'CLIENTE' && d.conversation.status !== 'ARQUIVADA' && !d.conversation.noReplyNeeded && <WaitingBar id={d.conversation.id} since={d.conversation.lastInboundAt ?? null} answered={!!messages.findLast((m) => !m.internal)?.fromMe} yellowMinutes={alerts?.waiting?.yellowMinutes} hours={alerts?.waiting?.hours} />}
       {monitor ? (
         <p className="flex items-center gap-2 border-t bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground">
