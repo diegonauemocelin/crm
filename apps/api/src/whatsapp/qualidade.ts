@@ -22,9 +22,11 @@ export interface QualityConfig {
   dailyHour: number
   /** Máximo de conversas por dia na IA (teto de custo). */
   dailyMax: number
+  /** Transcrever os áudios (do vendedor e do cliente) para a análise ler o que foi falado. */
+  audio: boolean
 }
 
-export const DEFAULT_QUALITY: QualityConfig = { enabled: true, mode: 'REGRAS', numberIds: [], dailyHour: 19, dailyMax: 300 }
+export const DEFAULT_QUALITY: QualityConfig = { enabled: true, mode: 'REGRAS', numberIds: [], dailyHour: 19, dailyMax: 300, audio: true }
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 
@@ -58,6 +60,15 @@ export function scrub(text: string): string {
     .replace(/(\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/g, '[telefone]')
 }
 
+/** O que a mensagem diz: o texto ou, no áudio, a transcrição (marcada como áudio). Áudio sem transcrição: null. */
+export function spokenText(m: { type: string; text: string | null; transcript: string | null }): string | null {
+  if (m.type === 'audio') return m.transcript?.trim() ? `[áudio] ${m.transcript.trim()}` : null
+  return m.text?.trim() ? m.text : null
+}
+
+/** Erro de limite do Gemini (por minuto/dia): tenta de novo na próxima rodada em vez de desistir do áudio. */
+export const isRateLimit = (msg: string) => /\b429\b|quota|rate.?limit|resource.?exhausted|too many/i.test(msg)
+
 export interface TranscriptLine {
   fromMe: boolean
   text: string
@@ -80,7 +91,7 @@ export const QUALITY_AI_MODEL = 'claude-haiku-5-5'
 /** Preço do Haiku 5.5 (US$ por milhão de tokens: entrada, saída), para mostrar o gasto. */
 export const QUALITY_AI_PRICE: [number, number] = [0.1, 0.5]
 
-export const QUALITY_AI_SYSTEM = `Você avalia conversas de WhatsApp entre vendedores e clientes de uma distribuidora de peças para máquinas pesadas (linha amarela). O objetivo é achar vendas perdidas por atendimento ruim. Marque problema quando o vendedor: diz que não tem a peça sem oferecer alternativa (similar, encomenda, previsão de chegada, outra marca); responde seco ou desinteressado; não manda preço ou orçamento quando o cliente pede; deixa o cliente sem resposta a uma pergunta clara; encerra sem tentar vender. Não é problema: o vendedor informa que vai verificar e volta; oferece alternativa; o cliente desistiu sozinho; conversa só de logística, cobrança ou pós-venda bem atendida. Responda em português, curto e objetivo. "trecho" é a frase do vendedor que mostra o problema (ou vazio).`
+export const QUALITY_AI_SYSTEM = `Você avalia conversas de WhatsApp entre vendedores e clientes de uma distribuidora de peças para máquinas pesadas (linha amarela). O objetivo é achar vendas perdidas por atendimento ruim. Marque problema quando o vendedor: diz que não tem a peça sem oferecer alternativa (similar, encomenda, previsão de chegada, outra marca); responde seco ou desinteressado; não manda preço ou orçamento quando o cliente pede; deixa o cliente sem resposta a uma pergunta clara; encerra sem tentar vender. Não é problema: o vendedor informa que vai verificar e volta; oferece alternativa; o cliente desistiu sozinho; conversa só de logística, cobrança ou pós-venda bem atendida. Linhas que começam com "[áudio]" são transcrições automáticas de áudios (podem ter erros de transcrição: não julgue a escrita). Responda em português, curto e objetivo. "trecho" é a frase do vendedor que mostra o problema (ou vazio).`
 
 export const QUALITY_AI_SCHEMA = {
   type: 'object',
@@ -113,5 +124,6 @@ export function cleanQualityConfig(raw: Partial<QualityConfig>, cur: QualityConf
   const ids = Array.isArray(raw.numberIds) ? raw.numberIds.filter((x) => /^[0-9a-f-]{36}$/i.test(String(x))).slice(0, 100) : cur.numberIds
   const hour = Number.isInteger(raw.dailyHour) && raw.dailyHour! >= 0 && raw.dailyHour! <= 23 ? raw.dailyHour! : cur.dailyHour
   const max = Number.isInteger(raw.dailyMax) && raw.dailyMax! >= 10 && raw.dailyMax! <= 5000 ? raw.dailyMax! : cur.dailyMax
-  return { enabled: typeof raw.enabled === 'boolean' ? raw.enabled : cur.enabled, mode, numberIds: ids, dailyHour: hour, dailyMax: max }
+  const audio = typeof raw.audio === 'boolean' ? raw.audio : cur.audio !== false
+  return { enabled: typeof raw.enabled === 'boolean' ? raw.enabled : cur.enabled, mode, numberIds: ids, dailyHour: hour, dailyMax: max, audio }
 }

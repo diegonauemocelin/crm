@@ -26,6 +26,7 @@ interface Config {
   numberIds: string[]
   dailyHour: number
   dailyMax: number
+  audio: boolean
 }
 interface Flag {
   id: string
@@ -46,6 +47,7 @@ interface Flag {
 interface View {
   config: Config
   codes: Record<string, string>
+  audio: { hasKey: boolean }
   ai: { month: string | null; calls: number; usd: number; error: string | null; hasKey: boolean }
   numbers: { id: string; name: string }[]
   byNumber: { numberId: string; name: string; total: number; red: number; open: number; byCode: Record<string, number> }[]
@@ -103,6 +105,13 @@ function Quality() {
           <label className="flex items-center gap-3 text-sm">
             <Switch checked={c.enabled} onCheckedChange={(v) => set({ enabled: v })} disabled={!edit} /> Analisar as conversas
           </label>
+          <div className="space-y-1">
+            <label className="flex items-center gap-3 text-sm">
+              <Switch checked={c.audio !== false} onCheckedChange={(v) => set({ audio: v })} disabled={!edit} /> Transcrever os áudios (do vendedor e do cliente)
+            </label>
+            <p className="pl-12 text-xs text-muted-foreground">O que é falado em áudio entra na análise, como texto. A transcrição usa o Gemini (a mesma chave da transcrição do chat), mesmo com a transcrição automática desligada.</p>
+            {c.audio !== false && !d.audio.hasKey && <p className="pl-12 text-sm text-amber-700 dark:text-amber-300">Falta a chave do Gemini (Assistente ML › Configurações ou e-mail marketing): sem ela, os áudios ficam de fora.</p>}
+          </div>
           <div className="grid gap-2 md:grid-cols-3">
             {MODES.map((m) => (
               <button key={m.id} type="button" disabled={!edit} onClick={() => set({ mode: m.id })} className={cn('rounded-md border p-3 text-left text-sm transition-colors', c.mode === m.id ? 'border-primary bg-primary/5' : 'hover:bg-muted/50')}>

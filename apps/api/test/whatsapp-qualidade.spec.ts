@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkSellerMessage, cleanQualityConfig, DEFAULT_QUALITY, parseAi, scrub, transcript } from '../src/whatsapp/qualidade'
+import { checkSellerMessage, cleanQualityConfig, DEFAULT_QUALITY, isRateLimit, parseAi, scrub, spokenText, transcript } from '../src/whatsapp/qualidade'
 
 describe('qualidade do atendimento: regras', () => {
   it('sem estoque e sem alternativa → vermelho', () => {
@@ -32,5 +32,17 @@ describe('qualidade do atendimento: regras', () => {
     expect(parseAi({ problema: true, nivel: 'ok', motivo: '', trecho: '' })?.problema).toBe(false)
     expect(parseAi({})).toBeNull()
     expect(cleanQualityConfig({ mode: 'IA_DIARIA', dailyHour: 30 }, DEFAULT_QUALITY)).toMatchObject({ mode: 'IA_DIARIA', dailyHour: 19 })
+  })
+
+  it('áudio: usa a transcrição; sem ela fica de fora', () => {
+    expect(spokenText({ type: 'audio', text: null, transcript: ' não tenho essa peça ' })).toBe('[áudio] não tenho essa peça')
+    expect(spokenText({ type: 'audio', text: null, transcript: null })).toBeNull()
+    expect(spokenText({ type: 'texto', text: 'tem filtro?', transcript: null })).toBe('tem filtro?')
+    // a regra vale para o que foi falado no áudio
+    expect(checkSellerMessage('não tenho essa peça')).toMatchObject({ code: 'SEM_ESTOQUE' })
+    expect(cleanQualityConfig({}, DEFAULT_QUALITY).audio).toBe(true)
+    expect(cleanQualityConfig({ audio: false }, DEFAULT_QUALITY).audio).toBe(false)
+    expect(isRateLimit('HTTP 429: Resource has been exhausted (e.g. check quota).')).toBe(true)
+    expect(isRateLimit('API key not valid')).toBe(false)
   })
 })

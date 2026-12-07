@@ -27,8 +27,11 @@ import {
   QUALITY_CODE_LABEL,
   type QualityAiResult,
   type QualityConfig,
+  isRateLimit,
+  spokenText,
   transcript,
 } from './qualidade'
+import { IaChatService } from './ia-chat.service'
 
 const CONFIG_KEY = 'chat_qualidade'
 const STATE_KEY = 'chat_qualidade.estado'
@@ -37,6 +40,29 @@ const TICK_MS = 2 * 60_000
 const BATCH = 400
 /** Espera depois da mensagem para ver se o vendedor completou com uma alternativa. */
 const SETTLE_MS = 10 * 60_000
+/** Áudios transcritos por rodada (o plano gratuito do Gemini tem limite por minuto); o resto fica para a próxima. */
+const AUDIO_PER_SCAN = 20
+/** Áudios transcritos por conversa antes da IA ler. */
+const AUDIO_PER_CONVERSATION = 15
+
+/** Áudio que precisa de transcrição (e ainda pode ter). */
+interface AudioMsg {
+  id: string
+  type: string
+  text: string | null
+  transcript: string | null
+  transcriptStatus: string | null
+  mediaStatus: string | null
+  fileId: string | null
+  mime: string | null
+  createdAt: Date
+}
+const MSG_SELECT = { id: true, type: true, text: true, transcript: true, transcriptStatus: true, mediaStatus: true, fileId: true, mime: true, createdAt: true } as const
+/** Até quando esperar um áudio (download ou limite do Gemini) antes de seguir sem ele, para não travar a análise. */
+const AUDIO_WAIT_MS = 6 * 3_600_000
+
+/** Parar a rodada aqui (limite do Gemini ou áudio ainda baixando): a mensagem volta na próxima. */
+class RetryLater extends Error {}
 
 interface QualityState {
   /** Cursor: mensagens criadas depois disto ainda não lidas. */
@@ -65,6 +91,7 @@ export class ChatQualityService implements OnApplicationBootstrap, OnModuleDestr
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
+    private readonly ia: IaChatService,
   ) {}
 
   onApplicationBootstrap() {
@@ -133,32 +160,45 @@ export class ChatQualityService implements OnApplicationBootstrap, OnModuleDestr
         tenantId,
         fromMe: true,
         internal: false,
-        type: 'texto',
+        type: { in: ['texto', 'audio'] },
         createdAt: { gt: new Date(st.cursor), lte: until },
         OR: [{ sentById: { not: null } }, { sentByName: null }],
         conversation: { numberId: { in: nums }, category: { not: 'GRUPO' } },
       },
       orderBy: { createdAt: 'asc' },
       take: BATCH,
-      select: { id: true, conversationId: true, text: true, sentAt: true, createdAt: true, sentByName: true, conversation: { select: { numberId: true } } },
+      select: { ...MSG_SELECT, conversationId: true, sentAt: true, sentByName: true, conversation: { select: { numberId: true } } },
     })
     const created: string[] = []
+    const budget = { left: AUDIO_PER_SCAN }
+    let stopAt: Date | null = null
     for (const m of msgs) {
-      const after = await this.prisma.whatsappMessage.findMany({
-        where: { conversationId: m.conversationId, fromMe: true, internal: false, sentAt: { gt: m.sentAt, lte: new Date(m.sentAt.getTime() + SETTLE_MS) } },
-        orderBy: { sentAt: 'asc' },
-        take: 5,
-        select: { text: true },
-      })
-      const hit = checkSellerMessage(m.text, after.map((a) => a.text ?? ''))
-      if (!hit) continue
-      const f = await this.prisma.chatQualityFlag.create({
-        data: { tenantId, conversationId: m.conversationId, numberId: m.conversation.numberId, messageId: m.id, code: hit.code, level: hit.level, source: 'REGRA', reason: hit.reason, snippet: (m.text ?? '').slice(0, 300), author: m.sentByName },
-      })
-      created.push(f.id)
-      await this.refresh(m.conversationId)
+      try {
+        const said = await this.said(tenantId, cfg, m, budget)
+        if (!said) continue
+        const after = await this.prisma.whatsappMessage.findMany({
+          where: { conversationId: m.conversationId, fromMe: true, internal: false, sentAt: { gt: m.sentAt, lte: new Date(m.sentAt.getTime() + SETTLE_MS) } },
+          orderBy: { sentAt: 'asc' },
+          take: 5,
+          select: MSG_SELECT,
+        })
+        const next: string[] = []
+        for (const a of after) next.push((await this.said(tenantId, cfg, a, budget)) ?? '')
+        const hit = checkSellerMessage(said, next)
+        if (!hit) continue
+        const f = await this.prisma.chatQualityFlag.create({
+          data: { tenantId, conversationId: m.conversationId, numberId: m.conversation.numberId, messageId: m.id, code: hit.code, level: hit.level, source: 'REGRA', reason: hit.reason, snippet: `${m.type === 'audio' ? '[áudio] ' : ''}${said}`.slice(0, 300), author: m.sentByName },
+        })
+        created.push(f.id)
+        await this.refresh(m.conversationId)
+      } catch (e) {
+        if (!(e instanceof RetryLater)) throw e
+        // Volta a ler a partir desta mensagem na próxima rodada.
+        stopAt = new Date(m.createdAt.getTime() - 1)
+        break
+      }
     }
-    const cursor = msgs.length === BATCH ? msgs[msgs.length - 1]!.createdAt.toISOString() : until.toISOString()
+    const cursor = stopAt ? stopAt.toISOString() : msgs.length === BATCH ? msgs[msgs.length - 1]!.createdAt.toISOString() : until.toISOString()
     await this.settings.set(tenantId, STATE_KEY, { ...(await this.state(tenantId)), cursor })
     // IA: confirma ou descarta o que as regras marcaram agora.
     if (cfg.mode !== 'REGRAS' && created.length) for (const id of created) await this.aiReview(tenantId, id).catch(() => undefined)
@@ -182,9 +222,47 @@ export class ChatQualityService implements OnApplicationBootstrap, OnModuleDestr
 
   // ---------- IA ----------
 
-  private async lines(conversationId: string) {
-    const rows = await this.prisma.whatsappMessage.findMany({ where: { conversationId, internal: false, type: 'texto', text: { not: null } }, orderBy: { sentAt: 'desc' }, take: 40, select: { fromMe: true, text: true } })
-    return rows.reverse().map((r) => ({ fromMe: r.fromMe, text: r.text ?? '' }))
+  /**
+   * O que a mensagem diz: o texto ou a transcrição do áudio. Áudio sem transcrição é transcrito agora (Gemini), se a
+   * análise de áudios está ligada e ainda cabe na rodada; RetryLater quando é para tentar de novo depois.
+   */
+  private async said(tenantId: string, cfg: QualityConfig, m: AudioMsg, budget: { left: number }, wait = true): Promise<string | null> {
+    const retry = wait && Date.now() - m.createdAt.getTime() < AUDIO_WAIT_MS
+    if (m.type !== 'audio') return m.text?.trim() ? m.text : null
+    if (m.transcript?.trim()) return m.transcript.trim()
+    if (!cfg.audio || m.transcriptStatus || !m.fileId) {
+      // Áudio ainda baixando: espera (sem fileId e sem status de erro).
+      if (cfg.audio && retry && !m.transcriptStatus && (m.mediaStatus === null || m.mediaStatus === 'PENDENTE')) throw new RetryLater()
+      return null
+    }
+    if (m.mediaStatus !== 'OK') return null
+    if (budget.left <= 0) {
+      if (retry) throw new RetryLater()
+      return null
+    }
+    budget.left--
+    try {
+      const text = await this.ia.transcribeForQuality(tenantId, m)
+      return text?.trim() ? text.trim() : null
+    } catch (e) {
+      if (retry && isRateLimit((e as Error).message)) throw new RetryLater()
+      this.logger.warn(`Áudio ${m.id} não transcrito: ${(e as Error).message}`)
+      return null
+    }
+  }
+
+  /** As últimas mensagens da conversa (textos e áudios transcritos) para a IA ler. */
+  private async lines(tenantId: string, conversationId: string) {
+    const cfg = await this.config(tenantId)
+    const rows = (await this.prisma.whatsappMessage.findMany({ where: { conversationId, internal: false, deletedAt: null, type: { in: ['texto', 'audio'] } }, orderBy: { sentAt: 'desc' }, take: 40, select: { ...MSG_SELECT, fromMe: true } })).reverse()
+    const budget = { left: AUDIO_PER_CONVERSATION }
+    const out: { fromMe: boolean; text: string }[] = []
+    for (const r of rows) {
+      if (r.type === 'audio' && !r.transcript) r.transcript = await this.said(tenantId, cfg, r, budget, false)
+      const t = spokenText(r)
+      if (t) out.push({ fromMe: r.fromMe, text: t })
+    }
+    return out
   }
 
   /** Uma chamada ao Claude Haiku com saída em JSON; soma o gasto do mês. */
@@ -225,7 +303,7 @@ export class ChatQualityService implements OnApplicationBootstrap, OnModuleDestr
   async aiReview(tenantId: string, flagId: string) {
     const f = await this.prisma.chatQualityFlag.findFirst({ where: { id: flagId, tenantId } })
     if (!f || f.aiVerdict) return
-    const r = await this.ask(tenantId, transcript(await this.lines(f.conversationId)))
+    const r = await this.ask(tenantId, transcript(await this.lines(tenantId, f.conversationId)))
     if (!r) return
     await this.prisma.chatQualityFlag.update({
       where: { id: f.id },
@@ -248,7 +326,7 @@ export class ChatQualityService implements OnApplicationBootstrap, OnModuleDestr
     for (const c of convs) {
       // Já analisada hoje (por apontamento de regra revisado ou da IA): pula.
       if (await this.prisma.chatQualityFlag.count({ where: { conversationId: c.id, createdAt: { gte: start }, OR: [{ source: 'IA' }, { aiVerdict: { not: null } }] } })) continue
-      const r = await this.ask(tenantId, transcript(await this.lines(c.id)))
+      const r = await this.ask(tenantId, transcript(await this.lines(tenantId, c.id)))
       if (!r?.problema) continue
       await this.prisma.chatQualityFlag.create({ data: { tenantId, conversationId: c.id, numberId: c.numberId, code: 'IA', level: r.nivel === 'critico' ? 'VERMELHO' : 'AMARELO', source: 'IA', reason: r.motivo || QUALITY_CODE_LABEL.IA, snippet: r.trecho || null, aiVerdict: 'CONFIRMADO' } })
       await this.refresh(c.id)
@@ -281,6 +359,7 @@ export class ChatQualityService implements OnApplicationBootstrap, OnModuleDestr
     return {
       config: cfg,
       codes: QUALITY_CODE_LABEL,
+      audio: { hasKey: await this.ia.canTranscribe(user.tenantId) },
       ai: { month: st.aiMonth, calls: st.aiCalls, usd: Math.round(usd * 10_000) / 10_000, error: st.aiError, hasKey: !!(await this.apiKey(user.tenantId)) },
       numbers: numbers.map((n) => ({ id: n.id, name: n.name })),
       byNumber,
@@ -319,7 +398,7 @@ export class ChatQualityService implements OnApplicationBootstrap, OnModuleDestr
     this.assertCan(user, 'view')
     const c = await this.prisma.whatsappConversation.findFirst({ where: { id: conversationId, tenantId: user.tenantId }, select: { id: true, numberId: true } })
     if (!c) throw new NotFoundException('Conversa não encontrada.')
-    const r = await this.ask(user.tenantId, transcript(await this.lines(c.id)))
+    const r = await this.ask(user.tenantId, transcript(await this.lines(user.tenantId, c.id)))
     if (!r) return { ok: false, message: (await this.state(user.tenantId)).aiError ?? 'A IA não respondeu.' }
     if (r.problema) {
       await this.prisma.chatQualityFlag.create({ data: { tenantId: user.tenantId, conversationId: c.id, numberId: c.numberId, code: 'IA', level: r.nivel === 'critico' ? 'VERMELHO' : 'AMARELO', source: 'IA', reason: r.motivo || QUALITY_CODE_LABEL.IA, snippet: r.trecho || null, aiVerdict: 'CONFIRMADO' } })
@@ -335,6 +414,7 @@ class QualityConfigDto {
   @ApiPropertyOptional() @IsOptional() @IsArray() @IsUUID('all', { each: true }) numberIds?: string[]
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(23) dailyHour?: number
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(10) @Max(5000) dailyMax?: number
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() audio?: boolean
 }
 
 class ResolveDto {
