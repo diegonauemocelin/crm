@@ -910,6 +910,7 @@ function IcmsRates({ editable }: { editable: boolean }) {
 
 
 interface SefazView {
+  branches?: { id: string; cnpj: string; unitName: string | null; ufCode: number; lastNsu: string; maxNsu: string | null; nextAllowedAt: string | null; lastRunAt: string | null; lastStatus: string | null; lastMessage: string | null; catchUp?: boolean }[]
   headquarters: { id: string; name: string; cnpj: string | null; uf: string | null } | null
   config: {
     cnpj: string
@@ -923,12 +924,13 @@ interface SefazView {
     certValidTo: string | null
     lastNsu: string
     maxNsu: string | null
+    catchUp?: boolean
     nextAllowedAt: string | null
     lastRunAt: string | null
     lastStatus: string | null
     lastMessage: string | null
   } | null
-  runs: { id: string; trigger: string; byName: string | null; startedAt: string; finishedAt: string | null; status: string; message: string | null; documents: number; imported: number; duplicated: number; cancelled: number; skippedOld: number; ignored: number }[]
+  runs: { id: string; cnpj?: string | null; trigger: string; byName: string | null; startedAt: string; finishedAt: string | null; status: string; message: string | null; documents: number; imported: number; duplicated: number; cancelled: number; skippedOld: number; ignored: number }[]
   intervals: number[]
   maxLookbackDays: number
   lookbackOptions?: number[]
@@ -975,11 +977,11 @@ function SefazCapture() {
     onError: (e) => toast.error(errorMessage(e)),
   })
   const run = useMutation({
-    mutationFn: () => api.post<{ status: string; imported: number; documents: number; skippedOld: number; message: string | null }>('/fretes/sefaz/buscar'),
+    mutationFn: () => api.post<{ status: string; cnpjs: number; paused: number }>('/fretes/sefaz/buscar'),
     onSuccess: (r) => {
-      void qc.invalidateQueries({ queryKey: ['fretes'] })
-      if (r.status === 'ERRO') toast.error(`A busca falhou: ${r.message ?? 'erro na SEFAZ'}`)
-      else toast.success(`${r.imported} CT-e(s) novo(s) de ${r.documents} documento(s)${r.skippedOld ? `; ${r.skippedOld} fora do período` : ''}.`)
+      toast.success(`Busca iniciada em ${r.cnpjs} CNPJ(s)${r.paused ? ` (${r.paused} na pausa de 1 hora da SEFAZ)` : ''}. Acompanhe em Últimas buscas; os CT-es entram conforme chegam.`)
+      // Atualiza a tela enquanto a busca roda.
+      for (const s of [20, 60, 120, 240, 420]) setTimeout(() => void qc.invalidateQueries({ queryKey: ['fretes'] }), s * 1000)
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
@@ -989,7 +991,9 @@ function SefazCapture() {
     onError: (e) => toast.error(errorMessage(e)),
   })
   const days = c?.certValidTo ? Math.floor((new Date(c.certValidTo).getTime() - Date.now()) / 86_400_000) : null
-  const waitMin = c?.nextAllowedAt ? Math.ceil((new Date(c.nextAllowedAt).getTime() - Date.now()) / 60_000) : 0
+  // Libera o botão quando algum CNPJ (matriz ou filial) já saiu da pausa de 1 hora da SEFAZ.
+  const pauses = [c?.nextAllowedAt ?? null, ...(d?.branches ?? []).map((b) => b.nextAllowedAt)].map((x) => (x ? Math.ceil((new Date(x).getTime() - Date.now()) / 60_000) : 0))
+  const waitMin = c ? Math.max(0, Math.min(...pauses)) : 0
   return (
     <Card>
       <CardHeader>
@@ -1000,7 +1004,7 @@ function SefazCapture() {
           </Badge>
         </CardTitle>
         <CardDescription>
-          Busca na SEFAZ os CT-es em que a empresa aparece (tomador, remetente, destinatário, expedidor ou recebedor) com o certificado A1 da matriz. O CNPJ da matriz vale para todas as filiais. Os CT-es entram como na importação de XML e já são conciliados.
+          Busca na SEFAZ os CT-es em que a empresa aparece (tomador, remetente, destinatário, expedidor ou recebedor) com o certificado A1 da matriz. A SEFAZ entrega os documentos de cada CNPJ separadamente: o CRM consulta a matriz e cada filial com a mesma raiz de CNPJ (cadastradas em Filiais, ativas e com CNPJ), usando o mesmo certificado. Os CT-es entram como na importação de XML e já são conciliados.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
@@ -1037,7 +1041,7 @@ function SefazCapture() {
                         type="button"
                         className="font-medium underline disabled:opacity-50"
                         disabled={restart.isPending || run.isPending}
-                        onClick={() => confirm(`Ler de novo desde o começo do que a SEFAZ guarda? Entram os CT-es emitidos nos últimos ${c.lookbackDays} dia(s); os que já estão no CRM contam como repetidos.`) && restart.mutate()}
+                        onClick={() => confirm(`Ler de novo desde o começo do que a SEFAZ guarda, na matriz e nas filiais? Entram todos os CT-es que a SEFAZ ainda tem (até 90 dias); os que já estão no CRM contam como repetidos.`) && restart.mutate()}
                       >
                         Ler de novo desde o começo
                       </button>
@@ -1126,6 +1130,30 @@ function SefazCapture() {
                   </span>
                 </div>
               )}
+              {c?.hasCertificate && (
+                <div className="space-y-1">
+                  <p className="font-medium">CNPJs consultados</p>
+                  <ul className="space-y-1 text-xs">
+                    <li className="flex flex-wrap gap-x-3 border-b pb-1">
+                      <span className="font-medium">Matriz · {maskCnpj(c.cnpj)}</span>
+                      <span className="text-muted-foreground">NSU {c.lastNsu}{c.maxNsu ? ` de ${c.maxNsu}` : ''} · última busca {fmt(c.lastRunAt)}</span>
+                      {c.catchUp && <span className="font-medium text-amber-700 dark:text-amber-300">Leitura completa em andamento (até 90 dias)</span>}
+                    </li>
+                    {(d.branches ?? []).map((b) => (
+                      <li key={b.id} className="flex flex-wrap gap-x-3 border-b pb-1 last:border-0">
+                        <span className="font-medium">{b.unitName ?? 'Filial'} · {maskCnpj(b.cnpj)}</span>
+                        <span className="text-muted-foreground">
+                          NSU {b.lastNsu}{b.maxNsu ? ` de ${b.maxNsu}` : ''} · última busca {fmt(b.lastRunAt)}
+                          {b.nextAllowedAt && new Date(b.nextAllowedAt).getTime() > Date.now() ? ' · na pausa de 1 hora da SEFAZ' : ''}
+                        </span>
+                        {b.catchUp && <span className="font-medium text-amber-700 dark:text-amber-300">Primeira leitura completa em andamento (até 90 dias)</span>}
+                        {b.lastStatus && <span className={b.lastStatus === 'ERRO' ? 'font-medium text-destructive' : ''}>{RUN_STATUS[b.lastStatus] ?? b.lastStatus}{b.lastStatus === 'ERRO' && b.lastMessage ? `: ${b.lastMessage}` : ''}</span>}
+                      </li>
+                    ))}
+                    {!(d.branches ?? []).length && <li className="text-muted-foreground">Nenhuma filial com a mesma raiz de CNPJ. Cadastre o CNPJ de cada unidade em Filiais para buscar os CT-es delas.</li>}
+                  </ul>
+                </div>
+              )}
               {d.runs.length > 0 && (
                 <div className="space-y-1">
                   <p className="font-medium">Últimas buscas</p>
@@ -1133,6 +1161,7 @@ function SefazCapture() {
                     {d.runs.map((r) => (
                       <li key={r.id} className="flex flex-wrap gap-x-3 border-b pb-1 last:border-0">
                         <span>{fmt(r.startedAt)}</span>
+                        {r.cnpj && <span className="font-medium">{maskCnpj(r.cnpj)}</span>}
                         <span>{r.trigger === 'AUTO' ? 'Automática' : `Manual${r.byName ? ` (${r.byName})` : ''}`}</span>
                         <span className={r.status === 'ERRO' ? 'font-medium text-destructive' : ''}>{RUN_STATUS[r.status] ?? r.status}</span>
                         <span className="text-muted-foreground">

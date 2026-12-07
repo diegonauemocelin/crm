@@ -17,6 +17,8 @@ export const SEFAZ_INTERVALS = [0, 4, 8, 12, 24] as const
 /** Depois de "nenhum documento" (137) ou de consumo indevido (656), a SEFAZ pede 1 hora antes da próxima consulta. */
 export const SEFAZ_WAIT_MS = 60 * 60_000
 export const MAX_LOOKBACK_DAYS = 30
+/** Primeira leitura de um CNPJ (ou "ler de novo"): tudo o que a SEFAZ ainda guarda, até 90 dias. */
+export const FULL_READ_DAYS = 90
 /** Opções de "CT-es emitidos nos últimos" (dias). */
 export const LOOKBACK_OPTIONS = [1, 3, 5, 7, 10, 15, 20, 30] as const
 
