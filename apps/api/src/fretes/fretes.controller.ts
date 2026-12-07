@@ -39,6 +39,7 @@ import { IntegracoesService } from './integracoes.service'
 import { CteService } from './cte.service'
 import { MagazordService } from '../integracoes/magazord.service'
 import { parseFreightOptions } from '../assistente/frete'
+import { CARRIER_LIST } from './filtro-transportadoras'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const nullable = ValidateIf((_, v) => v !== null)
@@ -289,7 +290,7 @@ class RuleDto {
 
 class TableListDto {
   @IsOptional() @IsString() @MaxLength(100) busca?: string
-  @IsOptional() @IsUUID() transportadora?: string
+  @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
   @IsOptional() @IsString() situacao?: string
   @IsOptional() @IsIn(['VIGENTE', 'VENCIDA', 'A_VENCER']) vigencia?: string
   @IsOptional() @IsUUID() filial?: string
@@ -389,7 +390,7 @@ class SimulateDto extends QuoteDto {
 
 class QuoteListDto extends PageDto {
   @IsOptional() @IsUUID() filial?: string
-  @IsOptional() @IsUUID() transportadora?: string
+  @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
   @IsOptional() @IsIn(['CALCULADA', 'SELECIONADA', 'CANCELADA']) situacao?: string
   @IsOptional() @Matches(DATE) de?: string
   @IsOptional() @Matches(DATE) ate?: string
@@ -421,6 +422,7 @@ class DashboardDto {
   @IsOptional() @Matches(DATE) de?: string
   @IsOptional() @Matches(DATE) ate?: string
   @IsOptional() @IsUUID() filial?: string
+  @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
 }
 
 function sendFile(res: Response, fileName: string, mime: string, content: Buffer | string) {
@@ -483,12 +485,12 @@ export class FretesController {
 
   @Get('painel')
   dashboard(@CurrentUser() user: AuthUser, @Query() q: DashboardDto) {
-    return this.painel.dashboard(user, { from: q.de, to: q.ate, unitId: q.filial })
+    return this.painel.dashboard(user, { from: q.de, to: q.ate, unitId: q.filial, carrierId: q.transportadora })
   }
 
   @Get('painel/decisao')
   decision(@CurrentUser() user: AuthUser, @Query() q: DashboardDto) {
-    return this.painel.decision(user, { from: q.de, to: q.ate, unitId: q.filial })
+    return this.painel.decision(user, { from: q.de, to: q.ate, unitId: q.filial, carrierId: q.transportadora })
   }
 
   @Patch('filiais/:id')

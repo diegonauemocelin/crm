@@ -141,11 +141,12 @@ describe('importação da planilha', () => {
 describe('regras do atendimento', () => {
   const base = { forwarded: false, returnStatus: null, saleStatus: 'NEGOCIACAO' as const, lostReasonId: null, invoiceNumber: null, saleValue: null }
 
-  it('exige motivo na venda perdida e NF + valor na venda realizada', () => {
+  it('exige motivo na venda perdida e a NF na venda realizada (o valor vem da NF-e importada)', () => {
     expect(validateRecord({ ...base, saleStatus: 'NAO' })).toMatch(/motivo/)
     expect(validateRecord({ ...base, saleStatus: 'NAO', lostReasonId: 'x' })).toBeNull()
     expect(validateRecord({ ...base, saleStatus: 'SIM', saleValue: 100 })).toMatch(/nota fiscal/)
-    expect(validateRecord({ ...base, saleStatus: 'SIM', invoiceNumber: '123' })).toMatch(/valor/)
+    expect(validateRecord({ ...base, saleStatus: 'SIM', invoiceNumber: '123' })).toBeNull()
+    expect(validateRecord({ ...base, saleStatus: 'SIM', invoiceNumber: '123', saleValue: 0 })).toMatch(/valor/i)
     expect(validateRecord({ ...base, saleStatus: 'SIM', invoiceNumber: '123', saleValue: 100 })).toBeNull()
     expect(validateRecord({ ...base, returnStatus: 'SIM' })).toMatch(/repassado/)
   })

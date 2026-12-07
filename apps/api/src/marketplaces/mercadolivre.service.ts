@@ -235,6 +235,31 @@ export class MercadoLivreService implements OnApplicationBootstrap, OnModuleDest
     throw new MlError(`Mercado Livre indisponível ou limite de requisições atingido em ${path}. Tente de novo mais tarde.`, 429)
   }
 
+  /**
+   * POST de formulário com arquivo (multipart/form-data), ex.: o tarifário do Mercado Envios 1. Sem repetir em erro de
+   * servidor; o 401 renova o acesso e tenta uma vez. `form` é refeito a cada tentativa (o corpo só pode ser lido uma vez).
+   */
+  async apiUpload<T>(tenantId: string, path: string, form: () => FormData): Promise<T> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const token = await this.accessToken(tenantId)
+      const res = await this.fetcher(ML_API + path, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        body: form(),
+        signal: AbortSignal.timeout(60_000),
+        redirect: 'error',
+      })
+      if (res.ok) return (await res.json().catch(() => ({}))) as T
+      if (res.status === 401 && attempt === 0) {
+        await this.patch(tenantId, { tokenExpiresAt: new Date(0).toISOString() })
+        continue
+      }
+      const b = (await res.json().catch(() => ({}))) as { message?: string; error?: string }
+      throw new MlError(`O Mercado Livre respondeu ${res.status} em ${path}: ${b.message ?? b.error ?? res.statusText}`, res.status)
+    }
+    throw new MlError('O Mercado Livre recusou o acesso. Reconecte a conta.', 401, true)
+  }
+
   /** POST na API (ex.: responder pergunta). Sem repetir em erro de servidor: a resposta pode ter sido gravada. */
   async apiPost<T>(tenantId: string, path: string, body: unknown): Promise<T> {
     for (let attempt = 0; attempt < 2; attempt++) {

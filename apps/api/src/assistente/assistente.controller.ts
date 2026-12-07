@@ -19,6 +19,7 @@ import { AssistImportService } from './importacao.service'
 import { AssistIntegrationService } from './integracao.service'
 import { AssistPipelineService } from './pipeline.service'
 import { str } from './texto'
+import { AssistAlertService } from './avisos.service'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const actor = (u: AuthUser): Actor => ({ id: u.id, name: u.name })
@@ -208,6 +209,8 @@ class AiSettingsDto {
   @IsString() @MaxLength(800) frete_ask_cep_text!: string
   @IsOptional() @IsIn(['correios', 'magazord']) frete_source?: 'correios' | 'magazord'
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'CEP de origem: 8 números ou vazio.' }) frete_origem_cep?: string
+  @IsOptional() @IsBoolean() alert_pending?: boolean
+  @IsOptional() @Type(() => Number) @IsInt() @Min(10) @Max(240) alert_repeat_minutes?: number
 }
 
 class KeyDto {
@@ -251,6 +254,7 @@ export class AssistenteController {
     private readonly imports: AssistImportService,
     private readonly integration: AssistIntegrationService,
     private readonly audit: AuditService,
+    private readonly alerts: AssistAlertService,
   ) {}
 
   private canDo(user: AuthUser, module: string, action: 'view' | 'create' | 'edit' | 'delete' | 'export') {
@@ -272,6 +276,14 @@ export class AssistenteController {
   // ---------- Painel ----------
 
   @Get('painel')
+  /** Tempo de resposta das perguntas nas faixas do painel do Mercado Livre (onde está o atraso). */
+  @Get('tempo-resposta')
+  @RequirePermission('assist_atendimento', 'view')
+  responseTimes(@CurrentUser() user: AuthUser, @Query('dias') dias?: string) {
+    const d = Math.min(90, Math.max(1, Number(dias) || 14))
+    return this.alerts.report(user.tenantId, d)
+  }
+
   @RequirePermission('assist_atendimento', 'view')
   dashboard(@CurrentUser() user: AuthUser, @Query() q: DashboardDto) {
     return this.queries.dashboard(user.tenantId, q)

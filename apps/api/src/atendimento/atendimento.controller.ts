@@ -246,6 +246,13 @@ const fmtDate = (d: Date | null) => (d ? new Intl.DateTimeFormat('pt-BR', { time
 const fmtMoney = (n: unknown) => (n === null || n === undefined ? '' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 const LABEL = { SIM: 'Sim', NAO: 'Não', PENDENTE: 'Pendente', NEGOCIACAO: 'Em negociação' } as Record<string, string>
 
+
+class InvoiceQueryDto {
+  @IsIn(['PRE_VENDAS', 'POS_VENDAS']) tipo!: 'PRE_VENDAS' | 'POS_VENDAS'
+  @Matches(/^[\d./ -]{1,20}$/) numero!: string
+  @IsOptional() @IsUUID() unidade?: string
+}
+
 @ApiTags('Atendimentos (Pré/Pós-Vendas)')
 @Controller('atendimentos')
 export class AtendimentoController {
@@ -311,6 +318,17 @@ export class AtendimentoController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   clearAll(@CurrentUser() user: AuthUser, @Body() dto: ClearDto, @ReqContext() ctx: RequestCtx) {
     return this.imports.clearAll(user, dto, ctx)
+  }
+
+  /** NF-e importada (XML) pelo número: valor e peças, para o atendimento com venda. */
+  @Get('nota')
+  invoice(@CurrentUser() user: AuthUser, @Query() q: InvoiceQueryDto) {
+    return this.records.invoicePreview(user, q.tipo, q.numero, q.unidade ?? null)
+  }
+
+  @Get(':id/pecas')
+  purchases(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.records.purchases(user, id)
   }
 
   @Get(':id')

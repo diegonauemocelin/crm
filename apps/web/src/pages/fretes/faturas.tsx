@@ -21,6 +21,7 @@ import { useAuth } from '@/lib/auth'
 import { dateTime, dayBr, money } from '@/lib/format'
 import { CONTEST, DECISION, INVOICE_STATUS, REC_STATUS, useActiveUnit, useFreightContext } from '@/lib/fretes'
 import { cn } from '@/lib/utils'
+import { CarrierPicker, carrierParam } from '@/components/fretes/check-picker'
 
 interface Totals {
   count: number
@@ -124,19 +125,9 @@ function InvoiceList() {
         <Button size="sm" variant={status === 'VENCIDA' ? 'secondary' : 'ghost'} onClick={() => setParam('situacao', 'VENCIDA')}>
           Vencidas
         </Button>
-        <Select value={carrier || '__all__'} onValueChange={(v) => setParam('transportadora', v === '__all__' ? '' : v)}>
-          <SelectTrigger size="sm" className="ml-auto w-52" aria-label="Transportadora">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">Todas as transportadoras</SelectItem>
-            {active.ctx.data?.carriers.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="ml-auto">
+          <CarrierPicker carriers={active.ctx.data?.carriers ?? []} value={carrierParam(carrier)} onChange={(v) => setParam('transportadora', v.join(','))} className="h-8" />
+        </div>
       </div>
       {list.isLoading ? (
         <TableSkeleton />

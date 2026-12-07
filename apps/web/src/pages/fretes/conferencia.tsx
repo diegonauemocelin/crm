@@ -6,12 +6,10 @@ import { toast } from 'sonner'
 import { FilialSwitch } from '@/components/fretes/filial-switch'
 import { Can, EmptyState, ErrorState, PageHeader, RequirePermission, TableSkeleton } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
@@ -19,6 +17,7 @@ import { api, errorMessage } from '@/lib/api'
 import { dateTime, dayBr, money } from '@/lib/format'
 import { useActiveUnit } from '@/lib/fretes'
 import { cn } from '@/lib/utils'
+import { CarrierPicker, CheckPicker } from '@/components/fretes/check-picker'
 
 interface Hint {
   kind: string
@@ -89,15 +88,24 @@ function modeLabel(mode: string | null) {
   return mode === '0' ? 'CIF' : mode === '1' ? 'FOB' : mode === '9' ? 'sem frete' : 'outro'
 }
 
+/** Diferenças do filtro (vale qualquer uma das marcadas). */
+const AUDIT_DIFFS: Record<string, { label: string; hint: string }> = {
+  CTE_ACIMA_NOTA: { label: 'CT-e acima do frete da nota', hint: 'Nota CIF cobrou do cliente menos que o CT-e' },
+  NOTA_ABAIXO_ACRESCIMO: { label: 'Nota abaixo do CT-e + acréscimo', hint: 'Nota abaixo do CT-e mais o % do vendedor' },
+  NOTA_ABAIXO_TABELA: { label: 'Nota abaixo da tabela', hint: 'Nota CIF abaixo do esperado pela tabela ou acordo' },
+  CTE_ACIMA_TABELA: { label: 'CT-e acima da tabela', hint: 'Transportadora cobrou acima do esperado' },
+}
+const DEFAULT_DIFFS = ['CTE_ACIMA_NOTA', 'NOTA_ABAIXO_TABELA', 'CTE_ACIMA_TABELA']
+
 function AuditPage() {
   const active = useActiveUnit()
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('PENDENTE')
-  // Filtro de diferença: '1' (regras da conferência), '0' (todos) ou 'acrescimo' (nota fora do CT-e + acréscimo do vendedor).
-  const [diff, setDiff] = useState<'1' | '0' | 'acrescimo'>('1')
-  const onlyDiff = diff !== '0'
+  // Diferenças marcadas (vale qualquer uma); nenhuma = todos os pedidos. Padrão: as regras da conferência.
+  const [diffs, setDiffs] = useState<string[]>(DEFAULT_DIFFS)
+  const withMarkup = diffs.includes('NOTA_ABAIXO_ACRESCIMO')
   const [markup, setMarkup] = useState(() => {
     try {
       const v = Number(localStorage.getItem('fretes.conferencia.acrescimo'))
@@ -115,8 +123,8 @@ function AuditPage() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [open, setOpen] = useState<Row | null>(null)
-  const qs = new URLSearchParams({ pagina: String(page), situacao: status, frete: mode, diferenca: onlyDiff ? '1' : '0' })
-  if (diff === 'acrescimo' && markupOk) qs.set('acrescimo', String(markupNum))
+  const qs = new URLSearchParams({ pagina: String(page), situacao: status, frete: mode, diferencas: diffs.length ? diffs.join(',') : 'nenhuma' })
+  if (withMarkup && markupOk) qs.set('acrescimo', String(markupNum))
   if (active.unitId) qs.set('filial', active.unitId)
   if (carrierSel.length) qs.set('transportadora', carrierSel.join(','))
   if (seller) qs.set('vendedor', seller)
@@ -175,17 +183,17 @@ function AuditPage() {
             <SelectItem value="TODOS">CIF e FOB</SelectItem>
           </SelectContent>
         </Select>
-        <Select value={diff} onValueChange={(v) => (setDiff(v as typeof diff), setPage(1))}>
-          <SelectTrigger className="w-56" aria-label="Diferença">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="1">Só com diferença</SelectItem>
-            <SelectItem value="acrescimo">Nota abaixo do CT-e + acréscimo</SelectItem>
-            <SelectItem value="0">Todos os pedidos</SelectItem>
-          </SelectContent>
-        </Select>
-        {diff === 'acrescimo' && (
+        <CheckPicker
+          items={Object.entries(AUDIT_DIFFS).map(([id, d]) => ({ id, name: d.label, hint: d.hint }))}
+          value={diffs}
+          onChange={(v) => (setDiffs(v), setPage(1))}
+          allLabel="Todos os pedidos"
+          plural="diferenças"
+          emptyMeansAll={false}
+          sort={false}
+          ariaLabel="Diferenças"
+        />
+        {withMarkup && (
           <div className="flex items-center gap-1.5 text-sm" title="Acréscimo do vendedor sobre o CT-e. Com 20%: CT-e de R$ 100 pede R$ 120 na nota; R$ 110 aparece como divergência; acima de R$ 120 está certo.">
             <span className="text-muted-foreground">CT-e +</span>
             <Input
@@ -240,7 +248,7 @@ function AuditPage() {
         <EmptyState
           icon={ClipboardCheckIcon}
           title="Nada para conferir"
-          description={diff === 'acrescimo' ? `Nenhuma nota CIF abaixo do CT-e + ${markup}% nestes filtros.` : onlyDiff ? 'Nenhum pedido com diferença nestes filtros. Troque para "Todos os pedidos" para ver os demais.' : 'Nenhum pedido nestes filtros.'}
+          description={diffs.length ? 'Nenhum pedido com as diferenças marcadas nestes filtros. Desmarque as diferenças para ver todos os pedidos.' : 'Nenhum pedido nestes filtros.'}
         />
       ) : (
         <>
@@ -503,73 +511,5 @@ function Value({ label, value }: { label: string; value: string }) {
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="font-semibold tabular-nums">{value}</p>
     </div>
-  )
-}
-
-/**
- * Transportadoras com marcar/desmarcar (vazio = todas). "Desmarcar todas" limpa as marcas para escolher só algumas; o
- * filtro muda quando a primeira é marcada.
- */
-function CarrierPicker({ carriers, value, onChange }: { carriers: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
-  const [term, setTerm] = useState('')
-  const [cleared, setCleared] = useState(false)
-  const sorted = [...carriers].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
-  const shown = sorted.filter((c) => !term.trim() || c.name.toLowerCase().includes(term.trim().toLowerCase()))
-  const all = !value.length && !cleared
-  const isOn = (id: string) => all || value.includes(id)
-  const toggle = (id: string) => {
-    const base = all ? sorted.map((c) => c.id) : value
-    const next = base.includes(id) ? base.filter((x) => x !== id) : [...base, id]
-    if (!next.length) {
-      setCleared(true)
-      onChange([])
-      return
-    }
-    setCleared(false)
-    onChange(next.length === sorted.length ? [] : next)
-  }
-  const label = all ? 'Todas as transportadoras' : !value.length ? 'Escolha as transportadoras' : value.length === 1 ? (carriers.find((c) => c.id === value[0])?.name ?? '1 transportadora') : `${value.length} transportadoras`
-  return (
-    <Popover onOpenChange={(o) => !o && cleared && !value.length && setCleared(false)}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" className="w-56 justify-between font-normal" aria-label="Transportadoras">
-          <span className="truncate">{label}</span>
-          <ChevronDownIcon className="size-4 opacity-50" aria-hidden />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72 p-2" align="start">
-        <Input className="mb-2 h-8" placeholder="Buscar transportadora" value={term} onChange={(e) => setTerm(e.target.value)} />
-        <div className="mb-1 flex gap-3 text-xs">
-          <button
-            type="button"
-            className="underline underline-offset-2"
-            onClick={() => {
-              setCleared(false)
-              onChange([])
-            }}
-          >
-            Marcar todas
-          </button>
-          <button
-            type="button"
-            className="underline underline-offset-2"
-            onClick={() => {
-              setCleared(true)
-              onChange([])
-            }}
-          >
-            Desmarcar todas
-          </button>
-        </div>
-        <div className="max-h-72 space-y-0.5 overflow-y-auto">
-          {shown.map((c) => (
-            <label key={c.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-muted">
-              <Checkbox checked={isOn(c.id)} onCheckedChange={() => toggle(c.id)} />
-              <span className="truncate">{c.name}</span>
-            </label>
-          ))}
-        </div>
-      </PopoverContent>
-    </Popover>
   )
 }

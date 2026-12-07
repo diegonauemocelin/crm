@@ -317,7 +317,7 @@ export const DEFAULT_MERCHANT_FRETE: MerchantFreteConfig = {
   resumeAt: null,
 }
 
-const cleanCeps = (raw: unknown) =>
+export const cleanCeps = (raw: unknown) =>
   [...new Set((Array.isArray(raw) ? raw : []).map((c) => String(c).replace(/\D/g, '')).filter((c) => c.length === 8))].slice(0, 5)
 
 /** CEPs usados para a região: os da região ("SC-CAP"), senão os do estado ("SC", antigo), senão o de referência. */

@@ -96,6 +96,7 @@ function Painel() {
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : (
         <div className="space-y-4">
+          <ResponseTimes />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <Kpi label="Recebidas hoje" value={num(d.cards.recebidasHoje)} to={`${BASE}/perguntas`} />
             <Kpi label="Respondidas pela IA hoje" value={num(d.cards.respondidasIaHoje)} />
@@ -225,5 +226,104 @@ function Tempo({ label, t }: { label: string; t: TimeStats }) {
         média {duration(t.avg)} · {num(t.n)} resposta(s)
       </p>
     </div>
+  )
+}
+
+interface SlotRow {
+  slot: string
+  label: string
+  questions: number
+  answered: number
+  open: number
+  medianMin: number | null
+  avgMin: number | null
+  withinHourPct: number | null
+  by: Record<'AUTOMATICA' | 'APROVADA' | 'MANUAL' | 'FORA_DO_CRM', number>
+  lateReasons: Record<string, number>
+}
+interface ResponseReport {
+  days: number
+  autoReply: boolean
+  minConfidence: number
+  provider: string
+  alertPending: boolean
+  reasons: Record<string, string>
+  total: number
+  medianMin: number | null
+  avgMin: number | null
+  withinHourPct: number | null
+  seenMedianMin: number | null
+  slots: SlotRow[]
+}
+
+const mins = (m: number | null) => (m === null ? '—' : m < 60 ? `${Math.round(m)} min` : `${(m / 60).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`)
+
+/**
+ * Prazo de resposta nas faixas do painel do Mercado Livre: quanto demora, quem respondeu e por que as atrasadas
+ * esperaram. Mostra a causa (resposta automática desligada, pergunta esperando aprovação, leitura atrasada).
+ */
+function ResponseTimes() {
+  const q = useQuery({ queryKey: ['assist-tempo-resposta'], queryFn: () => api.get<ResponseReport>('/assistente/tempo-resposta?dias=14') })
+  const r = q.data
+  if (!r) return null
+  const late = r.slots.flatMap((s) => Object.entries(s.lateReasons)).reduce<Record<string, number>>((acc, [k, v]) => ((acc[k] = (acc[k] ?? 0) + v), acc), {})
+  const topLate = Object.entries(late).sort((a, b) => b[1] - a[1]).slice(0, 3)
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Prazo de resposta (últimos {r.days} dias)</CardTitle>
+        <CardDescription>
+          Nas mesmas faixas do painel do Mercado Livre. Mediana {mins(r.medianMin)} · {r.withinHourPct ?? '—'}% em até 1 hora · o CRM vê a pergunta em {mins(r.seenMedianMin)} (mediana).
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {(!r.autoReply || r.provider === 'sem_ia') && (
+          <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm text-amber-800 dark:text-amber-200">
+            {!r.autoReply ? 'A resposta automática está desligada: toda resposta espera uma pessoa aprovar. ' : ''}
+            {r.provider === 'sem_ia' ? 'O assistente está sem IA: só responde frete e o que a base de conhecimento cobre. ' : ''}
+            Ajuste em <Link className="underline" to={`${BASE}/configuracoes`}>Configurações</Link>.
+          </p>
+        )}
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted-foreground">
+              <tr className="text-left">
+                <th className="py-1 pr-3 font-normal">Faixa</th>
+                <th className="py-1 pr-3 text-right font-normal">Perguntas</th>
+                <th className="py-1 pr-3 text-right font-normal">Mediana</th>
+                <th className="py-1 pr-3 text-right font-normal">Até 1 h</th>
+                <th className="py-1 pr-3 text-right font-normal">Automática</th>
+                <th className="py-1 pr-3 text-right font-normal">Aprovada</th>
+                <th className="py-1 pr-3 text-right font-normal">Manual</th>
+                <th className="py-1 pr-3 text-right font-normal">Fora do CRM</th>
+                <th className="py-1 text-right font-normal">Sem resposta</th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.slots.map((s) => (
+                <tr key={s.slot} className="border-t">
+                  <td className="py-1.5 pr-3">{s.label}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{s.questions}</td>
+                  <td className={`py-1.5 pr-3 text-right tabular-nums ${s.medianMin !== null && s.medianMin > 60 ? 'text-destructive' : ''}`}>{mins(s.medianMin)}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{s.withinHourPct === null ? '—' : `${s.withinHourPct}%`}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{s.by.AUTOMATICA}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{s.by.APROVADA}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{s.by.MANUAL}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{s.by.FORA_DO_CRM}</td>
+                  <td className="py-1.5 text-right tabular-nums">{s.open}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {topLate.length > 0 && (
+          <p className="text-sm">
+            <span className="font-medium">Por que as atrasadas esperaram: </span>
+            {topLate.map(([k, v]) => `${r.reasons[k] ?? k} (${v})`).join(' · ')}
+          </p>
+        )}
+        {!r.alertPending && <p className="text-xs text-muted-foreground">O aviso de pergunta esperando está desligado nas Configurações.</p>}
+      </CardContent>
+    </Card>
   )
 }

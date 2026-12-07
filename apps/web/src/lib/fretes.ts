@@ -205,6 +205,10 @@ export interface QuoteResult {
   components: QuoteComponent[]
   weights: { real: number; cubed: number; taxed: number } | null
   deadlineDays: number | null
+  /** Prazo real das últimas entregas rastreadas (mediana em dias úteis) para a cidade ou o estado. */
+  learned?: { days: number; count: number; scope: 'CIDADE' | 'UF' } | null
+  /** O prazo veio das entregas (a tabela não tem prazo). */
+  deadlineLearned?: boolean
   deliveryDate: string | null
   validUntil: string | null
   rule: { id: string | null; by: string; label: string } | null

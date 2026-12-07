@@ -23,7 +23,11 @@ const keyOf = (s: Source) => (s.conversationId ? ['frota', 'conversa', s.convers
 function useFleet(s: Source, enabled = true) {
   return useQuery({
     queryKey: keyOf(s),
-    queryFn: async () => (s.conversationId ? api.get<{ leadId: string | null; machines: Machine[] }>(`/frota/conversa/${s.conversationId}`) : { leadId: s.leadId!, machines: await api.get<Machine[]>(`/frota/leads/${s.leadId}/maquinas`) }),
+    queryFn: async (): Promise<{ leadId: string | null; machines: Machine[]; reseller?: boolean }> => {
+      if (s.conversationId) return api.get<{ leadId: string | null; machines: Machine[]; reseller?: boolean }>(`/frota/conversa/${s.conversationId}`)
+      const [machines, r] = await Promise.all([api.get<Machine[]>(`/frota/leads/${s.leadId}/maquinas`), api.get<{ reseller: boolean }>(`/frota/leads/${s.leadId}/revenda`).catch(() => ({ reseller: false }))])
+      return { leadId: s.leadId!, machines, reseller: r.reseller }
+    },
     enabled,
     staleTime: 60_000,
   })
@@ -60,6 +64,8 @@ export function FleetButton({ conversationId, readOnly = false }: { conversation
   const q = useFleet({ conversationId }, perm.view)
   if (!perm.view) return null
   const n = q.data?.machines.length ?? 0
+  // Cliente de revenda não tem frota (a não ser que já tenha máquina cadastrada).
+  if (q.data?.reseller && !n) return null
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)} title="Máquinas do cliente (frota) e lembretes de troca" aria-label="Máquinas">
@@ -80,10 +86,15 @@ export function FleetButton({ conversationId, readOnly = false }: { conversation
   )
 }
 
-/** Frota na ficha do lead. */
-export function LeadFleetCard({ leadId }: { leadId: string }) {
+/**
+ * Frota na ficha do lead. Cliente de revenda (tipo de cliente do último atendimento, ou o escolhido agora no
+ * atendimento: `reseller`) não tem frota: o quadro some, a não ser que já tenha máquina cadastrada.
+ */
+export function LeadFleetCard({ leadId, reseller }: { leadId: string; reseller?: boolean }) {
   const perm = useCanFleet()
+  const q = useFleet({ leadId }, perm.view)
   if (!perm.view) return null
+  if ((reseller ?? q.data?.reseller) && !q.data?.machines.length) return null
   return (
     <Card>
       <CardHeader>

@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { cleanText } from '../sugestoes/sugestoes'
 import { allowedUnits, assertCan, assertUnit } from './acesso'
 import { money } from './formula'
+import { carrierIdsOf } from './filtro-transportadoras'
 
 const n = (d: Prisma.Decimal | null | undefined) => (d === null || d === undefined ? null : Number(d))
 const day = (s: string) => {
@@ -122,7 +123,7 @@ export class FaturasService {
   async list(user: AuthUser, f: { carrierId?: string; status?: string; from?: string; to?: string; unitId?: string }) {
     assertCan(user, 'fretes_financeiro', 'view')
     const and: Prisma.FreightInvoiceWhereInput[] = [this.scope(user)]
-    if (f.carrierId) and.push({ carrierId: f.carrierId })
+    if (carrierIdsOf(f.carrierId).length) and.push({ carrierId: { in: carrierIdsOf(f.carrierId) } })
     if (f.unitId) and.push({ unitId: f.unitId })
     if (f.status === 'VENCIDA') and.push({ status: { in: ['ABERTA', 'APROVADA'] }, dueAt: { lt: new Date(new Date().toISOString().slice(0, 10)) } })
     else if (f.status) and.push({ status: f.status })

@@ -11,6 +11,7 @@ import { type ChannelFact, type ChannelMap, channelPanel, SALES_CHANNELS, type S
 import { type CteFact, summarize } from './gerencial'
 import { SettingsService } from '../settings/settings.service'
 import { sefazSituation } from './sefaz-situacao'
+import { carrierIdsOf } from './filtro-transportadoras'
 
 type ColType = 'text' | 'money' | 'int' | 'pct' | 'date' | 'num'
 interface Report {
@@ -134,7 +135,7 @@ export class FretesRelatoriosService {
     const { from, end } = this.period(f)
     const t = user.tenantId
     const extra = [
-      f.carrierId ? Prisma.sql`AND c."carrierId" = ${f.carrierId}::uuid` : Prisma.empty,
+      carrierIdsOf(f.carrierId).length ? Prisma.sql`AND c."carrierId" = ANY(${carrierIdsOf(f.carrierId)}::uuid[])` : Prisma.empty,
       f.uf ? Prisma.sql`AND c."ufFim" = ${f.uf.toUpperCase().slice(0, 2)}` : Prisma.empty,
     ]
     const where = Prisma.sql`c."tenantId" = ${t}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND COALESCE(c."issuedAt", c."createdAt") >= ${from} AND COALESCE(c."issuedAt", c."createdAt") < ${end} ${this.unitSql(user, f.unitId, 'c."unitId"')} ${Prisma.join(extra, ' ')}`
