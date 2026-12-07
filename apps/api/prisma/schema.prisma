@@ -450,6 +450,8 @@ model ServiceRecord {
   saleStatus           SaleStatus    @default(NEGOCIACAO)
   lostReasonId         String?       @db.Uuid
   invoiceNumber        String?
+  /// Chave da NF-e importada (XML) da venda, achada pelo número da nota: o valor da venda vem dela.
+  invoiceKey           String?       @db.Char(44)
   saleValue            Decimal?      @db.Decimal(12, 2)
   notes                String?
   /// Pós-venda: pré-venda que o originou (criado automaticamente ao fechar a pré-venda).
@@ -521,6 +523,7 @@ model ServiceRecord {
   @@index([sellerId])
   @@index([unitId])
   @@index([tenantId, kind, callDueAt])
+  @@index([tenantId, invoiceKey])
   @@index([leadId])
   @@index([phone])
   @@index([parentId])
@@ -1858,6 +1861,10 @@ model FreightNfe {
   netWeight    Decimal?  @db.Decimal(12, 3)
   /// Só CNPJ (empresa); destinatário pessoa física não tem o CPF guardado.
   destCnpj     String?   @db.Char(14)
+  /// Nome do destinatário (cliente) da nota.
+  destName     String?
+  /// Produtos da nota [{ code, description, ncm, quantity, unit, unitPrice, total }] (histórico de peças do cliente).
+  items        Json?
   destZip      String?   @db.Char(8)
   destCity     String?
   destUf       String?   @db.Char(2)

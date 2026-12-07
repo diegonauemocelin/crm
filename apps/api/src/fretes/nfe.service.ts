@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { AuditService } from '../audit/audit.service'
 import type { RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
-import type { Prisma } from '../generated/prisma/client'
+import { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { allowedUnits, assertCan } from './acesso'
 import { CteService } from './cte.service'
@@ -165,8 +165,11 @@ export class NfeService {
         // Também para notas já importadas: reimportar o .zip antigo ensina os impostos das vendas passadas.
         if (await this.mlTaxes.record(T, d.text, nf, knownMe).catch((e: unknown) => (this.logger.warn(`Impostos da NF-e ${nf.key}: ${(e as Error).message}`), false))) mlTaxChanged = true
         if (await this.prisma.freightNfe.count({ where: { tenantId: T, key: nf.key } })) {
-          // Reimportar a nota antiga traz o vendedor (guardado a partir desta versão).
+          // Reimportar a nota antiga traz o vendedor, as peças e o nome do cliente (guardados a partir de versões novas).
           if (nf.seller) await this.prisma.freightNfe.updateMany({ where: { tenantId: T, key: nf.key, seller: null }, data: { seller: nf.seller } })
+          if (nf.items.length) await this.prisma.freightNfe.updateMany({ where: { tenantId: T, key: nf.key, items: { equals: Prisma.AnyNull } }, data: { items: nf.items as unknown as Prisma.InputJsonValue } })
+          if (nf.destName) await this.prisma.freightNfe.updateMany({ where: { tenantId: T, key: nf.key, destName: null }, data: { destName: nf.destName } })
+          await this.linkRecords(T, nf.key).catch((e: unknown) => this.logger.warn(`Atendimento da NF-e ${nf.key}: ${(e as Error).message}`))
           counts.existentes++
           continue
         }
@@ -181,6 +184,7 @@ export class NfeService {
           continue
         }
         const r = await this.apply(T, unit.id, nf, importId)
+        await this.linkRecords(T, nf.key).catch((e: unknown) => this.logger.warn(`Atendimento da NF-e ${nf.key}: ${(e as Error).message}`))
         counts.novas++
         if (r.created) counts.pedidosCriados++
         counts.ctesLigados += r.ctesLinked
@@ -194,6 +198,25 @@ export class NfeService {
     await this.prisma.freightNfeImport.create({ data: { id: importId, tenantId: T, fileNames: names, counts: counts as unknown as Prisma.InputJsonValue, issues: issues as unknown as Prisma.InputJsonValue, createdById: user.id, createdByName: user.name.slice(0, 120) } })
     await this.audit.byUser(user, ctx, 'frete.nfe.importadas', 'freight_nfe_import', importId, { arquivos: names, ...counts })
     return { id: importId, counts, issues }
+  }
+
+  /**
+   * Atendimento com venda e este número de nota, ainda sem a nota ligada: liga e o valor da venda passa a ser o da nota.
+   * Com mais de uma nota do mesmo número (séries ou filiais), só liga o atendimento da mesma filial (ou sem filial).
+   */
+  async linkRecords(tenantId: string, key: string) {
+    const nf = await this.prisma.freightNfe.findUnique({ where: { tenantId_key: { tenantId, key } }, select: { key: true, number: true, unitId: true, value: true, status: true } })
+    if (!nf || nf.status === 'CANCELADA') return 0
+    const same = await this.prisma.freightNfe.count({ where: { tenantId, number: nf.number, status: { not: 'CANCELADA' } } })
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM service_records
+      WHERE "tenantId" = ${tenantId}::uuid AND "deletedAt" IS NULL AND "saleStatus" = 'SIM' AND "invoiceKey" IS NULL
+        AND ltrim(regexp_replace(coalesce("invoiceNumber", ''), '\\D', '', 'g'), '0') = ${String(nf.number)}
+        ${same > 1 ? Prisma.sql`AND ("unitId" IS NULL OR "unitId" = ${nf.unitId}::uuid)` : Prisma.empty}
+      LIMIT 20`
+    if (!rows.length) return 0
+    await this.prisma.serviceRecord.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { invoiceKey: nf.key, ...(nf.value !== null ? { saleValue: nf.value } : {}) } })
+    return rows.length
   }
 
   /** Cancela a nota e o pedido de frete dela (se ainda não estiver cancelado). */
@@ -285,6 +308,8 @@ export class NfeService {
         grossWeight: nf.grossWeight,
         netWeight: nf.netWeight,
         destCnpj: nf.destCnpj,
+        destName: nf.destName,
+        items: nf.items.length ? (nf.items as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         destZip: nf.destZip,
         destCity: nf.destCity,
         destUf: nf.destUf,

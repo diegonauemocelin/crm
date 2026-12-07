@@ -19,12 +19,15 @@ export interface RecordState {
   saleValue: number | null
 }
 
-/** Regras da especificação: motivo obrigatório na venda perdida; NF e valor obrigatórios na venda realizada. */
+/**
+ * Regras da especificação: motivo obrigatório na venda perdida; NF obrigatória na venda realizada. O valor da venda vem
+ * da NF-e importada (XML) pelo número da nota; enquanto o XML não chega, pode ficar em branco ou ser digitado.
+ */
 export function validateRecord(r: RecordState): string | null {
   if (r.saleStatus === 'NAO' && !r.lostReasonId) return 'Informe o motivo da venda perdida.'
   if (r.saleStatus === 'SIM') {
     if (!r.invoiceNumber?.trim()) return 'Informe o número da nota fiscal da venda.'
-    if (r.saleValue === null || r.saleValue === undefined || !(r.saleValue > 0)) return 'Informe o valor da venda.'
+    if (r.saleValue !== null && r.saleValue !== undefined && !(r.saleValue > 0)) return 'Valor da venda inválido.'
   }
   if (r.returnStatus && !r.forwarded) return 'Só é possível informar o retorno do vendedor se o lead foi repassado.'
   return null
