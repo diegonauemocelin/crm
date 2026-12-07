@@ -39,6 +39,8 @@ export type DueStatus = 'ATRASADO' | 'PROXIMO' | 'EM_DIA'
 
 export interface DueReminder extends MachineReminder {
   status: DueStatus
+  /** Número de WhatsApp do vendedor do cliente (o aviso sai por ele). */
+  sellerNumber?: { id: string; name: string; seller: string } | null
   machine: { id: string; brand: string; model: string; year: number | null; serial: string | null; hoursPerDay: number | null; lead: { id: string; name: string | null; phone: string | null; owner: { name: string } | null } }
 }
 

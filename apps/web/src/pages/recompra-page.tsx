@@ -139,7 +139,7 @@ function Recompra() {
                       <Link to={`/leads/${r.machine.lead.id}`} className="font-medium hover:underline">
                         {r.machine.lead.name || formatPhone(r.machine.lead.phone) || 'Cliente'}
                       </Link>
-                      <p className="text-xs text-muted-foreground">{[formatPhone(r.machine.lead.phone), r.machine.lead.owner?.name].filter(Boolean).join(' · ')}</p>
+                      <p className="text-xs text-muted-foreground">{[formatPhone(r.machine.lead.phone), r.machine.lead.owner?.name, r.sellerNumber ? `sai pelo número ${r.sellerNumber.name}` : null].filter(Boolean).join(' · ')}</p>
                     </TableCell>
                     <TableCell>
                       {machineLabel(r.machine)}
@@ -191,7 +191,9 @@ function SendDialog({ reminder: r, onClose }: { reminder: DueReminder; onClose: 
   const [numberId, setNumberId] = useState<string | null>(null)
   const [text, setText] = useState<string | null>(null)
   const preview = useQuery({ queryKey: ['frota', 'mensagem', r.id], queryFn: () => api.get<{ text: string }>(`/frota/recompra/${r.id}/mensagem`) })
-  const chosen = numberId ?? numbers.data?.[0]?.id ?? null
+  // Cliente com vendedor: sai pelo número do vendedor (se a pessoa pode usar esse número).
+  const sellerNumber = r.sellerNumber && numbers.data?.some((n) => n.id === r.sellerNumber!.id) ? r.sellerNumber.id : null
+  const chosen = numberId ?? sellerNumber ?? numbers.data?.[0]?.id ?? null
   const body = text ?? preview.data?.text ?? ''
   const send = useMutation({
     mutationFn: () => api.post(`/frota/recompra/${r.id}/enviar`, { numberId: chosen, text: body }),
@@ -282,7 +284,7 @@ function ConfigDialog({ onClose }: { onClose: () => void }) {
               <Switch checked={c.enabled} onCheckedChange={(v) => set('enabled', v)} />
             </label>
             <div className="space-y-1.5">
-              <Label htmlFor="rcc-number">Número que envia</Label>
+              <Label htmlFor="rcc-number">Número padrão</Label>
               <Select value={c.numberId ?? undefined} onValueChange={(v) => set('numberId', v)}>
                 <SelectTrigger id="rcc-number">
                   <SelectValue placeholder="Escolha o número" />
@@ -296,6 +298,7 @@ function ConfigDialog({ onClose }: { onClose: () => void }) {
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-xs text-muted-foreground">Cliente com vendedor: o aviso sai pelo número de WhatsApp do vendedor. Este número vale para quem não tem vendedor (ou cujo vendedor não tem número conectado).</p>
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1.5">
