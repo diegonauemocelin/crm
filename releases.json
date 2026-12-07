@@ -2,6 +2,25 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.14",
+      "date": "2026-12-07",
+      "title": "CT-e das filiais na captura da SEFAZ",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Captura de CT-e na SEFAZ: além da matriz, o CRM agora consulta o CNPJ de cada filial cadastrada (mesma raiz de CNPJ), com o mesmo certificado A1. Antes só entravam os CT-es em que aparecia o CNPJ da matriz."
+        },
+        {
+          "type": "melhoria",
+          "text": "A primeira leitura de cada CNPJ traz tudo o que a SEFAZ ainda guarda (até 90 dias); a matriz também é lida de novo desde o começo, uma vez, para não faltar CT-e. Os que já estão no CRM contam como repetidos."
+        },
+        {
+          "type": "melhoria",
+          "text": "Respeito aos limites da SEFAZ: intervalo entre as consultas e entre um CNPJ e outro, pausa de 1 hora por CNPJ quando não há documento novo, e se a SEFAZ acusar consumo indevido os demais CNPJs esperam a próxima rodada. O Buscar agora roda em segundo plano e o andamento aparece em Últimas buscas, com a situação de cada CNPJ."
+        }
+      ]
+    },
+    {
       "version": "3.1.13",
       "date": "2026-12-07",
       "title": "Pré-venda ligada à nota fiscal, qualidade do atendimento e frete no Mercado Livre",
