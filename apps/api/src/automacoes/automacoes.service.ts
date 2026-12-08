@@ -68,6 +68,9 @@ export interface AutomationInput {
 
 type RunCtx = Record<string, unknown> & { waiting?: string; lastEmailRecipientId?: string; waTries?: number }
 
+/** Intervalo (minutos) entre as mensagens automáticas de WhatsApp do mesmo número. */
+const WA_GAP_KEY = 'automacoes.whatsapp_intervalo'
+
 @Injectable()
 export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(AutomacoesService.name)
@@ -314,6 +317,32 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       take: 30,
       select: { id: true, status: true, startedAt: true, finishedAt: true, exitReason: true, automation: { select: { id: true, name: true } } },
     })
+  }
+
+  // ---------- Intervalo do WhatsApp ----------
+
+  /** Próximo envio liberado de cada número (intervalo aleatório entre as mensagens automáticas, contra bloqueio). */
+  private readonly waNext = new Map<string, number>()
+
+  async waGap(tenantId: string) {
+    const c = await this.settings.get<{ min?: number; max?: number }>(tenantId, WA_GAP_KEY, {})
+    const min = Number.isFinite(c.min) ? Math.min(60, Math.max(1, c.min!)) : 2
+    const max = Number.isFinite(c.max) ? Math.min(120, Math.max(min, c.max!)) : Math.max(min, 10)
+    return { min, max }
+  }
+
+  async gapView(user: AuthUser) {
+    this.assertCan(user, 'view')
+    return this.waGap(user.tenantId)
+  }
+
+  async saveGap(user: AuthUser, d: { min: number; max: number }, ctx: RequestCtx) {
+    this.assertCan(user, 'edit')
+    const min = Math.min(60, Math.max(1, Math.round(d.min)))
+    const max = Math.min(120, Math.max(min, Math.round(d.max)))
+    await this.settings.set(user.tenantId, WA_GAP_KEY, { min, max })
+    await this.audit.byUser(user, ctx, 'automacoes.intervalo_whatsapp', 'tenant_setting', WA_GAP_KEY, { min, max })
+    return { min, max }
   }
 
   async options(user: AuthUser) {
@@ -638,6 +667,11 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
         }
         case 'enviar_whatsapp': {
           const r = await this.sendWhatsapp(s, run, a, ctx)
+          if (typeof r === 'object') {
+            // Na fila do número: volta na hora liberada, no mesmo passo.
+            await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepId, nextRunAt: r.waitUntil, context: ctx as Prisma.InputJsonValue } })
+            return
+          }
           if (r === 'tentar_depois') {
             await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepId, nextRunAt: new Date(Date.now() + 5 * 60_000), context: ctx as Prisma.InputJsonValue } })
             return
@@ -723,7 +757,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
    * Passo "Enviar WhatsApp": pelo número escolhido (ou o primeiro conectado), com {nome} e {produto}; pode abrir
    * pré-venda junto (a conversa já fica ligada a ela). Sem número conectado, tenta de novo a cada 5 minutos por 1 hora.
    */
-  private async sendWhatsapp(s: Extract<Step, { type: 'enviar_whatsapp' }>, run: AutomationRun, a: Automation, ctx: RunCtx): Promise<'ok' | 'tentar_depois'> {
+  private async sendWhatsapp(s: Extract<Step, { type: 'enviar_whatsapp' }>, run: AutomationRun, a: Automation, ctx: RunCtx): Promise<'ok' | 'tentar_depois' | { waitUntil: Date }> {
     if (!this.chat) return void (await this.log(run, s.id, 'erro', 'WhatsApp indisponível neste servidor: passo pulado.')), 'ok'
     const lead = await this.prisma.lead.findUnique({ where: { id: run.leadId }, select: { name: true, phone: true, anonymizedAt: true, deletedAt: true } })
     const phone = lead?.phone && /^\+\d{10,15}$/.test(lead.phone) ? lead.phone : null
@@ -739,12 +773,20 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       }
       return void (await this.log(run, s.id, 'erro', 'WhatsApp desconectado por mais de 1 hora: mensagem não enviada.')), 'ok'
     }
+    // Intervalo entre as mensagens automáticas do mesmo número (como nas outras campanhas): espera a vez.
+    const free = this.waNext.get(number.id) ?? 0
+    if (free > Date.now()) {
+      await this.prisma.automationRun.update({ where: { id: run.id }, data: { nextRunAt: new Date(free) } })
+      return { waitUntil: new Date(free) }
+    }
     const product = typeof ctx.produto === 'string' ? ctx.produto : null
     const text = fillWhatsapp(s.text, { name: lead.name, product, seller: await this.sellerName(run, ctx), reason: typeof ctx.motivo === 'string' ? ctx.motivo : null })
     const recordId = s.openRecord ? await this.preVendas(run, a, null, `Automação "${a.name}": mensagem de WhatsApp enviada pelo número ${number.name}.`) : null
     try {
       const sent = await this.chat.sendAutomatic(number, phone, text, `Automação: ${a.name}`.slice(0, 120), { leadId: run.leadId, recordId, name: lead.name })
       if (!sent) return 'tentar_depois'
+      const gap = await this.waGap(run.tenantId)
+      this.waNext.set(number.id, Date.now() + Math.round((gap.min + Math.random() * (gap.max - gap.min)) * 60_000))
     } catch (err) {
       return void (await this.log(run, s.id, 'erro', `WhatsApp não enviado: ${(err as Error).message}`)), 'ok'
     }

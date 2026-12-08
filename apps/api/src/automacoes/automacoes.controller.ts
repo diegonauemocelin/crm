@@ -1,7 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common'
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { IsArray, IsBoolean, IsIn, IsObject, IsOptional, IsString, IsUUID, Length, MaxLength, ValidateIf } from 'class-validator'
+import { Type } from 'class-transformer'
+import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator'
 import { CurrentUser, ReqContext, type RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
 import { AutomacoesService } from './automacoes.service'
@@ -29,6 +30,11 @@ class EnrollDto {
   @ApiProperty() @IsUUID() segmentId!: string
 }
 
+class GapDto {
+  @Type(() => Number) @IsInt() @Min(1) @Max(60) min!: number
+  @Type(() => Number) @IsInt() @Min(1) @Max(120) max!: number
+}
+
 @ApiTags('Automações')
 @Controller('automacoes')
 export class AutomacoesController {
@@ -48,6 +54,17 @@ export class AutomacoesController {
   @Post('modelo/:modelo')
   fromPreset(@CurrentUser() user: AuthUser, @Param('modelo') modelo: string, @ReqContext() ctx: RequestCtx) {
     return this.automacoes.fromPreset(user, modelo, ctx)
+  }
+
+  /** Intervalo aleatório (min–max minutos) entre as mensagens automáticas de WhatsApp de um mesmo número. */
+  @Get('whatsapp-intervalo')
+  gap(@CurrentUser() user: AuthUser) {
+    return this.automacoes.gapView(user)
+  }
+
+  @Put('whatsapp-intervalo')
+  saveGap(@CurrentUser() user: AuthUser, @Body() dto: GapDto, @ReqContext() ctx: RequestCtx) {
+    return this.automacoes.saveGap(user, dto, ctx)
   }
 
   @Get('opcoes')
