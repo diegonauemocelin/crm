@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.16",
+      "date": "2026-12-08",
+      "title": "Acréscimo provisório por transportadora",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Diagnóstico das tabelas: novo quadro \"Acréscimo provisório sugerido\". Mostra quantas transportadoras cobram acima da tabela nos CT-es, a diferença de cada uma e o % sugerido para uma campanha de reajuste (também por estado, quando um estado foge do geral), com o botão Criar campanha."
+        },
+        {
+          "type": "novo",
+          "text": "Campanha de acréscimo que se ajusta sozinha: com \"Atualizar o % sozinho\", o CRM recalcula o % todo dia pelos CT-es dos últimos 30 dias (até 50%) e desliga a campanha quando a transportadora passa a cobrar perto da tabela. Dá para ligar ou desligar em Campanhas de frete."
+        }
+      ]
+    },
+    {
       "version": "3.1.15",
       "date": "2026-12-08",
       "title": "Novo texto do lembrete ao repassar contato ao vendedor",

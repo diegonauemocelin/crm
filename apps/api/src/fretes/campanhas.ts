@@ -52,6 +52,11 @@ export interface FreightCampaign {
   agreementBase?: AgreementBase
   /** ACORDO_CTE: onde valida (conciliação do CT-e, conferência de frete). */
   validateIn?: AgreementPlace[]
+  /** ACRESCIMO de uma transportadora: o CRM recalcula o % todo dia pelos CT-es e desliga quando ela cobra perto da tabela. */
+  autoAdjust?: boolean
+  /** Último ajuste automático (data e o que mudou). */
+  autoAt?: string | null
+  autoNote?: string | null
 }
 
 const fold = (s: string) =>
@@ -92,6 +97,7 @@ export function cleanCampaigns(raw: unknown, newId: () => string): FreightCampai
         tableAbove: mode === 'PERCENT_NF_ACIMA' && tableAbove !== null && tableAbove > 0 ? Math.round(tableAbove * 100) / 100 : null,
         startsOn: day(o.startsOn),
         endsOn: day(o.endsOn),
+        ...(mode === 'ACRESCIMO' && o.autoAdjust === true ? { autoAdjust: true, autoAt: day(o.autoAt), autoNote: typeof o.autoNote === 'string' ? o.autoNote.slice(0, 200) : null } : {}),
         ...(mode === 'ACORDO_CTE'
           ? { agreementBase: base, validateIn: Array.isArray(o.validateIn) ? AGREEMENT_PLACES.filter((p) => (o.validateIn as unknown[]).includes(p)) : [...AGREEMENT_PLACES] }
           : {}),

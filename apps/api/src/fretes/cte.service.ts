@@ -12,6 +12,8 @@ import { cleanText } from '../sugestoes/sugestoes'
 import { allowedUnits, assertCan } from './acesso'
 import { normalizeCep } from './cep'
 import { type ExpectedRef, reconcile, type Tolerance } from './conciliacao'
+import { autoAdjustCampaign, SURCHARGE_AUTO_DAYS, SURCHARGE_MIN, suggestSurcharges, surchargeCampaignName } from './acrescimo'
+import { CAMPAIGNS_KEY } from './campanhas'
 import { type DiagCte, diagnose } from './diagnostico'
 import { CTE_AI_PROMPT, cteAiInput, cteXmlExtras, parseCteAi } from './cte-ia'
 import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
@@ -55,6 +57,7 @@ export interface RecSettings {
 }
 export const DEFAULT_REC: RecSettings = { valor: 1, percentual: 1, porTransportadora: {}, diasSemCte: 5, diasFatura: 5, nfePesoPercentual: DEFAULT_NFE_TOLERANCE.pesoPercentual, nfePesoKg: DEFAULT_NFE_TOLERANCE.pesoKg, nfeValor: DEFAULT_NFE_TOLERANCE.valor }
 
+const AUTO_SURCHARGE_KEY = 'fretes.acrescimo_auto'
 const PAGE = 30
 const MAX_FILES = 500
 const n = (d: Prisma.Decimal | null | undefined) => (d === null || d === undefined ? null : Number(d))
@@ -78,6 +81,9 @@ export class CteService implements OnApplicationBootstrap {
 
   /** Ao subir: cadastra as transportadoras dos CT-es antigos que ainda estão sem cadastro (uma vez por CNPJ). */
   onApplicationBootstrap() {
+    // Campanhas de acréscimo automáticas: confere a cada hora; ajusta uma vez por dia, a partir das 6h.
+    const auto = setInterval(() => void this.autoSurcharges().catch((e: unknown) => this.logger.warn(`Acréscimo automático: ${(e as Error).message}`)), 60 * 60_000)
+    auto.unref()
     const t = setTimeout(() => {
       void (async () => {
         // Nome fantasia que veio sem letras no CT-e (ex.: "********"): passa a ser a razão social.
@@ -911,6 +917,79 @@ export class CteService implements OnApplicationBootstrap {
   /** Diagnóstico das tabelas: lê os CT-es conciliados do período e aponta o que ajustar no CRM e o que pedir à transportadora. */
   async diagnostico(user: AuthUser, f: { unitId?: string; days?: number; carrierId?: string }) {
     assertCan(user, 'fretes_cte', 'view')
+    const { days, list } = await this.diagList(user, f)
+    return { days, analyzed: list.length, carriers: diagnose(list) }
+  }
+
+  /**
+   * Acréscimo provisório por transportadora: quanto cada uma cobra acima (ou abaixo) da tabela nos CT-es do período e o %
+   * sugerido para uma campanha de Reajuste, até a transportadora mandar a tabela correta.
+   */
+  async acrescimos(user: AuthUser, f: { unitId?: string; days?: number; carrierId?: string }) {
+    assertCan(user, 'fretes_cte', 'view')
+    const { days, list } = await this.diagList(user, f)
+    const rows = suggestSurcharges(list, await this.quotes.campaigns(user.tenantId))
+    const need = rows.filter((r) => (r.suggestedPct ?? 0) > 0)
+    return {
+      days,
+      analyzed: list.length,
+      summary: { carriers: rows.length, needAdjust: need.length, alreadyCovered: need.filter((r) => (r.currentPct ?? 0) >= (r.suggestedPct ?? 0)).length, fewCtes: rows.filter((r) => r.suggestedPct === null).length },
+      carriers: rows,
+      min: SURCHARGE_MIN,
+    }
+  }
+
+  /** Cria (ou atualiza, pelo nome) a campanha de Reajuste provisória da transportadora, ativa a partir de hoje. */
+  async criarAcrescimo(user: AuthUser, d: { carrierId: string; pct: number; uf?: string | null; auto?: boolean }, ctx: RequestCtx) {
+    assertCan(user, 'fretes_tabelas', 'edit')
+    const carrier = await this.prisma.freightCarrier.findFirst({ where: { id: d.carrierId, tenantId: user.tenantId }, select: { id: true, name: true, quoteName: true } })
+    if (!carrier) throw new NotFoundException('Transportadora não encontrada.')
+    if (!(d.pct > 0 && d.pct <= 100)) throw new BadRequestException('Acréscimo de 0,5% a 100%.')
+    const name = surchargeCampaignName(carrier.quoteName || carrier.name, d.uf)
+    const list = await this.quotes.campaigns(user.tenantId)
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+    const found = list.find((c) => c.name === name && c.mode === 'ACRESCIMO')
+    const next = found
+      ? list.map((c) => (c === found ? { ...c, value: d.pct, active: true, carrierIds: [carrier.id], ufs: d.uf ? [d.uf] : [], endsOn: null, autoAdjust: d.auto === true } : c))
+      : [...list, { id: '', name, active: true, mode: 'ACRESCIMO' as const, value: d.pct, carrierIds: [carrier.id], ufs: d.uf ? [d.uf] : [], cities: [], minCargoValue: null, tableAbove: null, startsOn: today, endsOn: null, autoAdjust: d.auto === true }]
+    await this.quotes.saveCampaigns(user, next, ctx)
+    return { name, pct: d.pct, updated: !!found, auto: d.auto === true }
+  }
+
+  /**
+   * Ajuste diário das campanhas de acréscimo marcadas "atualizar sozinho": recalcula o % pelos CT-es dos últimos 30 dias
+   * (todas as filiais) e desliga a campanha quando a transportadora passa a cobrar perto da tabela.
+   */
+  async autoSurcharges(now = new Date()) {
+    const today = now.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+    const hour = Number(now.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo', hour: 'numeric', hourCycle: 'h23' }))
+    if (hour < 6) return
+    const tenants = await this.prisma.tenantSetting.findMany({ where: { key: CAMPAIGNS_KEY }, select: { tenantId: true } })
+    for (const { tenantId } of tenants) {
+      const list = await this.quotes.campaigns(tenantId)
+      if (!list.some((c) => c.autoAdjust && c.active && c.mode === 'ACRESCIMO' && c.carrierIds.length === 1)) continue
+      const mark = await this.settings.get<{ day?: string }>(tenantId, AUTO_SURCHARGE_KEY, {})
+      if (mark.day === today) continue
+      await this.settings.set(tenantId, AUTO_SURCHARGE_KEY, { day: today })
+      const sys = { id: '00000000-0000-0000-0000-000000000000', tenantId, email: 'acrescimo@sistema', name: 'Acréscimo automático', familyId: '', unitId: null, extraUnitIds: [], pending2faSetup: false, role: { id: '', name: 'Sistema', isSystem: true, require2fa: false }, permissions: {} } as unknown as AuthUser
+      const { list: ctes } = await this.diagList(sys, { days: SURCHARGE_AUTO_DAYS })
+      const notes: { campanha: string; mudanca: string }[] = []
+      const next = list.map((c) => {
+        if (!c.autoAdjust || !c.active || c.mode !== 'ACRESCIMO' || c.carrierIds.length !== 1) return c
+        const uf = c.ufs.length === 1 ? c.ufs[0]! : null
+        const row = suggestSurcharges(ctes.filter((x) => x.carrierId === c.carrierIds[0] && (!uf || x.ufFim === uf)))[0] ?? null
+        const r = autoAdjustCampaign(c, row, today)
+        if (r.changed && r.note) notes.push({ campanha: c.name, mudanca: r.note })
+        return r.campaign
+      })
+      if (!notes.length) continue
+      await this.settings.set(tenantId, CAMPAIGNS_KEY, next)
+      await this.audit.log({ tenantId, userId: null, userEmail: null, action: 'frete.campanhas.acrescimo_automatico', entity: 'settings', entityId: CAMPAIGNS_KEY, data: { ajustes: notes } })
+      this.logger.log(`Acréscimo automático (${tenantId}): ${notes.map((n) => `${n.campanha}: ${n.mudanca}`).join(' | ')}`)
+    }
+  }
+
+  private async diagList(user: AuthUser, f: { unitId?: string; days?: number; carrierId?: string }) {
     const days = Math.min(365, Math.max(7, f.days ?? 90))
     const since = new Date(Date.now() - days * 86_400_000)
     const rows = await this.prisma.freightCte.findMany({
@@ -942,7 +1021,7 @@ export class CteService implements OnApplicationBootstrap {
         recSource: r.recSource,
       }
     })
-    return { days, analyzed: list.length, carriers: diagnose(list) }
+    return { days, list }
   }
 
   async get(user: AuthUser, id: string) {
