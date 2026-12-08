@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/confirm'
 import { CopyField } from '@/components/copy-field'
+import { SalesResultCard } from '@/components/marketplaces/resultado-vendas'
 import { type Col, SimpleTable } from '@/components/marketing/tabela'
 import { DeltaTag, Kpi, MktFilters, TrendChart } from '@/components/marketing/ui'
 import { EmptyState, ErrorState, formatDateTime, PageHeader, RequirePermission, TableSkeleton } from '@/components/page'
@@ -138,8 +139,9 @@ function Visao() {
   ]
   return (
     <div>
-      <PageHeader title="Marketplaces" description="Publicidade e vendas nos marketplaces. Hoje: Mercado Livre. A Shopee entra aqui na próxima etapa." />
+      <PageHeader title="Marketplaces" description="Vendas, resultado e publicidade nos marketplaces e na loja." />
       <div className="space-y-4">
+        <SalesResultCard />
         <MktFilters show="period" />
         {q.isLoading && <TableSkeleton rows={4} />}
         {q.error && <ErrorState error={q.error} onRetry={() => q.refetch()} />}

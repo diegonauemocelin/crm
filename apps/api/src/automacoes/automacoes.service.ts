@@ -68,6 +68,9 @@ export interface AutomationInput {
 
 type RunCtx = Record<string, unknown> & { waiting?: string; lastEmailRecipientId?: string; waTries?: number }
 
+/** Intervalo (minutos) entre as mensagens automáticas de WhatsApp do mesmo número. */
+const WA_GAP_KEY = 'automacoes.whatsapp_intervalo'
+
 @Injectable()
 export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(AutomacoesService.name)
@@ -316,6 +319,32 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     })
   }
 
+  // ---------- Intervalo do WhatsApp ----------
+
+  /** Próximo envio liberado de cada número (intervalo aleatório entre as mensagens automáticas, contra bloqueio). */
+  private readonly waNext = new Map<string, number>()
+
+  async waGap(tenantId: string) {
+    const c = await this.settings.get<{ min?: number; max?: number }>(tenantId, WA_GAP_KEY, {})
+    const min = Number.isFinite(c.min) ? Math.min(60, Math.max(1, c.min!)) : 2
+    const max = Number.isFinite(c.max) ? Math.min(120, Math.max(min, c.max!)) : Math.max(min, 10)
+    return { min, max }
+  }
+
+  async gapView(user: AuthUser) {
+    this.assertCan(user, 'view')
+    return this.waGap(user.tenantId)
+  }
+
+  async saveGap(user: AuthUser, d: { min: number; max: number }, ctx: RequestCtx) {
+    this.assertCan(user, 'edit')
+    const min = Math.min(60, Math.max(1, Math.round(d.min)))
+    const max = Math.min(120, Math.max(min, Math.round(d.max)))
+    await this.settings.set(user.tenantId, WA_GAP_KEY, { min, max })
+    await this.audit.byUser(user, ctx, 'automacoes.intervalo_whatsapp', 'tenant_setting', WA_GAP_KEY, { min, max })
+    return { min, max }
+  }
+
   async options(user: AuthUser) {
     this.assertCan(user, 'view')
     const [templates, users, segments] = await Promise.all([
@@ -478,13 +507,23 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
    * quando o cliente já comprou ou quando o modelo mostra o carrinho e não há produtos. O cupom é o informado no
    * próprio e-mail (criado à mão na Magazord).
    */
-  private async cartEmail(run: AutomationRun, s: Extract<Step, { type: 'enviar_email' }>, ctx: Record<string, unknown>): Promise<{ stop?: { kind: 'pulado' | 'erro'; message: string }; cart?: CartContent | null; vars?: Partial<Record<CartVar, string>> }> {
+  private async cartEmail(run: AutomationRun, s: Extract<Step, { type: 'enviar_email' }>, ctx: Record<string, unknown>): Promise<{ stop?: { kind: 'pulado' | 'erro'; message: string }; cart?: CartContent | null; vars?: Partial<Record<CartVar, string>>; externalId?: string }> {
     const uses = await this.email.templateUses(run.tenantId, s.templateId)
     if (!uses.cart && !uses.link) return {}
     const info = await this.magazord.cartForEmail(run.tenantId, run.leadId, typeof ctx.carrinho === 'string' ? ctx.carrinho : null).catch(() => null)
     if (info?.purchased) return { stop: { kind: 'pulado', message: 'O cliente já finalizou a compra deste carrinho: e-mail não enviado.' } }
     if (!info?.content.items.length) return { stop: { kind: 'pulado', message: 'Sem carrinho com produtos para mostrar: e-mail não enviado.' } }
-    return { cart: info.content, vars: { link_carrinho: info.content.url ?? '' } }
+    return { cart: info.content, vars: { link_carrinho: info.content.url ?? '' }, externalId: info.externalId }
+  }
+
+  /** Mensagem da campanha de carrinho abandonado enviada: o carrinho fica "Campanha enviada" na tela de carrinhos. */
+  private async markCart(run: AutomationRun, a: Automation, ctx: Record<string, unknown>, channel: 'e-mail' | 'WhatsApp', externalId?: string | null) {
+    const type = String((a.trigger as { type?: unknown } | null)?.type ?? '')
+    if (!externalId && typeof ctx.carrinho !== 'string' && !['carrinho', 'carrinho_abandonado', 'checkout'].includes(type)) return
+    const when = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })
+    await this.magazord
+      .markCartCampaign(run.tenantId, run.leadId, externalId ?? (typeof ctx.carrinho === 'string' ? ctx.carrinho : null), `Campanha "${a.name}": ${channel} enviado em ${when}.`, `Automação: ${a.name}`)
+      .catch(() => undefined)
   }
 
   async enroll(a: Automation, leadId: string, context: Record<string, unknown>) {
@@ -621,12 +660,18 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
             return
           }
           if (r.recipientId) ctx.lastEmailRecipientId = r.recipientId
+          if (r.status === 'enviado' && prep.cart) await this.markCart(run, a, ctx, 'e-mail', prep.externalId)
           await this.log(run, s.id, r.status === 'enviado' ? 'email' : r.status === 'pulado' ? 'pulado' : 'erro', r.message)
           stepId = node.next
           break
         }
         case 'enviar_whatsapp': {
           const r = await this.sendWhatsapp(s, run, a, ctx)
+          if (typeof r === 'object') {
+            // Na fila do número: volta na hora liberada, no mesmo passo.
+            await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepId, nextRunAt: r.waitUntil, context: ctx as Prisma.InputJsonValue } })
+            return
+          }
           if (r === 'tentar_depois') {
             await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepId, nextRunAt: new Date(Date.now() + 5 * 60_000), context: ctx as Prisma.InputJsonValue } })
             return
@@ -712,7 +757,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
    * Passo "Enviar WhatsApp": pelo número escolhido (ou o primeiro conectado), com {nome} e {produto}; pode abrir
    * pré-venda junto (a conversa já fica ligada a ela). Sem número conectado, tenta de novo a cada 5 minutos por 1 hora.
    */
-  private async sendWhatsapp(s: Extract<Step, { type: 'enviar_whatsapp' }>, run: AutomationRun, a: Automation, ctx: RunCtx): Promise<'ok' | 'tentar_depois'> {
+  private async sendWhatsapp(s: Extract<Step, { type: 'enviar_whatsapp' }>, run: AutomationRun, a: Automation, ctx: RunCtx): Promise<'ok' | 'tentar_depois' | { waitUntil: Date }> {
     if (!this.chat) return void (await this.log(run, s.id, 'erro', 'WhatsApp indisponível neste servidor: passo pulado.')), 'ok'
     const lead = await this.prisma.lead.findUnique({ where: { id: run.leadId }, select: { name: true, phone: true, anonymizedAt: true, deletedAt: true } })
     const phone = lead?.phone && /^\+\d{10,15}$/.test(lead.phone) ? lead.phone : null
@@ -728,16 +773,25 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       }
       return void (await this.log(run, s.id, 'erro', 'WhatsApp desconectado por mais de 1 hora: mensagem não enviada.')), 'ok'
     }
+    // Intervalo entre as mensagens automáticas do mesmo número (como nas outras campanhas): espera a vez.
+    const free = this.waNext.get(number.id) ?? 0
+    if (free > Date.now()) {
+      await this.prisma.automationRun.update({ where: { id: run.id }, data: { nextRunAt: new Date(free) } })
+      return { waitUntil: new Date(free) }
+    }
     const product = typeof ctx.produto === 'string' ? ctx.produto : null
     const text = fillWhatsapp(s.text, { name: lead.name, product, seller: await this.sellerName(run, ctx), reason: typeof ctx.motivo === 'string' ? ctx.motivo : null })
     const recordId = s.openRecord ? await this.preVendas(run, a, null, `Automação "${a.name}": mensagem de WhatsApp enviada pelo número ${number.name}.`) : null
     try {
       const sent = await this.chat.sendAutomatic(number, phone, text, `Automação: ${a.name}`.slice(0, 120), { leadId: run.leadId, recordId, name: lead.name })
       if (!sent) return 'tentar_depois'
+      const gap = await this.waGap(run.tenantId)
+      this.waNext.set(number.id, Date.now() + Math.round((gap.min + Math.random() * (gap.max - gap.min)) * 60_000))
     } catch (err) {
       return void (await this.log(run, s.id, 'erro', `WhatsApp não enviado: ${(err as Error).message}`)), 'ok'
     }
     await this.prisma.leadEvent.create({ data: { tenantId: run.tenantId, leadId: run.leadId, type: 'automacao', title: `Automação "${a.name}": WhatsApp enviado (${number.name})`.slice(0, 300), data: { automacao: a.id } } })
+    await this.markCart(run, a, ctx, 'WhatsApp')
     await this.log(run, s.id, 'whatsapp', `WhatsApp enviado pelo número ${number.name}${recordId ? ' e pré-venda aberta' : s.openRecord ? ' (já havia pré-venda aberta nas últimas 24 h)' : ''}.`)
     return 'ok'
   }

@@ -154,8 +154,8 @@ export interface CartItem {
   url: string | null
 }
 
-export type ContactStatus = 'PENDENTE' | 'CONTATADO' | 'RECUPERADO' | 'PERDIDO'
-export const CONTACT_LABEL: Record<ContactStatus, string> = { PENDENTE: 'A contatar', CONTATADO: 'Contatado', RECUPERADO: 'Recuperado', PERDIDO: 'Desistiu' }
+export type ContactStatus = 'PENDENTE' | 'CAMPANHA' | 'CONTATADO' | 'RECUPERADO' | 'PERDIDO'
+export const CONTACT_LABEL: Record<ContactStatus, string> = { PENDENTE: 'A contatar', CAMPANHA: 'Campanha enviada', CONTATADO: 'Contatado', RECUPERADO: 'Recuperado', PERDIDO: 'Desistiu' }
 
 export interface Cart {
   id: string

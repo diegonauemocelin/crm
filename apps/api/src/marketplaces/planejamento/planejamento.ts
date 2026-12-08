@@ -18,11 +18,33 @@ export interface PlanConfig {
   storageCostPerUnitMonth: number | null
   /** Dias sem venda para o alerta "parado". */
   stalledDays: number
+  /** Meta de margem (% que sobra da venda, já sem tarifas, frete, Ads, impostos e custo) quando o mês não tem meta própria. */
+  targetMarginPct: number | null
+  /** Tarifa informada à mão por canal de venda (nome do canal na Magazord), para os canais sem tarifa configurada. */
+  manualFees: Record<string, { feePct: number | null; feeFixed: number; shipping: number }>
 }
 
-export const DEFAULT_PLAN_CONFIG: PlanConfig = { coverageDays: 30, fullWindowDays: 30, fullMinMarginPct: null, storageCostPerUnitMonth: null, stalledDays: 60 }
+export const DEFAULT_PLAN_CONFIG: PlanConfig = { coverageDays: 30, fullWindowDays: 30, fullMinMarginPct: null, storageCostPerUnitMonth: null, stalledDays: 60, targetMarginPct: 30, manualFees: {} }
 
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v.replace(',', '.'))) ? Number(v.replace(',', '.')) : null)
+
+/** Tarifas manuais por canal: até 30 canais, comissão de 0 a 90%, taxa fixa e frete médio de 0 a R$ 10.000. */
+export function cleanManualFees(raw: unknown): PlanConfig['manualFees'] {
+  const out: PlanConfig['manualFees'] = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 30)) {
+    const name = k.trim().slice(0, 60)
+    const o = (v ?? {}) as Record<string, unknown>
+    if (!name) continue
+    const pct = o.feePct === null || o.feePct === '' || o.feePct === undefined ? null : n(o.feePct)
+    out[name] = {
+      feePct: pct === null ? null : round2(Math.min(90, Math.max(0, pct))),
+      feeFixed: round2(Math.min(10_000, Math.max(0, n(o.feeFixed) ?? 0))),
+      shipping: round2(Math.min(10_000, Math.max(0, n(o.shipping) ?? 0))),
+    }
+  }
+  return out
+}
 
 export function cleanPlanConfig(raw: Partial<Record<keyof PlanConfig, unknown>>, base: PlanConfig = DEFAULT_PLAN_CONFIG): PlanConfig {
   const int = (v: unknown, min: number, max: number, d: number) => (n(v) === null ? d : Math.round(Math.min(max, Math.max(min, n(v)!))))
@@ -33,6 +55,8 @@ export function cleanPlanConfig(raw: Partial<Record<keyof PlanConfig, unknown>>,
     storageCostPerUnitMonth:
       'storageCostPerUnitMonth' in raw ? (raw.storageCostPerUnitMonth === null || raw.storageCostPerUnitMonth === '' ? null : n(raw.storageCostPerUnitMonth) === null ? base.storageCostPerUnitMonth : round2(Math.max(0, n(raw.storageCostPerUnitMonth)!))) : base.storageCostPerUnitMonth,
     stalledDays: 'stalledDays' in raw ? int(raw.stalledDays, 15, 365, base.stalledDays) : base.stalledDays,
+    manualFees: 'manualFees' in raw ? cleanManualFees(raw.manualFees) : (base.manualFees ?? {}),
+    targetMarginPct: 'targetMarginPct' in raw ? (raw.targetMarginPct === null || raw.targetMarginPct === '' ? null : n(raw.targetMarginPct) === null ? base.targetMarginPct : round2(Math.min(95, Math.max(0, n(raw.targetMarginPct)!)))) : (base.targetMarginPct ?? null),
   }
 }
 
@@ -131,6 +155,8 @@ export interface LineCosts {
   fixedCostPerSale: number
   /** Tarifa (%) do anúncio para estimar quando o pedido não trouxe sale_fee. */
   feePct: number | null
+  /** shippingPerUnit é o frete real cobrado no envio deste pedido (não a estimativa do anúncio). */
+  shippingReal?: boolean
 }
 
 export interface LineResult {
@@ -148,6 +174,8 @@ export interface LineResult {
   missingTax: boolean
   missingFee: boolean
   shippingEstimated: boolean
+  /** Frete real do envio do pedido (lido do Mercado Livre). */
+  shippingReal: boolean
 }
 
 /** Margem de contribuição de uma linha de pedido: receita − tarifa − frete − imposto − outras taxas − custo − custo fixo. */
@@ -172,7 +200,8 @@ export function lineContribution(l: Pick<OrderLine, 'total' | 'quantity' | 'sale
     missingCost: c.unitCost === null,
     missingTax: c.taxPct === null,
     missingFee: feeEstimated && c.feePct === null,
-    shippingEstimated: c.shippingPerUnit !== null && c.shippingPerUnit > 0,
+    shippingEstimated: !c.shippingReal && c.shippingPerUnit !== null && c.shippingPerUnit > 0,
+    shippingReal: !!c.shippingReal,
   }
 }
 
@@ -435,11 +464,13 @@ export interface DreRow {
   revenueNoCost: number
   noCostPct: number | null
   feesEstimated: number
+  /** Parte do frete que é o valor real cobrado nos envios (o resto é estimativa do anúncio). */
+  shippingReal: number
   estimated: boolean
 }
 
 export function emptyDre(key: string, label: string): DreRow {
-  return { key, label, gross: 0, fees: 0, shipping: 0, ads: 0, taxes: 0, extra: 0, cogs: 0, fixed: 0, contribution: 0, contributionPct: null, orders: 0, units: 0, revenueNoCost: 0, noCostPct: null, feesEstimated: 0, estimated: false }
+  return { key, label, gross: 0, fees: 0, shipping: 0, ads: 0, taxes: 0, extra: 0, cogs: 0, fixed: 0, contribution: 0, contributionPct: null, orders: 0, units: 0, revenueNoCost: 0, noCostPct: null, feesEstimated: 0, shippingReal: 0, estimated: false }
 }
 
 export function addLine(d: DreRow, l: LineResult, units: number) {
@@ -453,13 +484,14 @@ export function addLine(d: DreRow, l: LineResult, units: number) {
   d.units += units
   if (l.missingCost) d.revenueNoCost += l.revenue
   if (l.feeEstimated) d.feesEstimated += l.fee
+  if (l.shippingReal) d.shippingReal += l.shipping
   if (l.missingCost || l.feeEstimated || l.shippingEstimated || l.tax > 0) d.estimated = true
 }
 
 /** Fecha a linha: arredonda, calcula a contribuição (já com Ads) e os percentuais. */
 export function closeDre(d: DreRow): DreRow {
   const r = (v: number) => round2(v)
-  const out = { ...d, gross: r(d.gross), fees: r(d.fees), shipping: r(d.shipping), ads: r(d.ads), taxes: r(d.taxes), extra: r(d.extra), cogs: r(d.cogs), fixed: r(d.fixed), revenueNoCost: r(d.revenueNoCost), feesEstimated: r(d.feesEstimated) }
+  const out = { ...d, gross: r(d.gross), fees: r(d.fees), shipping: r(d.shipping), ads: r(d.ads), taxes: r(d.taxes), extra: r(d.extra), cogs: r(d.cogs), fixed: r(d.fixed), revenueNoCost: r(d.revenueNoCost), feesEstimated: r(d.feesEstimated), shippingReal: r(d.shippingReal) }
   out.contribution = r(out.gross - out.fees - out.shipping - out.ads - out.taxes - out.extra - out.cogs - out.fixed)
   out.contributionPct = out.gross > 0 ? r((out.contribution / out.gross) * 100) : null
   out.noCostPct = out.gross > 0 ? r((out.revenueNoCost / out.gross) * 100) : null
@@ -481,4 +513,90 @@ export function dreCsv(rows: DreRow[], first: string) {
 /** ROAS a partir do ACOS (%): ACOS 15% = ROAS 6,67 (cada R$ 1 investido volta R$ 6,67 em vendas dos anúncios). */
 export function roasOf(acosPct: number | null): number | null {
   return acosPct !== null && acosPct > 0 ? Math.round((100 / acosPct) * 100) / 100 : null
+}
+
+// ---------- Frete real e resultado ----------
+
+/**
+ * Custo do envio para o vendedor (GET /shipments/{id}/costs do Mercado Livre): o "cost" do remetente (senders) que é a
+ * conta; sem ele, o primeiro remetente. null quando a resposta não traz o custo.
+ */
+export function parseShipmentCost(body: unknown, sellerId?: string | number | null): number | null {
+  const b = (body ?? {}) as Record<string, unknown>
+  const senders = Array.isArray(b.senders) ? (b.senders as Record<string, unknown>[]) : []
+  const mine = senders.find((x) => sellerId != null && String(x.user_id) === String(sellerId)) ?? senders[0]
+  const v = mine ? Number(mine.cost) : NaN
+  return Number.isFinite(v) && v >= 0 ? round2(v) : null
+}
+
+/** Rateia o frete real de cada envio entre as linhas do pedido, pelo valor de cada linha. */
+export function shipmentShares(lines: { key: string; shipmentId: string | null; total: number }[], costs: Map<string, number>): Map<string, number> {
+  const sums = new Map<string, number>()
+  const counts = new Map<string, number>()
+  for (const l of lines) {
+    if (!l.shipmentId || !costs.has(l.shipmentId)) continue
+    sums.set(l.shipmentId, (sums.get(l.shipmentId) ?? 0) + l.total)
+    counts.set(l.shipmentId, (counts.get(l.shipmentId) ?? 0) + 1)
+  }
+  const out = new Map<string, number>()
+  for (const l of lines) {
+    if (!l.shipmentId || !costs.has(l.shipmentId)) continue
+    const cost = costs.get(l.shipmentId)!
+    const sum = sums.get(l.shipmentId) ?? 0
+    out.set(l.key, round2(sum > 0 ? (cost * l.total) / sum : cost / (counts.get(l.shipmentId) ?? 1)))
+  }
+  return out
+}
+
+/** Vendido, valor limpo (o que sobra) e a porcentagem exata, contra a meta. */
+export function salesResult(d: DreRow, targetPct: number | null) {
+  const pct = d.gross > 0 ? Math.round((d.contribution / d.gross) * 10000) / 100 : null
+  const targetValue = targetPct === null ? null : round2((d.gross * targetPct) / 100)
+  return {
+    sold: d.gross,
+    net: d.contribution,
+    pct,
+    targetPct,
+    targetValue,
+    /** Quanto falta (R$) para a meta; 0 quando já passou. */
+    gap: targetValue === null ? null : round2(Math.max(0, targetValue - d.contribution)),
+    status: pct === null || targetPct === null ? null : pct >= targetPct ? 'ACIMA' : pct >= targetPct - 3 ? 'PERTO' : 'ABAIXO',
+    shippingRealPct: d.shipping > 0 ? Math.round((d.shippingReal / d.shipping) * 100) : null,
+  }
+}
+
+/** Soma uma linha do DRE (já aberta, sem fechar) em outra: para o total de todos os canais. */
+export function mergeDre(into: DreRow, d: DreRow) {
+  for (const k of ['gross', 'fees', 'shipping', 'ads', 'taxes', 'extra', 'cogs', 'fixed', 'orders', 'units', 'revenueNoCost', 'feesEstimated', 'shippingReal'] as const) into[k] += d[k]
+  if (d.estimated) into.estimated = true
+}
+
+/** Canal de venda da Magazord → tarifa configurada no CRM (Shopee, Amazon, TikTok) ou null. */
+export function channelFeeKey(name: string | null | undefined): 'shopee' | 'amazon' | 'tiktok' | null {
+  const t = (name ?? '').toLowerCase()
+  if (/shopee/.test(t)) return 'shopee'
+  if (/amazon/.test(t)) return 'amazon'
+  if (/tik\s*tok/.test(t)) return 'tiktok'
+  return null
+}
+
+/** Pedido da Magazord que é do Mercado Livre (esses entram pelos pedidos do próprio Mercado Livre). */
+export const isMlChannel = (name: string | null | undefined) => /mercado\s*livre/i.test(name ?? '')
+
+/** Início e fim do período (horário de Brasília): mês atual, mês anterior, últimos 30 ou 7 dias. */
+export function resultPeriod(period: string, now = new Date()): { from: Date; to: Date; month: string; label: string } {
+  const sp = new Date(now.getTime() - 3 * 3_600_000)
+  const y = sp.getUTCFullYear()
+  const m = sp.getUTCMonth()
+  const startOf = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, 1, 3))
+  const ym = (d: Date) => new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 7)
+  if (period === 'mes_anterior') {
+    const from = startOf(y, m - 1)
+    return { from, to: startOf(y, m), month: ym(from), label: 'Mês anterior' }
+  }
+  if (period === '30d' || period === '7d') {
+    const days = period === '30d' ? 30 : 7
+    return { from: new Date(now.getTime() - days * 86_400_000), to: now, month: ym(now), label: `Últimos ${days} dias` }
+  }
+  return { from: startOf(y, m), to: now, month: ym(now), label: 'Mês atual' }
 }

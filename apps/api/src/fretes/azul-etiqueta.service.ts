@@ -33,18 +33,29 @@ export class AzulEtiquetaService {
   }
 
   private async unitOf(user: AuthUser, unitId: string) {
-    const u = await this.prisma.unit.findFirst({ where: { id: unitId, tenantId: user.tenantId }, select: { id: true, name: true, cnpj: true, zip: true } })
+    const u = await this.prisma.unit.findFirst({ where: { id: unitId, tenantId: user.tenantId }, select: { id: true, name: true, cnpj: true, zip: true, city: true, state: true } })
     if (!u) throw new NotFoundException('Filial não encontrada.')
     return u
   }
 
-  /** Unidades (lojas/bases) da Azul perto do CEP. */
-  private async azulUnits(tenantId: string, cep: string) {
+  /** Uma consulta de unidades da Azul (por CEP, ou por cidade e estado). */
+  private async unitsBy(tenantId: string, q: { cep?: string; city?: string; uf?: string }) {
     const c = await this.ready(tenantId)
-    const r = await this.online.azulPost(tenantId, c, '/api/Unidades/LocalizarUnidades', (Token) => ({ Token, Pais: '', SiglaEstado: '', Cidade: '', Cep: cep.replace(/\D/g, '') }))
+    const r = await this.online.azulPost(tenantId, c, '/api/Unidades/LocalizarUnidades', (Token) => ({ Token, Pais: q.uf ? 'Brasil' : '', SiglaEstado: q.uf ?? '', Cidade: q.city ?? '', Cep: (q.cep ?? '').replace(/\D/g, '') }))
     if (r.status === 203 || r.status === 204) return []
     if (r.status !== 200) throw new BadRequestException(`Unidades da Azul: ${azulError(r.body) ?? `HTTP ${r.status}`}`)
     return parseAzulUnits(r.body)
+  }
+
+  /** Lojas/bases da Azul perto do CEP; sem nenhuma (cidade sem loja), as da cidade e depois as do estado. */
+  private async azulUnits(tenantId: string, cep: string, city?: string | null, uf?: string | null) {
+    const byCep = cep ? await this.unitsBy(tenantId, { cep }) : []
+    if (byCep.length) return byCep
+    if (city && uf) {
+      const byCity = await this.unitsBy(tenantId, { city, uf })
+      if (byCity.length) return byCity
+    }
+    return uf ? this.unitsBy(tenantId, { uf }) : []
   }
 
   /** Lê o XML e sugere as bases de origem (pela filial) e de destino (pelo CEP do cliente). */
@@ -64,7 +75,7 @@ export class AzulEtiquetaService {
     if (unitCnpj && nfe.emit.doc !== unitCnpj) warnings.push(`A NF-e foi emitida pelo CNPJ ${nfe.emit.doc}, diferente do CNPJ da filial ${unit.name}.`)
     const before = await this.prisma.freightAzulAwb.findMany({ where: { tenantId: user.tenantId, nfeKey: nfe.key }, select: { awb: true, env: true, createdAt: true } })
     for (const b of before) warnings.push(`Já existe a minuta ${b.awb} (${b.env === 'HOMOLOGACAO' ? 'homologação' : 'produção'}) para esta NF-e, de ${b.createdAt.toLocaleDateString('pt-BR')}.`)
-    const [origins, dests] = await Promise.all([this.azulUnits(user.tenantId, unit.zip ?? nfe.emit.zip).catch((e: unknown) => (warnings.push((e as Error).message), [])), this.azulUnits(user.tenantId, nfe.dest.zip).catch((e: unknown) => (warnings.push((e as Error).message), []))])
+    const [origins, dests] = await Promise.all([this.azulUnits(user.tenantId, unit.zip ?? nfe.emit.zip, unit.city ?? nfe.emit.city, unit.state ?? nfe.emit.uf).catch((e: unknown) => (warnings.push((e as Error).message), [])), this.azulUnits(user.tenantId, nfe.dest.zip, nfe.dest.city, nfe.dest.uf).catch((e: unknown) => (warnings.push((e as Error).message), []))])
     return {
       homologation: c.sandbox,
       payment: c.emission.payment,
