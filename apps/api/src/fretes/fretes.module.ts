@@ -1,3 +1,4 @@
+import { AzulEtiquetaController, AzulEtiquetaService } from './azul-etiqueta.service'
 import { FretesSefazController } from './sefaz.controller'
 import { SefazService } from './sefaz.service'
 import { IntegracoesService } from './integracoes.service'
@@ -30,8 +31,8 @@ import { MlTarifarioService } from './ml-tarifario.service'
 /** Gestão de fretes: transportadoras, tabelas versionadas, motor de cálculo, importação de planilhas e cotações por filial. */
 @Module({
   imports: [FilesModule, TcarModule, MarketplaceTaxModule, AppMovelModule, RastreamentoModule, MarketplacesModule],
-  controllers: [FretesController, FretesOperacaoController, FretesSefazController, MlTarifarioController, MlTarifarioWebhookController],
-  providers: [PainelService, TransportadorasService, TabelasService, ImportacaoService, CotacaoService, PedidosService, CteService, FaturasService, FretesRelatoriosService, SefazService, IntegracoesService, NfeService, FretesResumoSemanalService, PoupancaService, RastreioService, ColetasAvisoService, MlTarifarioService],
+  controllers: [AzulEtiquetaController, FretesController, FretesOperacaoController, FretesSefazController, MlTarifarioController, MlTarifarioWebhookController],
+  providers: [AzulEtiquetaService, PainelService, TransportadorasService, TabelasService, ImportacaoService, CotacaoService, PedidosService, CteService, FaturasService, FretesRelatoriosService, SefazService, IntegracoesService, NfeService, FretesResumoSemanalService, PoupancaService, RastreioService, ColetasAvisoService, MlTarifarioService],
   exports: [IntegracoesService, CotacaoService],
 })
 export class FretesModule {}

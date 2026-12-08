@@ -104,7 +104,15 @@ class CorreiosDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => CorreiosProductDto) products?: CorreiosProductDto[]
 }
 
+class BraspressUnitDto {
+  @IsUUID() unitId!: string
+  @IsOptional() @IsString() @MaxLength(60) user?: string
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(200) password?: string | null
+  @IsOptional() @IsBoolean() remove?: boolean
+}
+
 class BraspressDto {
+  @IsOptional() @ValidateNested() @Type(() => BraspressUnitDto) unit?: BraspressUnitDto
   @IsOptional() @IsBoolean() enabled?: boolean
   @IsOptional() @IsString() @MaxLength(60) user?: string
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(200) password?: string | null
@@ -134,6 +142,18 @@ class RodonavesDto {
   @IsOptional() @IsString() @MaxLength(20) cnpj?: string
   @IsOptional() @IsString() @MaxLength(80) contactName?: string
   @IsOptional() @IsString() @MaxLength(30) contactPhone?: string
+}
+
+class AzulDto {
+  @IsOptional() @IsBoolean() enabled?: boolean
+  @IsOptional() @IsString() @MaxLength(120) email?: string
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(200) password?: string | null
+  @IsOptional() @IsBoolean() sandbox?: boolean
+  @IsOptional() @IsBoolean() pickup?: boolean
+  @IsOptional() @IsArray() @IsString({ each: true }) @MaxLength(20, { each: true }) services?: string[]
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1000) cubageFactor?: number
+  /** Emissão da minuta: validado e limpo no serviço (cleanAzulEmission). */
+  @IsOptional() @IsObject() emission?: Record<string, unknown>
 }
 
 class DhlDto {
@@ -183,6 +203,7 @@ class IntegrationsDto {
   @IsOptional() @IsObject() @ValidateNested() @Type(() => BraspressDto) braspress?: BraspressDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => JadlogDto) jadlog?: JadlogDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => RodonavesDto) rodonaves?: RodonavesDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => AzulDto) azul?: AzulDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => DhlDto) dhl?: DhlDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => SswDto) ssw?: SswDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => MelhorEnvioDto) melhorEnvio?: MelhorEnvioDto
