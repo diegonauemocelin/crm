@@ -1,5 +1,6 @@
+import { WatchAddDialog, WatchTab } from '@/components/marketplaces/vigia-preco'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangleIcon, BadgeDollarSignIcon, CalculatorIcon, ExternalLinkIcon, InfoIcon, LightbulbIcon, Loader2Icon, PercentIcon, RefreshCwIcon, RotateCcwIcon, SearchIcon, SettingsIcon, SparklesIcon, TagIcon, TicketIcon, UploadIcon, XIcon } from 'lucide-react'
+import { AlertTriangleIcon, BadgeDollarSignIcon, CalculatorIcon, ExternalLinkIcon, EyeIcon, InfoIcon, LightbulbIcon, Loader2Icon, PercentIcon, RefreshCwIcon, RotateCcwIcon, SearchIcon, SettingsIcon, SparklesIcon, TagIcon, TicketIcon, UploadIcon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/confirm'
@@ -217,7 +218,9 @@ export function MarketplacePrecosPage() {
   const qc = useQueryClient()
   const { can } = useAuth()
   const canEdit = can('marketplace_precos', 'edit')
-  const [tab, setTab] = useState('anuncios')
+  // Vindo do aviso da vigia: /marketplaces/precos?aba=vigia
+  const [tab, setTab] = useState(() => (new URLSearchParams(window.location.search).get('aba') === 'vigia' ? 'vigia' : 'anuncios'))
+  const [watchAdd, setWatchAdd] = useState(false)
   // Vindo do Planejamento: /marketplaces/precos?busca=MLB...
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('busca') ?? '')
   const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get('busca') ?? '')
@@ -312,6 +315,7 @@ export function MarketplacePrecosPage() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-3">
           <TabsTrigger value="anuncios">Anúncios</TabsTrigger>
+          <TabsTrigger value="vigia">Vigia de preço</TabsTrigger>
           <TabsTrigger value="cupons">Cupons</TabsTrigger>
           <TabsTrigger value="historico">Histórico{d?.queue.AGENDADA ? ` (${d.queue.AGENDADA} agendada)` : ''}</TabsTrigger>
         </TabsList>
@@ -440,6 +444,11 @@ export function MarketplacePrecosPage() {
               <Button size="sm" variant="outline" onClick={() => setTab('cupons')}>
                 <TicketIcon /> Criar cupom
               </Button>
+              {canEdit && (
+                <Button size="sm" variant="outline" onClick={() => setWatchAdd(true)} disabled={selected.length > 300}>
+                  <EyeIcon /> Vigiar preço
+                </Button>
+              )}
               {selected.length > 200 && <span className="text-xs text-destructive">No máximo 200 por vez.</span>}
               <Button size="sm" variant="ghost" onClick={() => setSelected([])}>
                 Limpar seleção
@@ -577,6 +586,9 @@ export function MarketplacePrecosPage() {
             </div>
           )}
         </TabsContent>
+        <TabsContent value="vigia">
+          <WatchTab canEdit={canEdit} />
+        </TabsContent>
         <TabsContent value="cupons">
           <CouponsTab selected={selected} onPick={() => setTab('anuncios')} />
         </TabsContent>
@@ -587,6 +599,7 @@ export function MarketplacePrecosPage() {
       {open && d && <ItemSheet id={open} config={d.config} onClose={() => setOpen(null)} onApply={(ids, a) => (setOpen(null), setReview({ ids, action: a }))} />}
       {action && <ActionDialog kind={action} count={selected.length} onClose={() => setAction(null)} onNext={(a) => (setAction(null), setReview({ ids: selected, action: a }))} />}
       {review && <ReviewDialog ids={review.ids} action={review.action} canEdit={canEdit} onClose={() => setReview(null)} onDone={() => (setReview(null), setSelected([]))} />}
+      {watchAdd && <WatchAddDialog ids={selected} onClose={() => setWatchAdd(false)} onDone={() => (setWatchAdd(false), setSelected([]), setTab('vigia'))} />}
       {bulk && <BulkCostDialog selected={selected} filter={filter} total={d?.total ?? 0} onClose={() => setBulk(false)} />}
       {importing && <ImportCostsDialog onClose={() => setImporting(false)} />}
       {settings && <SettingsDialog canEdit={canEdit} onClose={() => setSettings(false)} />}

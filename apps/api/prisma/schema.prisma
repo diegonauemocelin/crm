@@ -4744,3 +4744,32 @@ model MarketplaceShipmentCost {
   @@unique([tenantId, shipmentId])
   @@map("marketplace_shipment_costs")
 }
+
+/// Vigia de preço: anúncios do Mercado Livre que o CRM confere sozinho contra o lucro mínimo (já descontando tarifa,
+/// frete, imposto e custo); abaixo do mínimo, sugere o preço novo e avisa quem cuida dos preços.
+model MarketplacePriceWatch {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  itemId         String
+  title          String?
+  /// Lucro mínimo (% do preço de venda); vazio = a meta de margem do Planejamento.
+  minPct         Decimal?  @db.Decimal(6, 2)
+  active         Boolean   @default(true)
+  /// OK | ABAIXO | SEM_DADO | ERRO
+  status         String?
+  lastPrice      Decimal?  @db.Decimal(14, 2)
+  lastPct        Decimal?  @db.Decimal(8, 2)
+  suggestedPrice Decimal?  @db.Decimal(14, 2)
+  suggestedPct   Decimal?  @db.Decimal(8, 2)
+  note           String?
+  checkedAt      DateTime?
+  alertedAt      DateTime?
+  alertedPrice   Decimal?  @db.Decimal(14, 2)
+  createdByName  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([tenantId, itemId])
+  @@index([tenantId, active])
+  @@map("marketplace_price_watches")
+}

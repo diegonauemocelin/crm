@@ -1,3 +1,5 @@
+import { PushService } from '../../app-movel/push.service'
+import { alertText, shouldAlert, WATCH_EVERY_MS, WATCH_MAX, watchStatus } from './vigia'
 import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import { erpCrossCodes, ownCodes } from '../../assistente/concorrentes'
@@ -62,6 +64,7 @@ const MAX_BATCH = 200
 const MAX_ITEMS = 5000
 const FEE_TTL_MS = 6 * 3_600_000
 const TICK_MS = 60_000
+const WATCH_STATE_KEY = 'marketplace_precos_vigia_estado'
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref())
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v))
 const promoBy = (t: string | null) => (t ? t.toUpperCase() : null)
@@ -96,7 +99,7 @@ interface MlItem {
 }
 
 export type PriceAction =
-  | { tipo: 'preco'; modo: 'valor' | 'percentual' | 'margem' | 'sugerido'; valor?: number }
+  | { tipo: 'preco'; modo: 'valor' | 'percentual' | 'margem' | 'margem_venda' | 'sugerido'; valor?: number }
   | { tipo: 'promocao'; modo: 'preco' | 'percentual'; valor: number; inicio: string; fim: string }
   | { tipo: 'encerrar_promocao' }
 
@@ -201,6 +204,7 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly ml: MercadoLivreService,
     private readonly taxes: MarketplaceTaxService,
     private readonly ai: EmailAiService,
+    private readonly push: PushService,
   ) {}
 
   onApplicationBootstrap() {
@@ -226,6 +230,7 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Agendadas que venceram viram pendentes e entram na fila. */
   async tick(now = new Date()) {
+    void this.watchTick(now)
     try {
       const due = await this.prisma.marketplacePriceChange.findMany({ where: { status: 'AGENDADA', scheduledAt: { lte: now } }, select: { id: true, tenantId: true }, take: 2000 })
       if (!due.length) return
@@ -985,7 +990,7 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
           // Preço sugerido com lucro do produto (R$ da planilha/ERP ou % do preço de venda): o mesmo cálculo da lista.
           const deposit = action.modo === 'sugerido' ? r.depositTarget : null
           const own = action.modo === 'sugerido' && !deposit ? r.profitTarget : null
-          const target = action.modo === 'margem' ? Number(action.valor) : own?.source === 'produto_venda' ? (own.pct ?? null) : cfg.targetMarginPct
+          const target = action.modo === 'margem' || action.modo === 'margem_venda' ? Number(action.valor) : own?.source === 'produto_venda' ? (own.pct ?? null) : cfg.targetMarginPct
           if (deposit) {
             // Modo depósito: o Mercado Livre deposita o preço de venda do ERP/loja (imposto e custo não entram).
             if (s.saleFeePct === null) error = 'Tarifa do Mercado Livre não lida. Clique em Ler do Mercado Livre.'
@@ -1027,7 +1032,7 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
           else if (r.taxPct === null) error = 'Sem imposto: importe as notas do Mercado Envios ou informe a alíquota manual.'
           else if (s.saleFeePct === null) error = 'Tarifa do Mercado Livre não lida. Clique em Ler do Mercado Livre.'
           else {
-            const pm = { fee: { pct: Number(s.saleFeePct), fixed: Number(s.saleFeeFixed ?? 0) }, shipping: r.margin.shipping ?? 0, taxPct: r.taxPct, extraPct: cfg.extraFeePct, cost: r.cost, fixedCost: r.fixedCost, marginMode: own?.source === 'produto_venda' ? ('PRECO' as const) : cfg.marginMode }
+            const pm = { fee: { pct: Number(s.saleFeePct), fixed: Number(s.saleFeeFixed ?? 0) }, shipping: r.margin.shipping ?? 0, taxPct: r.taxPct, extraPct: cfg.extraFeePct, cost: r.cost, fixedCost: r.fixedCost, marginMode: own?.source === 'produto_venda' || action.modo === 'margem_venda' ? ('PRECO' as const) : cfg.marginMode }
             p = await refinePrice(target, pm, async (price) => (await this.feeAt(T, s, price))?.model ?? null)
             // Margem da tabela: nunca menos lucro em R$ que a tabela (com a tarifa do preço achado).
             if (p !== null && r.profitFloor !== null) {
@@ -1119,6 +1124,163 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
       ok: true,
       batchId,
       message: `${status === 'AGENDADA' ? `Agendado para ${when!.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` : 'Enviando para o Mercado Livre, um por segundo'}: ${ok.length} anúncio(s).${skipped ? ` ${skipped} ficaram de fora por erro na prévia.` : ''}`,
+    }
+  }
+
+  // ---------- Vigia de preço ----------
+
+  private readonly watching = new Set<string>()
+
+  /** Lucro mínimo padrão: a meta de margem do Planejamento (resultado das vendas); sem ela, a margem alvo de Preços. */
+  private async defaultMinPct(T: string) {
+    const plan = await this.settings.get<{ targetMarginPct?: number | null }>(T, 'marketplace_planejamento_config', {})
+    const v = plan.targetMarginPct === undefined ? 30 : plan.targetMarginPct
+    return v ?? (await this.config(T)).targetMarginPct ?? 30
+  }
+
+  async watchList(user: AuthUser) {
+    const [rows, def] = await Promise.all([this.prisma.marketplacePriceWatch.findMany({ where: { tenantId: user.tenantId }, orderBy: [{ status: 'asc' }, { title: 'asc' }] }), this.defaultMinPct(user.tenantId)])
+    const st = await this.settings.get<{ lastRunAt?: string; running?: boolean }>(user.tenantId, WATCH_STATE_KEY, {})
+    const order: Record<string, number> = { ABAIXO: 0, SEM_DADO: 1, ERRO: 2, OK: 3 }
+    return {
+      defaultMinPct: def,
+      lastRunAt: st.lastRunAt ?? null,
+      running: this.watching.has(user.tenantId),
+      items: rows
+        .map((w) => ({ ...w, minPct: w.minPct === null ? null : Number(w.minPct), lastPrice: w.lastPrice === null ? null : Number(w.lastPrice), lastPct: w.lastPct === null ? null : Number(w.lastPct), suggestedPrice: w.suggestedPrice === null ? null : Number(w.suggestedPrice), suggestedPct: w.suggestedPct === null ? null : Number(w.suggestedPct), alertedPrice: w.alertedPrice === null ? null : Number(w.alertedPrice) }))
+        .sort((a, b) => (order[a.status ?? 'OK'] ?? 9) - (order[b.status ?? 'OK'] ?? 9)),
+    }
+  }
+
+  /** Põe anúncios na vigia (com o lucro mínimo próprio ou o padrão) e já confere. */
+  async watchAdd(user: AuthUser, sel: Selection, minPct: number | null, ctx: RequestCtx) {
+    const ids = (await this.idsOf(user, sel)).slice(0, WATCH_MAX)
+    if (!ids.length) throw new BadRequestException('Escolha ao menos um anúncio.')
+    const titles = new Map((await this.prisma.marketplacePriceItem.findMany({ where: { tenantId: user.tenantId, itemId: { in: ids } }, select: { itemId: true, title: true } })).map((r) => [r.itemId, r.title]))
+    for (const id of ids) {
+      await this.prisma.marketplacePriceWatch.upsert({
+        where: { tenantId_itemId: { tenantId: user.tenantId, itemId: id } },
+        create: { tenantId: user.tenantId, itemId: id, title: titles.get(id) ?? null, minPct, createdByName: user.name.slice(0, 120) },
+        update: { active: true, minPct },
+      })
+    }
+    await this.audit.byUser(user, ctx, 'marketplace_precos.vigia_incluida', 'marketplace_price_watch', undefined, { anuncios: ids.length, lucroMinimo: minPct })
+    void this.watchCheck(user.tenantId, ids).catch((e: unknown) => this.logger.warn(`Vigia de preço: ${(e as Error).message}`))
+    return { ok: true, added: ids.length, message: `${ids.length} anúncio(s) na vigia. Conferindo agora; depois, a cada 6 horas.` }
+  }
+
+  async watchUpdate(user: AuthUser, itemId: string, d: { minPct?: number | null; active?: boolean }, ctx: RequestCtx) {
+    const w = await this.prisma.marketplacePriceWatch.findUnique({ where: { tenantId_itemId: { tenantId: user.tenantId, itemId } } })
+    if (!w) throw new NotFoundException('Anúncio fora da vigia.')
+    await this.prisma.marketplacePriceWatch.update({ where: { id: w.id }, data: { ...(d.minPct !== undefined ? { minPct: d.minPct } : {}), ...(d.active !== undefined ? { active: d.active } : {}) } })
+    await this.audit.byUser(user, ctx, 'marketplace_precos.vigia_alterada', 'marketplace_price_watch', w.id, { anuncio: itemId, ...d })
+    return { ok: true }
+  }
+
+  async watchRemove(user: AuthUser, itemId: string, ctx: RequestCtx) {
+    const r = await this.prisma.marketplacePriceWatch.deleteMany({ where: { tenantId: user.tenantId, itemId } })
+    await this.audit.byUser(user, ctx, 'marketplace_precos.vigia_removida', 'marketplace_price_watch', undefined, { anuncio: itemId })
+    return { ok: true, removed: r.count }
+  }
+
+  async watchRunNow(user: AuthUser) {
+    if (this.watching.has(user.tenantId)) throw new BadRequestException('A conferência já está em andamento.')
+    void this.watchCheck(user.tenantId).catch((e: unknown) => this.logger.warn(`Vigia de preço: ${(e as Error).message}`))
+    return { ok: true, message: 'Conferindo os anúncios vigiados no Mercado Livre. Leva alguns minutos.' }
+  }
+
+  /** Envia o preço sugerido (o do lucro mínimo, sobre o preço de venda) de um anúncio vigiado, pela fila normal. */
+  async watchSend(user: AuthUser, itemId: string, ctx: RequestCtx) {
+    const w = await this.prisma.marketplacePriceWatch.findUnique({ where: { tenantId_itemId: { tenantId: user.tenantId, itemId } } })
+    if (!w) throw new NotFoundException('Anúncio fora da vigia.')
+    const min = w.minPct === null ? await this.defaultMinPct(user.tenantId) : Number(w.minPct)
+    const r = await this.send(user, [itemId], { tipo: 'preco', modo: 'margem_venda', valor: min }, { ack: false }, ctx)
+    await this.prisma.marketplacePriceWatch.update({ where: { id: w.id }, data: { note: `Preço enviado por ${user.name.slice(0, 60)} em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.` } })
+    return r
+  }
+
+  /** A cada minuto: empresas com anúncios vigiados e a última conferência há mais de 6 horas. */
+  private async watchTick(now: Date) {
+    try {
+      const tenants = await this.prisma.marketplacePriceWatch.findMany({ where: { active: true }, distinct: ['tenantId'], select: { tenantId: true } })
+      for (const { tenantId } of tenants) {
+        if (this.watching.has(tenantId)) continue
+        const st = await this.settings.get<{ lastRunAt?: string }>(tenantId, WATCH_STATE_KEY, {})
+        if (st.lastRunAt && now.getTime() - Date.parse(st.lastRunAt) < WATCH_EVERY_MS) continue
+        void this.watchCheck(tenantId).catch((e: unknown) => this.logger.warn(`Vigia de preço: ${(e as Error).message}`))
+      }
+    } catch (e) {
+      this.logger.warn(`Vigia de preço (agendador): ${(e as Error).message}`)
+    }
+  }
+
+  /**
+   * Confere os anúncios vigiados: lê de novo do Mercado Livre (preço, tarifa e frete), calcula o lucro no preço atual e,
+   * abaixo do mínimo, o preço que volta ao mínimo. Avisa (celular e computador) quem edita os preços. Nada é enviado ao
+   * Mercado Livre sem uma pessoa aprovar.
+   */
+  async watchCheck(T: string, only?: string[]) {
+    if (this.watching.has(T)) return
+    this.watching.add(T)
+    try {
+      await this.settings.set(T, WATCH_STATE_KEY, { lastRunAt: new Date().toISOString(), running: true })
+      const watches = await this.prisma.marketplacePriceWatch.findMany({ where: { tenantId: T, active: true, ...(only ? { itemId: { in: only } } : {}) }, take: WATCH_MAX })
+      if (!watches.length) return
+      const def = await this.defaultMinPct(T)
+      for (const w of watches) {
+        await this.rereadOne(T, w.itemId).catch((e: unknown) => this.prisma.marketplacePriceWatch.update({ where: { id: w.id }, data: { status: 'ERRO', note: `Leitura no Mercado Livre: ${(e as Error).message}`.slice(0, 300), checkedAt: new Date() } }))
+        await sleep(this.readGapMs)
+      }
+      const { list: rows } = await this.rows(T, { status: 'todos' }, watches.map((w) => w.itemId))
+      const byId = new Map(rows.map((r) => [r.id, r]))
+      const sys = { id: '00000000-0000-0000-0000-000000000000', tenantId: T, email: 'vigia@sistema', name: 'Vigia de preço', familyId: '', unitId: null, extraUnitIds: [], pending2faSetup: false, role: { id: '', name: 'Sistema', isSystem: true, require2fa: false }, permissions: {} } as unknown as AuthUser
+      const alerts: { title: string; pct: number | null; min: number; suggested: number }[] = []
+      for (const w of watches) {
+        const r = byId.get(w.itemId)
+        if (!r) {
+          await this.prisma.marketplacePriceWatch.update({ where: { id: w.id }, data: { status: 'ERRO', note: 'Anúncio não encontrado nos dados de preço. Clique em Ler do Mercado Livre.', checkedAt: new Date() } })
+          continue
+        }
+        const min = w.minPct === null ? def : Number(w.minPct)
+        const pct = r.margin.marginPct
+        const status = watchStatus(pct, min)
+        let suggested: number | null = null
+        let suggestedPct: number | null = null
+        let note: string | null = status === 'SEM_DADO' ? `Falta ${r.margin.missing.filter((m) => m !== 'frete').join(', ') || 'dado'} para calcular o lucro.` : null
+        if (status === 'ABAIXO') {
+          const pv = await this.preview(sys, [w.itemId], { tipo: 'preco', modo: 'margem_venda', valor: min }).catch((e: unknown) => ({ rows: [{ error: (e as Error).message, after: null }] }))
+          const row = pv.rows[0] as { error: string | null; after: { price: number; marginPct: number | null } | null } | undefined
+          suggested = row?.after?.price ?? null
+          suggestedPct = row?.after?.marginPct ?? null
+          if (row?.error) note = row.error
+        }
+        const alert = shouldAlert({ status: w.status, alertedPrice: w.alertedPrice === null ? null : Number(w.alertedPrice) }, { status, suggested })
+        if (alert && suggested !== null) alerts.push({ title: r.title, pct, min, suggested })
+        await this.prisma.marketplacePriceWatch.update({
+          where: { id: w.id },
+          data: {
+            title: r.title.slice(0, 200),
+            status,
+            lastPrice: r.price,
+            lastPct: pct,
+            suggestedPrice: suggested,
+            suggestedPct,
+            note,
+            checkedAt: new Date(),
+            ...(alert ? { alertedAt: new Date(), alertedPrice: suggested } : status !== 'ABAIXO' ? { alertedPrice: null } : {}),
+          },
+        })
+      }
+      if (alerts.length) {
+        const perms = await this.prisma.rolePermission.findMany({ where: { module: 'marketplace_precos', canEdit: true, role: { tenantId: T, active: true } }, select: { roleId: true } })
+        const roleIds = perms.map((p) => p.roleId)
+        const users = await this.prisma.user.findMany({ where: { tenantId: T, active: true, deletedAt: null, ...(roleIds.length ? { OR: [{ roleId: { in: roleIds } }, { role: { isSystem: true } }] } : { role: { isSystem: true } }) }, select: { id: true } })
+        const t = alertText(alerts)
+        if (users.length) await this.push.notify(T, users.map((u) => u.id), { title: t.title, body: t.body, url: '/marketplaces/precos?aba=vigia', tag: 'vigia-preco' }).catch(() => undefined)
+      }
+    } finally {
+      this.watching.delete(T)
+      await this.settings.set(T, WATCH_STATE_KEY, { lastRunAt: new Date().toISOString(), running: false }).catch(() => undefined)
     }
   }
 
