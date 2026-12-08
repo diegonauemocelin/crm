@@ -760,7 +760,7 @@ export class CotacaoService {
     if (!p.originZip) return []
     const originCity = await this.originCity(p.unit, p.originZip, !!d.originZip)
     const quotes = await this.online
-      .quote(tenantId, p.originZip, p.destZip, { ...packageOf({ realWeight: p.measures.realWeight, volumes: d.volumes }, d.cargoValue), cubicM3: p.measures.cubicMeters, count: p.measures.quantity }, p.purchase ? { senderDoc: p.doc, recipientDoc: p.unit.cnpj?.replace(/\D/g, '') || null } : { senderDoc: p.unit.cnpj?.replace(/\D/g, '') || null, recipientDoc: p.doc }, { originCity, destCity: p.destCity })
+      .quote(tenantId, p.originZip, p.destZip, { ...packageOf({ realWeight: p.measures.realWeight, volumes: d.volumes }, d.cargoValue), cubicM3: p.measures.cubicMeters, count: p.measures.quantity }, p.purchase ? { senderDoc: p.doc, recipientDoc: p.unit.cnpj?.replace(/\D/g, '') || null } : { senderDoc: p.unit.cnpj?.replace(/\D/g, '') || null, recipientDoc: p.doc }, { originCity, destCity: p.destCity, unitId: p.unit.id })
       .catch(() => [])
     return quotes.map((q) => {
       const ok = q.price !== null && !q.error

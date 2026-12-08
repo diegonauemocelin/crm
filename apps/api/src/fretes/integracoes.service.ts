@@ -68,13 +68,14 @@ import {
   type DhlConfig,
   type DhlScope,
   type RodonavesConfig,
+  braspressLoginFor,
   onlineIntegrationFor,
 } from './integracoes'
 
 export interface IntegrationsInput {
   melhorEnvio?: { enabled?: boolean; token?: string | null; email?: string; sandbox?: boolean; services?: number[] }
   correios?: { enabled?: boolean; user?: string; accessCode?: string | null; postCard?: string; products?: { code: string; name: string }[] }
-  braspress?: { enabled?: boolean; user?: string; password?: string | null; modal?: 'R' | 'A' }
+  braspress?: { enabled?: boolean; user?: string; password?: string | null; modal?: 'R' | 'A'; unit?: { unitId: string; user?: string; password?: string | null; remove?: boolean } }
   jadlog?: { enabled?: boolean; token?: string | null; cnpj?: string; account?: string; contract?: string; modalities?: { code: number; name: string }[]; delivery?: 'D' | 'R'; cubageFactor?: number }
   rodonaves?: { enabled?: boolean; user?: string; password?: string | null; cnpj?: string; contactName?: string; contactPhone?: string }
   azul?: { enabled?: boolean; email?: string; password?: string | null; sandbox?: boolean; pickup?: boolean; services?: string[]; cubageFactor?: number }
@@ -87,6 +88,8 @@ export interface IntegrationsInput {
 export interface QuotePlaces {
   originCity: string | null
   destCity: string | null
+  /** Filial da cotação (para o login da Braspress por filial). */
+  unitId?: string | null
 }
 
 const TIMEOUT_MS = 10_000
@@ -120,7 +123,7 @@ export class IntegracoesService {
     return {
       melhorEnvio: { enabled: c.melhorEnvio.enabled, hasToken: !!c.melhorEnvio.tokenEnc, email: c.melhorEnvio.email, sandbox: c.melhorEnvio.sandbox, services: c.melhorEnvio.services },
       correios: { enabled: c.correios.enabled, user: c.correios.user, hasAccessCode: !!c.correios.accessCodeEnc, postCard: c.correios.postCard, products: c.correios.products },
-      braspress: { enabled: c.braspress?.enabled ?? false, user: c.braspress?.user ?? '', hasPassword: !!c.braspress?.passwordEnc, modal: c.braspress?.modal ?? 'R' },
+      braspress: { enabled: c.braspress?.enabled ?? false, user: c.braspress?.user ?? '', hasPassword: !!c.braspress?.passwordEnc, modal: c.braspress?.modal ?? 'R', units: (c.braspress?.units ?? []).map((u) => ({ unitId: u.unitId, user: u.user, hasPassword: !!u.passwordEnc })) },
       jadlog: (({ tokenEnc, ...rest }) => ({ ...rest, hasToken: !!tokenEnc }))({ ...DEFAULT_JADLOG, ...(c.jadlog ?? {}) }),
       rodonaves: (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_RODONAVES, ...(c.rodonaves ?? {}) }),
       dhl: (({ apiSecretEnc, ...rest }) => ({ ...rest, hasSecret: !!apiSecretEnc }))({ ...DEFAULT_DHL, ...(c.dhl ?? {}) }),
@@ -172,8 +175,23 @@ export class IntegracoesService {
       if (b.user !== undefined) br.user = b.user.trim().slice(0, 60)
       if (b.password !== undefined) br.passwordEnc = b.password && b.password.trim() ? encrypt(b.password.trim()) : null
       if (b.modal !== undefined) br.modal = b.modal === 'A' ? 'A' : 'R'
+      if (b.unit) {
+        // Login de uma filial: cria, troca ou apaga (a senha em branco mantém a guardada).
+        const list = [...(br.units ?? [])]
+        const i = list.findIndex((x) => x.unitId === b.unit!.unitId)
+        if (b.unit.remove) {
+          if (i >= 0) list.splice(i, 1)
+        } else {
+          const cur = i >= 0 ? list[i]! : { unitId: b.unit.unitId, user: '', passwordEnc: null }
+          const next = { ...cur, ...(b.unit.user !== undefined ? { user: b.unit.user.trim().slice(0, 60) } : {}), ...(b.unit.password !== undefined ? { passwordEnc: b.unit.password && b.unit.password.trim() ? encrypt(b.unit.password.trim()) : null } : {}) }
+          if (!next.user || !next.passwordEnc) throw new BadRequestException('Informe o usuário e a senha da API da Braspress desta filial.')
+          if (i >= 0) list[i] = next
+          else list.push(next)
+        }
+        br.units = list
+      }
       if (b.enabled !== undefined) br.enabled = b.enabled
-      if (br.enabled && (!br.user || !br.passwordEnc)) throw new BadRequestException('Para ligar a Braspress, informe o usuário e a senha da API (fornecidos pela Braspress).')
+      if (br.enabled && !((br.user && br.passwordEnc) || (br.units ?? []).some((x) => x.user && x.passwordEnc))) throw new BadRequestException('Para ligar a Braspress, informe o usuário e a senha da API (fornecidos pela Braspress), geral ou de uma filial.')
     }
     const jl = { ...DEFAULT_JADLOG, ...(c.jadlog ?? {}) }
     if (d.jadlog) {
@@ -337,18 +355,21 @@ export class IntegracoesService {
     )
   }
 
-  private async braspress(c: IntegrationsConfig['braspress'], d: { from: string; to: string; senderDoc: string | null; recipientDoc: string | null }, p: PackageInput): Promise<OnlineQuote[]> {
+  private async braspress(c: IntegrationsConfig['braspress'], d: { from: string; to: string; senderDoc: string | null; recipientDoc: string | null; unitId?: string | null }, p: PackageInput): Promise<OnlineQuote[]> {
     const base: OnlineQuote = { source: 'BRASPRESS', serviceId: c.modal, carrier: 'Braspress', service: c.modal === 'A' ? 'Aéreo' : 'Rodoviário', price: null, deadlineDays: null, error: null }
     if (!d.senderDoc) return [{ ...base, error: 'Cadastre o CNPJ da filial de origem (Logística e Fretes › Filiais) para cotar na Braspress.' }]
     if (!d.recipientDoc) return [{ ...base, error: 'Informe o CPF/CNPJ do destinatário para cotar na Braspress.' }]
-    const basic = Buffer.from(`${c.user}:${decrypt(c.passwordEnc!)}`).toString('base64')
+    // Login da filial de origem (a Braspress dá um usuário por CNPJ); sem login próprio, o geral.
+    const login = braspressLoginFor(c, d.unitId)
+    if (!login.user || !login.passwordEnc) return [{ ...base, error: 'Esta filial não tem login da API da Braspress e não há login geral (Logística e Fretes › Filiais e integrações).' }]
+    const basic = Buffer.from(`${login.user}:${decrypt(login.passwordEnc)}`).toString('base64')
     const res = await fetch(BRASPRESS_URL, { method: 'POST', headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(braspressBody({ senderDoc: d.senderDoc, recipientDoc: d.recipientDoc, from: d.from, to: d.to, modal: c.modal }, p)), signal: AbortSignal.timeout(TIMEOUT_MS) })
     const body = await res.json().catch(() => null)
     if (res.status === 401) {
       // Mostra o que a Braspress respondeu e o CNPJ que foi como remetente (o acesso da API é ligado ao CNPJ do cliente).
       const said = parseBraspress(body).error
       const cnpj = d.senderDoc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
-      return [{ ...base, error: `Braspress recusou o acesso (HTTP 401)${said ? `: ${said}` : ''}. Remetente enviado: CNPJ ${cnpj}. Confira o usuário e a senha da API em Logística e Fretes › Filiais e integrações e se esse CNPJ está liberado no acesso da Braspress.` }]
+      return [{ ...base, error: `Braspress recusou o acesso (HTTP 401)${said ? `: ${said}` : ''}. Remetente enviado: CNPJ ${cnpj}, usuário ${login.user}${login.unit ? ' (login da filial)' : ' (login geral)'}. Confira o usuário e a senha da API em Logística e Fretes › Filiais e integrações e se esse CNPJ está liberado no acesso da Braspress.` }]
     }
     const r = parseBraspress(body)
     return [{ ...base, price: res.ok ? r.price : null, deadlineDays: r.deadlineDays, error: res.ok ? r.error : (r.error ?? `HTTP ${res.status}`) }]
@@ -561,9 +582,9 @@ export class IntegracoesService {
     for (const sw of sswList(c).filter((x) => x.enabled && x.passwordEnc)) {
       jobs.push(this.ssw(sw, { from, to, ...docs }, p).catch((e: unknown) => [{ source: 'SSW' as const, serviceId: '', carrier: sw.name, service: '', price: null, deadlineDays: null, error: `${sw.name}: ${(e as Error).message}`.slice(0, 200) }]))
     }
-    if (c.braspress?.enabled && c.braspress.passwordEnc) {
+    if (c.braspress?.enabled && (c.braspress.passwordEnc || (c.braspress.units ?? []).some((u) => u.passwordEnc))) {
       jobs.push(
-        this.braspress(c.braspress, { from, to, ...docs }, p).catch((e: unknown) => [{ source: 'BRASPRESS' as const, serviceId: '', carrier: 'Braspress', service: '', price: null, deadlineDays: null, error: `Braspress: ${(e as Error).message}`.slice(0, 200) }]),
+        this.braspress(c.braspress, { from, to, ...docs, unitId: places.unitId ?? null }, p).catch((e: unknown) => [{ source: 'BRASPRESS' as const, serviceId: '', carrier: 'Braspress', service: '', price: null, deadlineDays: null, error: `Braspress: ${(e as Error).message}`.slice(0, 200) }]),
       )
     }
     if (c.jadlog?.enabled && c.jadlog.tokenEnc && c.jadlog.modalities.length) {

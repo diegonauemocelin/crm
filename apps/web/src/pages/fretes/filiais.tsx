@@ -156,7 +156,7 @@ const INTEGRATIONS = [
 interface OnlineView {
   melhorEnvio: { enabled: boolean; hasToken: boolean; email: string; sandbox: boolean; services: number[] }
   correios: { enabled: boolean; user: string; hasAccessCode: boolean; postCard: string; products: { code: string; name: string }[] }
-  braspress: { enabled: boolean; user: string; hasPassword: boolean; modal: 'R' | 'A' }
+  braspress: { enabled: boolean; user: string; hasPassword: boolean; modal: 'R' | 'A'; units?: { unitId: string; user: string; hasPassword: boolean }[] }
   jadlog: { enabled: boolean; hasToken: boolean; cnpj: string; account: string; contract: string; modalities: { code: number; name: string }[]; delivery: 'D' | 'R'; cubageFactor: number }
   rodonaves?: { enabled: boolean; hasPassword: boolean; user: string; cnpj: string; contactName: string; contactPhone: string }
   dhl?: { enabled: boolean; hasSecret: boolean; apiKey: string; accountNumber: string; sandbox: boolean; scope: DhlScope }
@@ -198,6 +198,7 @@ function OnlineQuotes() {
             <MelhorEnvioForm v={d.melhorEnvio} editable={editable} saving={save.isPending} onSave={(m) => save.mutate({ melhorEnvio: m })} />
             <CorreiosForm v={d.correios} editable={editable} saving={save.isPending} onSave={(c) => save.mutate({ correios: c })} />
             <BraspressForm v={d.braspress} editable={editable} saving={save.isPending} onSave={(b) => save.mutate({ braspress: b })} />
+            <BraspressUnits v={d.braspress} editable={editable} saving={save.isPending} onSave={(u) => save.mutate({ braspress: { unit: u } })} />
             {d.jadlog && <JadlogForm v={d.jadlog} editable={editable} saving={save.isPending} onSave={(j) => save.mutate({ jadlog: j })} />}
             {d.rodonaves && <RodonavesForm v={d.rodonaves} editable={editable} saving={save.isPending} onSave={(r) => save.mutate({ rodonaves: r })} />}
             {d.azul && <AzulForm v={d.azul} services={d.azulServices ?? []} editable={editable} saving={save.isPending} onSave={(a) => save.mutate({ azul: a })} />}
@@ -348,7 +349,7 @@ function BraspressForm({ v, editable, saving, onSave }: { v: OnlineView['braspre
         <p className="font-medium">Braspress</p>
         <Badge variant="outline" className={v.enabled ? 'border-[#0ca30c]/50 text-[#006300] dark:text-[#0ca30c]' : 'text-muted-foreground'}>{v.enabled ? 'Ligado' : v.hasPassword ? 'Desligado' : 'Não conectado'}</Badge>
       </div>
-      <p className="text-xs text-muted-foreground">Usuário e senha da API de cotação, pedidos à Braspress (não é o login do site). A cotação usa o CNPJ da filial de origem e precisa do CPF/CNPJ do destinatário na cotação.</p>
+      <p className="text-xs text-muted-foreground">Usuário e senha da API de cotação, pedidos à Braspress (não é o login do site). Este é o login geral; cada filial pode ter o seu logo abaixo. A cotação usa o CNPJ da filial de origem e precisa do CPF/CNPJ do destinatário na cotação.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="br-user">Usuário da API</Label>
@@ -374,6 +375,57 @@ function BraspressForm({ v, editable, saving, onSave }: { v: OnlineView['braspre
           <Button variant="outline" disabled={saving} onClick={() => onSave(body(!v.enabled))}>
             {v.enabled ? 'Desligar' : 'Salvar e ligar'}
           </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Login da API da Braspress por filial: a Braspress dá um usuário para cada CNPJ. */
+function BraspressUnits({ v, editable, saving, onSave }: { v: OnlineView['braspress']; editable: boolean; saving: boolean; onSave: (u: Record<string, unknown>) => void }) {
+  const ctx = useFreightContext()
+  const units = (ctx.data?.units ?? []).filter((u) => u.active)
+  if (!units.length) return null
+  return (
+    <div className="space-y-2 rounded-md border p-3">
+      <p className="font-medium">Braspress: login por filial</p>
+      <p className="text-xs text-muted-foreground">A Braspress dá um usuário da API para cada CNPJ. A cotação usa o login da filial de origem; filial sem login aqui usa o login geral de cima.</p>
+      <div className="space-y-2">
+        {units.map((u) => (
+          <BraspressUnitRow key={u.id} unit={u} login={(v.units ?? []).find((x) => x.unitId === u.id)} editable={editable} saving={saving} onSave={onSave} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function BraspressUnitRow({ unit, login, editable, saving, onSave }: { unit: FreightUnit; login?: { user: string; hasPassword: boolean }; editable: boolean; saving: boolean; onSave: (u: Record<string, unknown>) => void }) {
+  const [user, setUser] = useState(login?.user ?? '')
+  const [password, setPassword] = useState('')
+  return (
+    <div className="grid items-end gap-2 sm:grid-cols-[1.2fr_1fr_1fr_auto]">
+      <div className="text-sm">
+        <span className="font-medium">{unit.name}</span>
+        <span className="block text-xs text-muted-foreground">{unit.cnpj ? maskCnpj(unit.cnpj) : 'sem CNPJ'}{login?.hasPassword ? ' · login próprio' : ' · usa o login geral'}</span>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`brf-u-${unit.id}`} className="text-xs">Usuário da API</Label>
+        <Input id={`brf-u-${unit.id}`} value={user} placeholder="Ex.: CNPJ_PRD" onChange={(e) => setUser(e.target.value)} disabled={!editable} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`brf-p-${unit.id}`} className="text-xs">Senha da API {login?.hasPassword && <span className="text-muted-foreground">(em branco mantém)</span>}</Label>
+        <Input id={`brf-p-${unit.id}`} type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!editable} />
+      </div>
+      {editable && (
+        <div className="flex gap-1">
+          <Button size="sm" disabled={saving || !user.trim() || (!password.trim() && !login?.hasPassword)} onClick={() => (onSave({ unitId: unit.id, user, ...(password.trim() ? { password: password.trim() } : {}) }), setPassword(''))}>
+            Salvar
+          </Button>
+          {login && (
+            <Button size="sm" variant="ghost" className="text-destructive" disabled={saving} onClick={() => confirm(`Apagar o login da Braspress da filial ${unit.name}? Ela passa a usar o login geral.`) && onSave({ unitId: unit.id, remove: true })}>
+              Apagar
+            </Button>
+          )}
         </div>
       )}
     </div>

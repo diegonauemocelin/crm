@@ -46,3 +46,14 @@ describe('fretes: cotação online da Azul Cargo (Integração Fácil)', () => {
     expect(onlineIntegrationFor({ azul: { enabled: true, email: 'a', passwordEnc: 'x', sandbox: false, pickup: false, services: [], cubageFactor: 0 } }, 'AZUL LINHAS AEREAS BRASILEIRAS S.A.')).toBeNull()
   })
 })
+
+describe('fretes: Braspress com login por filial', () => {
+  it('usa o login da filial (com senha); sem ele, o geral', async () => {
+    const { braspressLoginFor } = await import('../src/fretes/integracoes')
+    const c = { enabled: true, user: 'GERAL', passwordEnc: 'g', modal: 'R' as const, units: [{ unitId: 'u1', user: 'F1_PRD', passwordEnc: 'f1' }, { unitId: 'u2', user: 'F2_PRD', passwordEnc: null }] }
+    expect(braspressLoginFor(c, 'u1')).toEqual({ user: 'F1_PRD', passwordEnc: 'f1', unit: true })
+    expect(braspressLoginFor(c, 'u2')).toEqual({ user: 'GERAL', passwordEnc: 'g', unit: false })
+    expect(braspressLoginFor(c, null)).toMatchObject({ user: 'GERAL', unit: false })
+    expect(braspressLoginFor({ ...c, units: undefined }, 'u1')).toMatchObject({ user: 'GERAL' })
+  })
+})

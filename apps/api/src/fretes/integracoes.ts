@@ -43,7 +43,22 @@ export interface IntegrationsConfig {
     passwordEnc: string | null
     /** R = rodoviário, A = aéreo. */
     modal: 'R' | 'A'
+    /** Login da API por filial (a Braspress dá um usuário por CNPJ); filial sem login próprio usa o de cima. */
+    units?: BraspressUnitLogin[]
   }
+}
+
+export interface BraspressUnitLogin {
+  unitId: string
+  user: string
+  /** Senha da API (criptografada). */
+  passwordEnc: string | null
+}
+
+/** Login da Braspress para a filial: o da própria filial (com senha) ou o geral. */
+export function braspressLoginFor(c: IntegrationsConfig['braspress'], unitId: string | null | undefined): { user: string; passwordEnc: string | null; unit: boolean } {
+  const u = unitId ? (c.units ?? []).find((x) => x.unitId === unitId && x.user && x.passwordEnc) : undefined
+  return u ? { user: u.user, passwordEnc: u.passwordEnc, unit: true } : { user: c.user, passwordEnc: c.passwordEnc, unit: false }
 }
 
 export const DEFAULT_INTEGRATIONS: IntegrationsConfig = {

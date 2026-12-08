@@ -104,7 +104,15 @@ class CorreiosDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => CorreiosProductDto) products?: CorreiosProductDto[]
 }
 
+class BraspressUnitDto {
+  @IsUUID() unitId!: string
+  @IsOptional() @IsString() @MaxLength(60) user?: string
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(200) password?: string | null
+  @IsOptional() @IsBoolean() remove?: boolean
+}
+
 class BraspressDto {
+  @IsOptional() @ValidateNested() @Type(() => BraspressUnitDto) unit?: BraspressUnitDto
   @IsOptional() @IsBoolean() enabled?: boolean
   @IsOptional() @IsString() @MaxLength(60) user?: string
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(200) password?: string | null
