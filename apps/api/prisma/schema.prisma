@@ -4730,3 +4730,17 @@ model FreightAzulAwb {
   @@index([tenantId, nfeKey])
   @@map("freight_azul_awbs")
 }
+
+/// Frete real de cada envio do Mercado Livre (o que o vendedor pagou), lido de /shipments/{id}/costs.
+model MarketplaceShipmentCost {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  shipmentId String
+  /// Custo do envio para o vendedor; null quando a API não informou (ex.: envio por conta do comprador).
+  cost       Decimal? @db.Decimal(14, 2)
+  error      String?
+  fetchedAt  DateTime @default(now())
+
+  @@unique([tenantId, shipmentId])
+  @@map("marketplace_shipment_costs")
+}

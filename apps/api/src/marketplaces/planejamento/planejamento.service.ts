@@ -42,7 +42,15 @@ import {
   type PlanConfig,
   seasonality,
   swotPrompt,
+  channelFeeKey,
+  isMlChannel,
+  mergeDre,
+  parseShipmentCost,
+  resultPeriod,
+  salesResult,
+  shipmentShares,
 } from './planejamento'
+import { cleanFees, DEFAULT_FEES, type ChannelFees } from '../canais/canais'
 
 const SYNC_KEY = 'marketplace_planejamento_sync'
 const TICK_MS = 30 * 60_000
@@ -210,12 +218,60 @@ export class PlanejamentoService implements OnApplicationBootstrap, OnModuleDest
         }
       }
       await this.settings.set(tenantId, SYNC_KEY, { lastRunAt: new Date().toISOString(), lastOkAt: to.toISOString(), lastError: null, lines, running: false })
+      await this.syncShipmentCosts(tenantId, seller).catch((e: unknown) => this.logger.warn(`Frete real do Mercado Livre: ${(e as Error).message}`))
     } catch (e) {
       await this.settings.set(tenantId, SYNC_KEY, { ...(await this.syncState(tenantId)), running: false, lastError: (e as Error).message.slice(0, 300), lines })
       throw e
     } finally {
       this.syncing.delete(tenantId)
     }
+  }
+
+  // ---------- Frete real ----------
+
+  /**
+   * Frete real de cada envio dos últimos 90 dias (GET /shipments/{id}/costs): o que o Mercado Livre cobrou do vendedor.
+   * Até 500 envios por rodada, com intervalo entre as consultas; envio que a API recusa (404/403) não é pedido de novo.
+   */
+  async syncShipmentCosts(tenantId: string, seller: string) {
+    const since = new Date(Date.now() - 90 * DAY_MS)
+    const rows = await this.prisma.marketplaceOrderLine.findMany({ where: { tenantId, shippingId: { not: null }, dateCreated: { gte: since } }, distinct: ['shippingId'], select: { shippingId: true } })
+    const ids = rows.map((r) => r.shippingId!).filter(Boolean)
+    if (!ids.length) return 0
+    const have = new Set((await this.prisma.marketplaceShipmentCost.findMany({ where: { tenantId, shipmentId: { in: ids } }, select: { shipmentId: true } })).map((r) => r.shipmentId))
+    let done = 0
+    for (const id of ids.filter((x) => !have.has(x)).slice(0, 500)) {
+      try {
+        const body = await this.ml.apiGet<unknown>(tenantId, `/shipments/${encodeURIComponent(id)}/costs`)
+        const cost = parseShipmentCost(body, seller)
+        await this.prisma.marketplaceShipmentCost.create({ data: { tenantId, shipmentId: id, cost, error: cost === null ? 'Sem custo do vendedor na resposta.' : null } })
+        done++
+      } catch (e) {
+        const msg = (e as Error).message
+        // Recusa definitiva do envio (não existe ou não é desta conta): guarda para não pedir de novo. Outra falha: para a rodada.
+        if (!/\b(400|403|404)\b|not_found|forbidden/i.test(msg)) throw e
+        await this.prisma.marketplaceShipmentCost.create({ data: { tenantId, shipmentId: id, cost: null, error: msg.slice(0, 200) } }).catch(() => undefined)
+      }
+      await sleep(this.gapMs)
+    }
+    return done
+  }
+
+  /** Frete real guardado dos envios (só os que têm custo). */
+  private async shipCosts(tenantId: string, ids: (string | null)[]) {
+    const list = [...new Set(ids.filter((x): x is string => !!x))]
+    if (!list.length) return new Map<string, number>()
+    const rows = await this.prisma.marketplaceShipmentCost.findMany({ where: { tenantId, shipmentId: { in: list }, cost: { not: null } }, select: { shipmentId: true, cost: true } })
+    return new Map(rows.map((r) => [r.shipmentId, Number(r.cost)]))
+  }
+
+  /** Custos da linha com o frete real do envio rateado (quando o CRM já leu do Mercado Livre). */
+  private withRealShipping(base: LineCosts, share: number | undefined, quantity: number): LineCosts {
+    return share === undefined ? base : { ...base, shippingPerUnit: quantity > 0 ? share / quantity : share, shippingReal: true }
+  }
+
+  private lineKey(l: { orderId: string; itemId: string; variationId?: string }) {
+    return `${l.orderId}|${l.itemId}|${l.variationId ?? ''}`
   }
 
   // ---------- Base de custos ----------
@@ -264,7 +320,7 @@ export class PlanejamentoService implements OnApplicationBootstrap, OnModuleDest
   private async lines(tenantId: string, from: Date, to?: Date) {
     return this.prisma.marketplaceOrderLine.findMany({
       where: { tenantId, dateCreated: { gte: from, ...(to ? { lt: to } : {}) } },
-      select: { orderId: true, itemId: true, sellerSku: true, title: true, quantity: true, total: true, saleFee: true, status: true, dateCreated: true },
+      select: { orderId: true, itemId: true, variationId: true, sellerSku: true, title: true, quantity: true, total: true, saleFee: true, status: true, dateCreated: true, shippingId: true },
     })
   }
 
@@ -486,10 +542,11 @@ export class PlanejamentoService implements OnApplicationBootstrap, OnModuleDest
     ])
     const d = emptyDre(month, month)
     const orders = new Set<string>()
-    for (const l of lines) {
-      if (!isSale(l.status)) continue
+    const sale = lines.filter((l) => isSale(l.status))
+    const shares = shipmentShares(sale.map((l) => ({ key: this.lineKey(l), shipmentId: l.shippingId, total: Number(l.total) })), await this.shipCosts(tenantId, sale.map((l) => l.shippingId)))
+    for (const l of sale) {
       orders.add(l.orderId)
-      addLine(d, lineContribution({ total: Number(l.total), quantity: l.quantity, saleFee: num(l.saleFee) }, ctx.items.get(l.itemId)?.costs ?? ctx.costsFor(l.itemId, l.sellerSku)), l.quantity)
+      addLine(d, lineContribution({ total: Number(l.total), quantity: l.quantity, saleFee: num(l.saleFee) }, this.withRealShipping(ctx.items.get(l.itemId)?.costs ?? ctx.costsFor(l.itemId, l.sellerSku), shares.get(this.lineKey(l)), l.quantity)), l.quantity)
     }
     d.orders = orders.size
     d.ads = Number(ads._sum.cost ?? 0)
@@ -691,12 +748,13 @@ export class PlanejamentoService implements OnApplicationBootstrap, OnModuleDest
     const orders = new Map<string, Set<string>>()
     const total = emptyDre('total', 'Total')
     const allOrders = new Set<string>()
-    for (const l of lines) {
-      if (!isSale(l.status)) continue
+    const sale = lines.filter((l) => isSale(l.status))
+    const shares = shipmentShares(sale.map((l) => ({ key: this.lineKey(l), shipmentId: l.shippingId, total: Number(l.total) })), await this.shipCosts(T, sale.map((l) => l.shippingId)))
+    for (const l of sale) {
       const key = by === 'mes' ? monthOf(l.dateCreated) : l.itemId
       const label = by === 'mes' ? key : `${ctx.items.get(l.itemId)?.title ?? l.title ?? l.itemId} (${l.itemId})`
       const d = rows.get(key) ?? emptyDre(key, label)
-      const r = lineContribution({ total: Number(l.total), quantity: l.quantity, saleFee: num(l.saleFee) }, ctx.items.get(l.itemId)?.costs ?? ctx.costsFor(l.itemId, l.sellerSku))
+      const r = lineContribution({ total: Number(l.total), quantity: l.quantity, saleFee: num(l.saleFee) }, this.withRealShipping(ctx.items.get(l.itemId)?.costs ?? ctx.costsFor(l.itemId, l.sellerSku), shares.get(this.lineKey(l)), l.quantity))
       addLine(d, r, l.quantity)
       addLine(total, r, l.quantity)
       rows.set(key, d)
@@ -727,5 +785,120 @@ export class PlanejamentoService implements OnApplicationBootstrap, OnModuleDest
   async dreCsv(user: AuthUser, from: string, to: string, by: 'mes' | 'produto') {
     const r = await this.dre(user, from, to, by)
     return { filename: `dre-mercado-livre-${from}-a-${to}-${by}.csv`, content: Buffer.from(dreCsv([...r.rows, r.total], by === 'mes' ? 'Mês' : 'Produto'), 'utf8') }
+  }
+
+  // ---------- Resultado das vendas (todos os canais) ----------
+
+  /**
+   * Quanto sobra das vendas: Mercado Livre pelos pedidos dele (tarifa e frete reais, Ads do Mercado Livre) e os outros
+   * canais pelos pedidos da Magazord (tarifa e frete médio configurados em cada marketplace). Venda de produto sem custo
+   * informado fica fora do demonstrativo (aparece à parte). Meta: a do mês em Metas ou a margem alvo da configuração.
+   */
+  async result(user: AuthUser, period: string) {
+    const T = user.tenantId
+    const p = resultPeriod(period)
+    const [ctx, planCfg, lines, ads, goal, mzOrders, costs, rates] = await Promise.all([
+      this.itemContext(T),
+      this.planConfig(T),
+      this.lines(T, p.from, p.to),
+      this.prisma.marketplaceAdDay.aggregate({ where: { tenantId: T, marketplace: MARKETPLACE, level: 'campaign', date: { gte: new Date(p.from.getTime() - 3 * 3_600_000), lt: p.to } }, _sum: { cost: true } }),
+      this.prisma.marketplaceGoal.findUnique({ where: { tenantId_channel_month: { tenantId: T, channel: 'mercadolivre', month: p.month } }, select: { marginPctTarget: true } }),
+      this.prisma.ecommerceOrder.findMany({ where: { tenantId: T, statusGroup: 'pago', orderedAt: { gte: p.from, lt: p.to } }, select: { id: true, channel: true, items: { select: { sku: true, name: true, quantity: true, total: true } } } }),
+      this.prisma.marketplaceCost.findMany({ where: { tenantId: T }, select: { sku: true, cost: true } }),
+      this.taxes.rates(T),
+    ])
+    const target = num(goal?.marginPctTarget) ?? planCfg.targetMarginPct
+    const excluded = { revenue: 0, units: 0, lines: 0 }
+    const products = new Map<string, ReturnType<typeof emptyDre>>()
+    const addProduct = (key: string, label: string, r: ReturnType<typeof lineContribution>, units: number) => {
+      const d = products.get(key) ?? emptyDre(key, label)
+      addLine(d, r, units)
+      products.set(key, d)
+    }
+    // Mercado Livre: pedidos do próprio Mercado Livre.
+    const ml = emptyDre('mercadolivre', 'Mercado Livre')
+    const mlOrders = new Set<string>()
+    const sale = lines.filter((l) => isSale(l.status))
+    const shares = shipmentShares(sale.map((l) => ({ key: this.lineKey(l), shipmentId: l.shippingId, total: Number(l.total) })), await this.shipCosts(T, sale.map((l) => l.shippingId)))
+    for (const l of sale) {
+      const c = ctx.items.get(l.itemId)?.costs ?? ctx.costsFor(l.itemId, l.sellerSku)
+      if (c.unitCost === null) {
+        excluded.revenue += Number(l.total)
+        excluded.units += l.quantity
+        excluded.lines++
+        continue
+      }
+      const r = lineContribution({ total: Number(l.total), quantity: l.quantity, saleFee: num(l.saleFee) }, this.withRealShipping(c, shares.get(this.lineKey(l)), l.quantity))
+      addLine(ml, r, l.quantity)
+      mlOrders.add(l.orderId)
+      addProduct(l.sellerSku ? normSku(l.sellerSku) : l.itemId, ctx.items.get(l.itemId)?.title ?? l.title ?? l.itemId, r, l.quantity)
+    }
+    ml.orders = mlOrders.size
+    ml.ads = Number(ads._sum.cost ?? 0)
+    // Outros canais: pedidos da Magazord (o Mercado Livre fica de fora para não contar duas vezes).
+    const cfg = ctx.cfg
+    const costBy = new Map(costs.map((c) => [c.sku, Number(c.cost)]))
+    const feesCache = new Map<string, ChannelFees>()
+    const feesOf = async (k: 'shopee' | 'amazon' | 'tiktok') => {
+      if (!feesCache.has(k)) feesCache.set(k, cleanFees(await this.settings.get<Partial<ChannelFees>>(T, `canal_tarifas_${k}`, {}), DEFAULT_FEES))
+      return feesCache.get(k)!
+    }
+    const others = new Map<string, ReturnType<typeof emptyDre>>()
+    for (const o of mzOrders) {
+      if (isMlChannel(o.channel)) continue
+      const name = o.channel?.trim() || 'Sem canal informado'
+      const fk = channelFeeKey(name)
+      const manual = planCfg.manualFees[name]
+      const fees = manual ? manual : fk ? await feesOf(fk) : null
+      const d = others.get(name) ?? emptyDre(name, name)
+      let counted = false
+      for (const it of o.items) {
+        const total = Number(it.total)
+        const unitCost = it.sku ? (costBy.get(normSku(it.sku)) ?? null) : null
+        if (unitCost === null) {
+          excluded.revenue += total
+          excluded.units += it.quantity
+          excluded.lines++
+          continue
+        }
+        const tax = taxRateFor(it.sku, null, rates, cfg.taxPct, cfg.useNfeTaxes)
+        const fee = fees && fees.feePct !== null ? round2((total * fees.feePct) / 100 + fees.feeFixed * it.quantity) : null
+        const r = lineContribution({ total, quantity: it.quantity, saleFee: fee }, { shippingPerUnit: 0, taxPct: tax.pct, unitCost, extraPct: cfg.extraFeePct, fixedCostPerSale: cfg.fixedCostPerSale, feePct: fees?.feePct ?? null })
+        addLine(d, r, it.quantity)
+        addProduct(normSku(it.sku!), it.name, r, it.quantity)
+        counted = true
+      }
+      if (counted) {
+        d.orders++
+        // Frete médio por venda informado na tarifa do marketplace (o que a loja paga).
+        if (fees?.shipping) {
+          d.shipping += fees.shipping
+          d.estimated = true
+        }
+      }
+      others.set(name, d)
+    }
+    const total = emptyDre('total', 'Todos os canais')
+    const rows = [ml, ...[...others.values()].sort((a, b) => b.gross - a.gross)].filter((d) => d.gross > 0 || d.ads > 0)
+    for (const d of rows) mergeDre(total, d)
+    const closed = rows.map((d) => ({ ...closeDre(d), result: salesResult(closeDre(d), target), feeSource: d.key === 'mercadolivre' ? 'real' : planCfg.manualFees[d.label] ? 'manual' : channelFeeKey(d.label) ? 'configurada' : 'nao_informada', manualFees: planCfg.manualFees[d.label] ?? null }))
+    const t = closeDre(total)
+    const below =
+      target === null
+        ? []
+        : [...products.values()]
+            .map(closeDre)
+            .filter((d) => d.contributionPct !== null && d.contributionPct < target)
+            .sort((a, b) => b.gross - a.gross)
+            .slice(0, 30)
+            .map((d) => ({ key: d.key, label: d.label, gross: d.gross, net: d.contribution, pct: d.contributionPct, units: d.units }))
+    return {
+      period: { key: period, label: p.label, from: p.from.toISOString(), to: p.to.toISOString() },
+      target,
+      total: { ...t, result: salesResult(t, target) },
+      channels: closed,
+      excluded: { revenue: round2(excluded.revenue), units: excluded.units, lines: excluded.lines },
+      below,
+    }
   }
 }
