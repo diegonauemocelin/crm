@@ -787,7 +787,7 @@ export class CotacaoService {
         deliveryDate: ok && q.deadlineDays !== null ? iso(addBusinessDays(p.quoteDate, q.deadlineDays)) : null,
         validUntil: null,
         rule: null,
-        warnings: ok ? ['Cotação online: valor informado pela API na hora; não é tabela do CRM e não fica como opção escolhida do pedido.'] : [],
+        warnings: ok ? [...(q.warning ? [`Aviso da transportadora: ${q.warning}`] : []), 'Cotação online: valor informado pela API na hora; não é tabela do CRM e não fica como opção escolhida do pedido.'] : [],
         expiredUsed: false,
         online: q.source,
       } satisfies QuoteResult

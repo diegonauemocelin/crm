@@ -18,3 +18,14 @@ describe('fretes: limite de peso por volume', () => {
     expect(heaviestVolume(undefined, 80, 0)).toBe(80)
   })
 })
+
+describe('fretes: SSW com aviso', () => {
+  it('aviso com valor (área de risco) não vira erro; a mensagem sai sem HTML', async () => {
+    const { parseSswQuote } = await import('../src/fretes/integracoes')
+    const inner = '<cotacao><erro>-1</erro><mensagem>&amp;nbsp;Entrega em &amp;aacute;rea de risco (opc 304).&lt;br&gt;</mensagem><totalFrete>161,67</totalFrete><prazo>5</prazo></cotacao>'
+    const soap = `<soap><return>${inner.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</return></soap>`
+    expect(parseSswQuote(soap)).toEqual({ price: 161.67, deadlineDays: 5, error: null, warning: 'Entrega em área de risco (opc 304).' })
+    const semValor = `<soap><return>${'<cotacao><erro>-1</erro><mensagem>Cliente nao possui tabela de frete negociada.</mensagem><totalFrete>0</totalFrete></cotacao>'.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</return></soap>`
+    expect(parseSswQuote(semValor)).toMatchObject({ price: null, error: 'Cliente nao possui tabela de frete negociada.' })
+  })
+})
