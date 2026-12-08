@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.15",
+      "date": "2026-12-08",
+      "title": "Novo texto do lembrete ao repassar contato ao vendedor",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Repassar contato ao vendedor: a observação em destaque agora é \"Lembrete: Sempre montar Cotação e encaminhar no Grupo!\"."
+        }
+      ]
+    },
+    {
       "version": "3.1.14",
       "date": "2026-12-07",
       "title": "CT-e das filiais na captura da SEFAZ",

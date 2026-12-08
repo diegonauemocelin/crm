@@ -36,7 +36,7 @@ describe('Enviar o contato do cliente ao vendedor', () => {
     const { svc, sent, starts, contacts, updates } = make()
     expect(await svc.sendClientToSeller(user as never, 'c1', 's1')).toEqual({ seller: 'Cleiton André', conversationId: 'c2' })
     expect(starts[0]).toEqual({ numberId: 'x', phone: '+5549999991111' })
-    expect(sent[0]).toEqual({ type: 'texto', text: 'Contato do cliente Antonio Maruchi (código 10234), enviado pela pré-venda.\n\n*Montar Cotação e encaminhar no Grupo*' })
+    expect(sent[0]).toEqual({ type: 'texto', text: 'Contato do cliente Antonio Maruchi (código 10234), enviado pela pré-venda.\n\n*Lembrete: Sempre montar Cotação e encaminhar no Grupo!*' })
     expect(sent[1]!.type).toBe('contato')
     expect(sent[1]!.text).toContain('Antonio Maruchi')
     // vendedor entra como colega: a resposta dele não vira lead nem pré-venda

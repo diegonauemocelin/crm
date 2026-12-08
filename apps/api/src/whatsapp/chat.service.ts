@@ -51,7 +51,7 @@ function mentionJids(m: { mentions: Prisma.JsonValue; text?: string | null }) {
 }
 
 /** Observação em destaque (negrito do WhatsApp) quando a pré-venda repassa um contato ao vendedor. */
-export const SELLER_QUOTE_NOTE = '*Montar Cotação e encaminhar no Grupo*'
+export const SELLER_QUOTE_NOTE = '*Lembrete: Sempre montar Cotação e encaminhar no Grupo!*'
 
 @Injectable()
 export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
