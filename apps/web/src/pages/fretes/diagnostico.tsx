@@ -27,6 +27,7 @@ import { money } from "@/lib/format";
 import { useActiveUnit } from "@/lib/fretes";
 import { cn } from "@/lib/utils";
 import { CarrierPicker } from "@/components/fretes/check-picker";
+import { SurchargeSuggestions } from "@/components/fretes/acrescimo-sugerido";
 
 type Action = "AJUSTAR" | "PEDIR" | "CONFERIR";
 type Finding = {
@@ -168,6 +169,7 @@ function Diagnostico() {
           </Button>
         ))}
       </div>
+      {active.ctx.data && <SurchargeSuggestions qs={qs.toString()} />}
       {q.isLoading || !active.ctx.data ? (
         <TableSkeleton />
       ) : q.error || !q.data ? (
