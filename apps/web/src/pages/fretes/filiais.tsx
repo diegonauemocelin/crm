@@ -160,6 +160,8 @@ interface OnlineView {
   jadlog: { enabled: boolean; hasToken: boolean; cnpj: string; account: string; contract: string; modalities: { code: number; name: string }[]; delivery: 'D' | 'R'; cubageFactor: number }
   rodonaves?: { enabled: boolean; hasPassword: boolean; user: string; cnpj: string; contactName: string; contactPhone: string }
   dhl?: { enabled: boolean; hasSecret: boolean; apiKey: string; accountNumber: string; sandbox: boolean; scope: DhlScope }
+  azul?: { enabled: boolean; hasPassword: boolean; email: string; sandbox: boolean; pickup: boolean; services: string[]; cubageFactor: number }
+  azulServices?: string[]
   ssw?: SswView
   /** Outras transportadoras do sistema SSW (ex.: Fabris). */
   sswMore?: SswView[]
@@ -184,7 +186,7 @@ function OnlineQuotes() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, Rodonaves, transportadoras do SSW (TW, Fabris…) e DHL Express
+          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, Rodonaves, Azul Cargo, transportadoras do SSW (TW, Fabris…) e DHL Express
         </CardTitle>
         <CardDescription>
           Ligadas, a cotação de frete também consulta essas APIs na hora e mostra os valores junto com as tabelas, para comparar. As chaves ficam criptografadas e nunca voltam para a tela.
@@ -198,6 +200,7 @@ function OnlineQuotes() {
             <BraspressForm v={d.braspress} editable={editable} saving={save.isPending} onSave={(b) => save.mutate({ braspress: b })} />
             {d.jadlog && <JadlogForm v={d.jadlog} editable={editable} saving={save.isPending} onSave={(j) => save.mutate({ jadlog: j })} />}
             {d.rodonaves && <RodonavesForm v={d.rodonaves} editable={editable} saving={save.isPending} onSave={(r) => save.mutate({ rodonaves: r })} />}
+            {d.azul && <AzulForm v={d.azul} services={d.azulServices ?? []} editable={editable} saving={save.isPending} onSave={(a) => save.mutate({ azul: a })} />}
             {d.ssw && <SswForm key={`ssw-0-${d.ssw.domain}`} v={d.ssw} editable={editable} saving={save.isPending} onSave={(x) => save.mutate({ ssw: { ...x, index: 0 } })} />}
             {(d.sswMore ?? []).map((x, i) => (
               <SswForm key={`ssw-${i + 1}-${x.domain}`} v={x} editable={editable} saving={save.isPending} onSave={(b) => save.mutate({ ssw: { ...b, index: i + 1 } })} onRemove={() => confirm(`Remover a ${x.name} das cotações pelo SSW?`) && save.mutate({ ssw: { index: i + 1, remove: true } })} />
@@ -524,6 +527,61 @@ function RodonavesForm({ v, editable, saving, onSave }: { v: NonNullable<OnlineV
           <Label htmlFor="rt-fone">Telefone do contato (com DDD)</Label>
           <Input id="rt-fone" inputMode="tel" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} disabled={!editable} />
         </div>
+      </div>
+      {editable && <SaveButtons enabled={v.enabled} saving={saving} onSave={(en) => onSave(body(en))} />}
+    </div>
+  )
+}
+
+function AzulForm({ v, services: all, editable, saving, onSave }: { v: NonNullable<OnlineView['azul']>; services: string[]; editable: boolean; saving: boolean; onSave: (b: Record<string, unknown>) => void }) {
+  const [email, setEmail] = useState(v.email)
+  const [password, setPassword] = useState('')
+  const [sandbox, setSandbox] = useState(v.sandbox)
+  const [pickup, setPickup] = useState(v.pickup)
+  const [services, setServices] = useState<string[]>(v.services)
+  const [cubage, setCubage] = useState(v.cubageFactor ? String(v.cubageFactor) : '')
+  const body = (enabled: boolean) => ({ enabled, email, sandbox, pickup, services, cubageFactor: Number(cubage.replace(',', '.')) || 0, ...(password.trim() ? { password: password.trim() } : {}) })
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium">Azul Cargo Express</p>
+        <StatusBadge enabled={v.enabled} configured={v.hasPassword} />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        API Integração Fácil da Azul. O acesso é pedido no site da Azul Cargo Express (rodapé › Serviços › Integração Fácil, com o recurso Cotação ligado), e o e-mail e a senha da API chegam por e-mail. A cotação mostra um preço e um prazo por serviço (Expresso, Standard, Ecomm…); o Premium não tem prazo. Entrega no domicílio.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="az-email">E-mail da API</Label>
+          <Input id="az-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!editable} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="az-pass">Senha da API {v.hasPassword && <span className="text-xs text-muted-foreground">••• (mantido; em branco mantém)</span>}</Label>
+          <Input id="az-pass" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!editable} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="az-cub">Fator de cubagem (kg/m³)</Label>
+          <Input id="az-cub" inputMode="decimal" placeholder="Vazio = a Azul calcula pelas medidas" value={cubage} onChange={(e) => setCubage(e.target.value)} disabled={!editable} />
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label>Serviços na cotação</Label>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {all.map((s) => (
+            <label key={s} className="flex items-center gap-1.5">
+              <input type="checkbox" disabled={!editable} checked={services.includes(s)} onChange={(e) => setServices((x) => (e.target.checked ? [...x, s] : x.filter((y) => y !== s)))} /> {s}
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">Nenhum marcado = todos os serviços que a Azul devolver para o trecho. Os _CORP são de contrato corporativo.</p>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={pickup} onChange={(e) => setPickup(e.target.checked)} disabled={!editable} /> Coleta na filial pela Azul (soma a taxa de coleta)
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={sandbox} onChange={(e) => setSandbox(e.target.checked)} disabled={!editable} /> Ambiente de homologação (testes)
+        </label>
       </div>
       {editable && <SaveButtons enabled={v.enabled} saving={saving} onSave={(en) => onSave(body(en))} />}
     </div>

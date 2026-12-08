@@ -136,6 +136,16 @@ class RodonavesDto {
   @IsOptional() @IsString() @MaxLength(30) contactPhone?: string
 }
 
+class AzulDto {
+  @IsOptional() @IsBoolean() enabled?: boolean
+  @IsOptional() @IsString() @MaxLength(120) email?: string
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(200) password?: string | null
+  @IsOptional() @IsBoolean() sandbox?: boolean
+  @IsOptional() @IsBoolean() pickup?: boolean
+  @IsOptional() @IsArray() @IsString({ each: true }) @MaxLength(20, { each: true }) services?: string[]
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1000) cubageFactor?: number
+}
+
 class DhlDto {
   @IsOptional() @IsBoolean() enabled?: boolean
   @IsOptional() @IsString() @MaxLength(120) apiKey?: string
@@ -183,6 +193,7 @@ class IntegrationsDto {
   @IsOptional() @IsObject() @ValidateNested() @Type(() => BraspressDto) braspress?: BraspressDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => JadlogDto) jadlog?: JadlogDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => RodonavesDto) rodonaves?: RodonavesDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => AzulDto) azul?: AzulDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => DhlDto) dhl?: DhlDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => SswDto) ssw?: SswDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => MelhorEnvioDto) melhorEnvio?: MelhorEnvioDto

@@ -31,6 +31,7 @@ export interface IntegrationsConfig {
   }
   jadlog?: JadlogConfig
   rodonaves?: RodonavesConfig
+  azul?: AzulConfig
   dhl?: DhlConfig
   ssw?: SswConfig
   /** Outras transportadoras que usam o SSW (ex.: Fabris), cada uma com o seu domínio, login e senha. */
@@ -60,6 +61,7 @@ export const DEFAULT_INTEGRATIONS: IntegrationsConfig = {
   braspress: { enabled: false, user: '', passwordEnc: null, modal: 'R' },
   jadlog: { enabled: false, tokenEnc: null, cnpj: '', account: '', contract: '', modalities: [], delivery: 'D', cubageFactor: 0 },
   rodonaves: { enabled: false, user: '', passwordEnc: null, cnpj: '', contactName: '', contactPhone: '' },
+  azul: { enabled: false, email: '', passwordEnc: null, sandbox: false, pickup: false, services: [], cubageFactor: 0 },
   dhl: { enabled: false, apiKey: '', apiSecretEnc: null, accountNumber: '', sandbox: false, scope: 'AMBOS' },
   ssw: { enabled: false, name: 'TW Transportes', domain: 'TWT', login: '', passwordEnc: null, cnpj: '', goods: 1 },
 }
@@ -199,7 +201,7 @@ export function packageOf(m: { realWeight: number; volumes?: { height?: number |
 }
 
 export interface OnlineQuote {
-  source: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'DHL' | 'SSW'
+  source: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'AZUL' | 'DHL' | 'SSW'
   serviceId: string
   carrier: string
   service: string
@@ -421,6 +423,101 @@ export function parseRodonaves(body: unknown): { price: number | null; protocol:
 export function rodonavesHint(msg: string): string {
   if (/destinat[aá]rio n[aã]o encontrado/i.test(msg)) return 'A Rodonaves não tem este destinatário (CPF/CNPJ) cadastrado e só cota para clientes da base dela. Peça o cadastro à unidade de vínculo da Rodonaves ou confira o CPF/CNPJ.'
   return msg
+}
+
+// ─────────── Azul Cargo Express (Integração Fácil) ───────────
+// Documentação oficial: ediapi.onlineapp.com.br/toolkit (OpenAPI "Integração Fácil Azul Logistica" v1). Autenticação:
+// POST /api/Autenticacao/AutenticarUsuario { Email, Senha } → Value = token (vale 8 horas). Cotação: POST
+// /api/Cotacao/Enviar → Value = lista de serviços (NomeServico, Total, Prazo, Taxas). Todo retorno vem como
+// { ErrorText, HasErrors, Value }.
+
+/** Azul Cargo Express: e-mail e senha da API (recebidos no cadastro do Integração Fácil), ambiente e opções da cotação. */
+export interface AzulConfig {
+  enabled: boolean
+  email: string
+  /** Senha da API (criptografada). */
+  passwordEnc: string | null
+  /** Ambiente de homologação (testes). */
+  sandbox: boolean
+  /** Coleta na filial pela Azul (TaxaColeta/Coleta); sem coleta = a carga é levada até a loja da Azul. */
+  pickup: boolean
+  /** Serviços que entram na cotação (EXPRESSO, STANDARD, ECOMM...); vazio = todos os que a API devolver. */
+  services: string[]
+  /** Fator de cubagem em kg/m³ informado pela Azul (PesoCubado); 0 = manda o peso real e as medidas. */
+  cubageFactor: number
+}
+
+export const DEFAULT_AZUL: AzulConfig = { enabled: false, email: '', passwordEnc: null, sandbox: false, pickup: false, services: [], cubageFactor: 0 }
+
+export const AZUL_BASE = { prod: 'https://ediapi.onlineapp.com.br/toolkit', sandbox: 'https://hmg.onlineapp.com.br/EDIv2_API_INTEGRACAO_Toolkit' } as const
+/** Serviços da Azul (nomes atuais da documentação). */
+export const AZUL_SERVICES = ['EXPRESSO', 'STANDARD', 'ECOMM', 'PREMIUM', 'EXPRESSO_CORP', 'STANDARD_CORP', 'ECOMM_CORP', 'PREMIUM_CORP'] as const
+
+/** Mensagem de erro do retorno padrão da Azul ({ ErrorText, HasErrors, Value }). */
+export function azulError(body: unknown): string | null {
+  if (typeof body === 'string') return body.trim() ? body.trim().slice(0, 200) : null
+  const b = (body ?? {}) as Record<string, unknown>
+  const t = [b.ErrorText, b.errorText, b.Message, b.message].find((x) => typeof x === 'string' && x.trim()) as string | undefined
+  return t ? t.trim().slice(0, 200) : null
+}
+
+/** Token da autenticação: Value (texto) quando HasErrors é false. */
+export function parseAzulToken(body: unknown): string | null {
+  const b = (body ?? {}) as Record<string, unknown>
+  if (b.HasErrors === true) return null
+  return typeof b.Value === 'string' && b.Value.trim() ? b.Value.trim() : null
+}
+
+/**
+ * Pedido de cotação (POST /api/Cotacao/Enviar): peso em kg e medidas em cm (a soma altura + largura + comprimento não
+ * pode ser menor que 45 cm). Entrega no domicílio; coleta conforme a configuração.
+ */
+export function azulBody(d: { token: string; from: string; to: string }, p: PackageInput, c: Pick<AzulConfig, 'pickup' | 'cubageFactor'>) {
+  const weight = Math.round(p.weightKg * 1000) / 1000
+  let { heightCm: h, widthCm: w, lengthCm: l } = p
+  if (h + w + l < 45) l = 45 - h - w
+  const m3 = p.cubicM3 && p.cubicM3 > 0 ? p.cubicM3 : (h * w * l) / 1_000_000
+  const cubed = c.cubageFactor > 0 ? Math.round(m3 * c.cubageFactor * 1000) / 1000 : weight
+  return {
+    Token: d.token,
+    BaseOrigem: '',
+    CEPOrigem: d.from.replace(/\D/g, ''),
+    BaseDestino: '',
+    CEPDestino: d.to.replace(/\D/g, ''),
+    PesoCubado: cubed,
+    PesoReal: weight,
+    Volume: 1,
+    ValorTotal: Math.round(p.value * 100) / 100,
+    Pedido: '',
+    SiglaServico: '',
+    TaxaColeta: c.pickup,
+    TipoEntrega: 'DOMICILIO',
+    Coleta: c.pickup,
+    Itens: [{ Volume: 1, Peso: weight, Altura: h, Comprimento: l, Largura: w }],
+  }
+}
+
+/** Resposta da cotação: um serviço por item (Total e Prazo; o Premium não tem prazo). Filtra pelos serviços escolhidos. */
+export function parseAzulQuote(body: unknown, services: string[] = []): OnlineQuote[] {
+  const b = (body ?? {}) as Record<string, unknown>
+  const list = Array.isArray(b.Value) ? (b.Value as Record<string, unknown>[]) : []
+  const want = services.map((x) => x.toUpperCase())
+  return list
+    .filter((s) => !want.length || want.includes(String(s.NomeServico ?? '').trim().toUpperCase()))
+    .map((s) => {
+      const name = String(s.NomeServico ?? '').trim().slice(0, 60) || 'Azul'
+      const price = money(s.Total)
+      const days = Number(s.Prazo)
+      return {
+        source: 'AZUL' as const,
+        serviceId: name,
+        carrier: 'Azul Cargo',
+        service: name,
+        price: price !== null && price > 0 ? price : null,
+        deadlineDays: Number.isFinite(days) && days > 0 ? Math.round(days) : null,
+        error: price !== null && price > 0 ? null : 'Sem preço para este serviço.',
+      }
+    })
 }
 
 // ─────────── DHL Express (MyDHL API) ───────────
