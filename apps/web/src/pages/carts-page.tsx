@@ -32,6 +32,7 @@ type View = (typeof VIEWS)[number]['id']
 const ALL = '__all__'
 const CONTACT_TONE: Record<ContactStatus, string> = {
   PENDENTE: 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+  CAMPANHA: 'border-violet-500/40 bg-violet-500/10 text-violet-800 dark:text-violet-300',
   CONTATADO: 'border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300',
   RECUPERADO: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
   PERDIDO: 'text-muted-foreground',

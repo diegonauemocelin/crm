@@ -478,13 +478,23 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
    * quando o cliente já comprou ou quando o modelo mostra o carrinho e não há produtos. O cupom é o informado no
    * próprio e-mail (criado à mão na Magazord).
    */
-  private async cartEmail(run: AutomationRun, s: Extract<Step, { type: 'enviar_email' }>, ctx: Record<string, unknown>): Promise<{ stop?: { kind: 'pulado' | 'erro'; message: string }; cart?: CartContent | null; vars?: Partial<Record<CartVar, string>> }> {
+  private async cartEmail(run: AutomationRun, s: Extract<Step, { type: 'enviar_email' }>, ctx: Record<string, unknown>): Promise<{ stop?: { kind: 'pulado' | 'erro'; message: string }; cart?: CartContent | null; vars?: Partial<Record<CartVar, string>>; externalId?: string }> {
     const uses = await this.email.templateUses(run.tenantId, s.templateId)
     if (!uses.cart && !uses.link) return {}
     const info = await this.magazord.cartForEmail(run.tenantId, run.leadId, typeof ctx.carrinho === 'string' ? ctx.carrinho : null).catch(() => null)
     if (info?.purchased) return { stop: { kind: 'pulado', message: 'O cliente já finalizou a compra deste carrinho: e-mail não enviado.' } }
     if (!info?.content.items.length) return { stop: { kind: 'pulado', message: 'Sem carrinho com produtos para mostrar: e-mail não enviado.' } }
-    return { cart: info.content, vars: { link_carrinho: info.content.url ?? '' } }
+    return { cart: info.content, vars: { link_carrinho: info.content.url ?? '' }, externalId: info.externalId }
+  }
+
+  /** Mensagem da campanha de carrinho abandonado enviada: o carrinho fica "Campanha enviada" na tela de carrinhos. */
+  private async markCart(run: AutomationRun, a: Automation, ctx: Record<string, unknown>, channel: 'e-mail' | 'WhatsApp', externalId?: string | null) {
+    const type = String((a.trigger as { type?: unknown } | null)?.type ?? '')
+    if (!externalId && typeof ctx.carrinho !== 'string' && !['carrinho', 'carrinho_abandonado', 'checkout'].includes(type)) return
+    const when = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })
+    await this.magazord
+      .markCartCampaign(run.tenantId, run.leadId, externalId ?? (typeof ctx.carrinho === 'string' ? ctx.carrinho : null), `Campanha "${a.name}": ${channel} enviado em ${when}.`, `Automação: ${a.name}`)
+      .catch(() => undefined)
   }
 
   async enroll(a: Automation, leadId: string, context: Record<string, unknown>) {
@@ -621,6 +631,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
             return
           }
           if (r.recipientId) ctx.lastEmailRecipientId = r.recipientId
+          if (r.status === 'enviado' && prep.cart) await this.markCart(run, a, ctx, 'e-mail', prep.externalId)
           await this.log(run, s.id, r.status === 'enviado' ? 'email' : r.status === 'pulado' ? 'pulado' : 'erro', r.message)
           stepId = node.next
           break
@@ -738,6 +749,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       return void (await this.log(run, s.id, 'erro', `WhatsApp não enviado: ${(err as Error).message}`)), 'ok'
     }
     await this.prisma.leadEvent.create({ data: { tenantId: run.tenantId, leadId: run.leadId, type: 'automacao', title: `Automação "${a.name}": WhatsApp enviado (${number.name})`.slice(0, 300), data: { automacao: a.id } } })
+    await this.markCart(run, a, ctx, 'WhatsApp')
     await this.log(run, s.id, 'whatsapp', `WhatsApp enviado pelo número ${number.name}${recordId ? ' e pré-venda aberta' : s.openRecord ? ' (já havia pré-venda aberta nas últimas 24 h)' : ''}.`)
     return 'ok'
   }

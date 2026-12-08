@@ -11,7 +11,7 @@ import { type CartItem, cartMessage } from './magazord'
 import { MagazordService } from './magazord.service'
 
 export type CartView = 'abandonados' | 'checkout' | 'recuperados' | 'todos'
-export const CONTACT_STATUSES = ['PENDENTE', 'CONTATADO', 'RECUPERADO', 'PERDIDO'] as const
+export const CONTACT_STATUSES = ['PENDENTE', 'CAMPANHA', 'CONTATADO', 'RECUPERADO', 'PERDIDO'] as const
 export type ContactStatus = (typeof CONTACT_STATUSES)[number]
 
 export interface CartFilters {
