@@ -34,6 +34,17 @@ import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } fro
 import { carrierIdsOf } from './filtro-transportadoras'
 import { type Learned, learnDeadlines, learnedFor } from './prazo-real'
 
+/** Tabelas conferidas com a transportadora (controle interno, marcado à mão). Chave: id da tabela ou online:<fonte>:<opção>. */
+const CHECKED_KEY = 'fretes.tabelas_conferidas'
+interface CheckedTable {
+  label: string
+  by: string
+  at: string
+  /** AAAA-MM-DD; depois disso o selo some (conferir de novo). */
+  until: string | null
+  note: string | null
+}
+
 const ONLINE_LABEL: Record<OnlineQuote['source'], string> = {
   CORREIOS: 'Correios (contrato) · cotação online',
   BRASPRESS: 'Braspress · cotação online',
@@ -397,6 +408,35 @@ export class CotacaoService {
     assertCan(user, 'fretes_cotacao', 'create')
     // Só as medidas escolhem a caixa: o peso máximo não limita (saiu da tela; valores antigos ficam sem efeito).
     return suggestBox(items, (await this.boxes(user.tenantId)).map((b) => ({ ...b, maxWeight: null })))
+  }
+
+  // ---------- Tabela conferida (controle interno) ----------
+
+  /** Tabelas e cotações online marcadas à mão como conferidas com a transportadora (só as ainda válidas). */
+  async checkedTables(user: AuthUser) {
+    assertCan(user, 'fretes_cotacao', 'view')
+    const all = await this.settings.get<Record<string, CheckedTable>>(user.tenantId, CHECKED_KEY, {})
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+    return Object.fromEntries(Object.entries(all).filter(([, v]) => !v.until || v.until >= today))
+  }
+
+  /** Marca (ou desmarca) a tabela como conferida: quem, quando, até quando e a observação. */
+  async setCheckedTable(user: AuthUser, d: { key: string; label: string; until?: string | null; note?: string | null; remove?: boolean }, ctx: RequestCtx) {
+    assertCan(user, 'fretes_tabelas', 'edit')
+    const key = d.key.trim().slice(0, 200)
+    if (!key) throw new BadRequestException('Tabela inválida.')
+    const all = await this.settings.get<Record<string, CheckedTable>>(user.tenantId, CHECKED_KEY, {})
+    if (d.remove) delete all[key]
+    else {
+      const until = d.until && /^\d{4}-\d{2}-\d{2}$/.test(d.until) ? d.until : `${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(0, 4)}-12-31`
+      all[key] = { label: d.label.trim().slice(0, 160), by: user.name.slice(0, 120), at: new Date().toISOString(), until, note: d.note?.trim().slice(0, 300) || null }
+    }
+    // Limpa as vencidas há mais de um ano.
+    const old = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10)
+    for (const [k, v] of Object.entries(all)) if (v.until && v.until < old) delete all[k]
+    await this.settings.set(user.tenantId, CHECKED_KEY, all)
+    await this.audit.byUser(user, ctx, d.remove ? 'frete.tabela_conferida_removida' : 'frete.tabela_conferida', 'settings', CHECKED_KEY, { tabela: d.label, ate: all[key]?.until ?? null })
+    return this.checkedTables(user)
   }
 
   async campaigns(tenantId: string): Promise<FreightCampaign[]> {
