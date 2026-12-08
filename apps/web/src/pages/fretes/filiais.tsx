@@ -156,13 +156,25 @@ const INTEGRATIONS = [
 interface OnlineView {
   melhorEnvio: { enabled: boolean; hasToken: boolean; email: string; sandbox: boolean; services: number[] }
   correios: { enabled: boolean; user: string; hasAccessCode: boolean; postCard: string; products: { code: string; name: string }[] }
-  braspress: { enabled: boolean; user: string; hasPassword: boolean; modal: 'R' | 'A' }
+  braspress: { enabled: boolean; user: string; hasPassword: boolean; modal: 'R' | 'A'; units?: { unitId: string; user: string; hasPassword: boolean }[] }
   jadlog: { enabled: boolean; hasToken: boolean; cnpj: string; account: string; contract: string; modalities: { code: number; name: string }[]; delivery: 'D' | 'R'; cubageFactor: number }
   rodonaves?: { enabled: boolean; hasPassword: boolean; user: string; cnpj: string; contactName: string; contactPhone: string }
   dhl?: { enabled: boolean; hasSecret: boolean; apiKey: string; accountNumber: string; sandbox: boolean; scope: DhlScope }
+  azul?: { enabled: boolean; hasPassword: boolean; email: string; sandbox: boolean; pickup: boolean; services: string[]; cubageFactor: number; emission?: AzulEmission }
+  azulServices?: string[]
   ssw?: SswView
   /** Outras transportadoras do sistema SSW (ex.: Fabris). */
   sswMore?: SswView[]
+}
+interface AzulEmission {
+  payment: 'PP' | 'CC' | 'PX'
+  account: string
+  nature: string
+  handling: 'NOR' | 'VUN' | 'PER'
+  ownInsurance: boolean
+  policy: string
+  insurer: string
+  originBases: Record<string, string>
 }
 type SswView = { enabled: boolean; hasPassword: boolean; name: string; domain: string; login: string; cnpj: string; goods: number }
 
@@ -184,7 +196,7 @@ function OnlineQuotes() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, Rodonaves, transportadoras do SSW (TW, Fabris…) e DHL Express
+          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, Rodonaves, Azul Cargo, transportadoras do SSW (TW, Fabris…) e DHL Express
         </CardTitle>
         <CardDescription>
           Ligadas, a cotação de frete também consulta essas APIs na hora e mostra os valores junto com as tabelas, para comparar. As chaves ficam criptografadas e nunca voltam para a tela.
@@ -196,8 +208,10 @@ function OnlineQuotes() {
             <MelhorEnvioForm v={d.melhorEnvio} editable={editable} saving={save.isPending} onSave={(m) => save.mutate({ melhorEnvio: m })} />
             <CorreiosForm v={d.correios} editable={editable} saving={save.isPending} onSave={(c) => save.mutate({ correios: c })} />
             <BraspressForm v={d.braspress} editable={editable} saving={save.isPending} onSave={(b) => save.mutate({ braspress: b })} />
+            <BraspressUnits v={d.braspress} editable={editable} saving={save.isPending} onSave={(u) => save.mutate({ braspress: { unit: u } })} />
             {d.jadlog && <JadlogForm v={d.jadlog} editable={editable} saving={save.isPending} onSave={(j) => save.mutate({ jadlog: j })} />}
             {d.rodonaves && <RodonavesForm v={d.rodonaves} editable={editable} saving={save.isPending} onSave={(r) => save.mutate({ rodonaves: r })} />}
+            {d.azul && <AzulForm v={d.azul} services={d.azulServices ?? []} editable={editable} saving={save.isPending} onSave={(a) => save.mutate({ azul: a })} />}
             {d.ssw && <SswForm key={`ssw-0-${d.ssw.domain}`} v={d.ssw} editable={editable} saving={save.isPending} onSave={(x) => save.mutate({ ssw: { ...x, index: 0 } })} />}
             {(d.sswMore ?? []).map((x, i) => (
               <SswForm key={`ssw-${i + 1}-${x.domain}`} v={x} editable={editable} saving={save.isPending} onSave={(b) => save.mutate({ ssw: { ...b, index: i + 1 } })} onRemove={() => confirm(`Remover a ${x.name} das cotações pelo SSW?`) && save.mutate({ ssw: { index: i + 1, remove: true } })} />
@@ -345,7 +359,7 @@ function BraspressForm({ v, editable, saving, onSave }: { v: OnlineView['braspre
         <p className="font-medium">Braspress</p>
         <Badge variant="outline" className={v.enabled ? 'border-[#0ca30c]/50 text-[#006300] dark:text-[#0ca30c]' : 'text-muted-foreground'}>{v.enabled ? 'Ligado' : v.hasPassword ? 'Desligado' : 'Não conectado'}</Badge>
       </div>
-      <p className="text-xs text-muted-foreground">Usuário e senha da API de cotação, pedidos à Braspress (não é o login do site). A cotação usa o CNPJ da filial de origem e precisa do CPF/CNPJ do destinatário na cotação.</p>
+      <p className="text-xs text-muted-foreground">Usuário e senha da API de cotação, pedidos à Braspress (não é o login do site). Este é o login geral; cada filial pode ter o seu logo abaixo. A cotação usa o CNPJ da filial de origem e precisa do CPF/CNPJ do destinatário na cotação.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="br-user">Usuário da API</Label>
@@ -371,6 +385,57 @@ function BraspressForm({ v, editable, saving, onSave }: { v: OnlineView['braspre
           <Button variant="outline" disabled={saving} onClick={() => onSave(body(!v.enabled))}>
             {v.enabled ? 'Desligar' : 'Salvar e ligar'}
           </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Login da API da Braspress por filial: a Braspress dá um usuário para cada CNPJ. */
+function BraspressUnits({ v, editable, saving, onSave }: { v: OnlineView['braspress']; editable: boolean; saving: boolean; onSave: (u: Record<string, unknown>) => void }) {
+  const ctx = useFreightContext()
+  const units = (ctx.data?.units ?? []).filter((u) => u.active)
+  if (!units.length) return null
+  return (
+    <div className="space-y-2 rounded-md border p-3">
+      <p className="font-medium">Braspress: login por filial</p>
+      <p className="text-xs text-muted-foreground">A Braspress dá um usuário da API para cada CNPJ. A cotação usa o login da filial de origem; filial sem login aqui usa o login geral de cima.</p>
+      <div className="space-y-2">
+        {units.map((u) => (
+          <BraspressUnitRow key={u.id} unit={u} login={(v.units ?? []).find((x) => x.unitId === u.id)} editable={editable} saving={saving} onSave={onSave} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function BraspressUnitRow({ unit, login, editable, saving, onSave }: { unit: FreightUnit; login?: { user: string; hasPassword: boolean }; editable: boolean; saving: boolean; onSave: (u: Record<string, unknown>) => void }) {
+  const [user, setUser] = useState(login?.user ?? '')
+  const [password, setPassword] = useState('')
+  return (
+    <div className="grid items-end gap-2 sm:grid-cols-[1.2fr_1fr_1fr_auto]">
+      <div className="text-sm">
+        <span className="font-medium">{unit.name}</span>
+        <span className="block text-xs text-muted-foreground">{unit.cnpj ? maskCnpj(unit.cnpj) : 'sem CNPJ'}{login?.hasPassword ? ' · login próprio' : ' · usa o login geral'}</span>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`brf-u-${unit.id}`} className="text-xs">Usuário da API</Label>
+        <Input id={`brf-u-${unit.id}`} value={user} placeholder="Ex.: CNPJ_PRD" onChange={(e) => setUser(e.target.value)} disabled={!editable} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`brf-p-${unit.id}`} className="text-xs">Senha da API {login?.hasPassword && <span className="text-muted-foreground">(em branco mantém)</span>}</Label>
+        <Input id={`brf-p-${unit.id}`} type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!editable} />
+      </div>
+      {editable && (
+        <div className="flex gap-1">
+          <Button size="sm" disabled={saving || !user.trim() || (!password.trim() && !login?.hasPassword)} onClick={() => (onSave({ unitId: unit.id, user, ...(password.trim() ? { password: password.trim() } : {}) }), setPassword(''))}>
+            Salvar
+          </Button>
+          {login && (
+            <Button size="sm" variant="ghost" className="text-destructive" disabled={saving} onClick={() => confirm(`Apagar o login da Braspress da filial ${unit.name}? Ela passa a usar o login geral.`) && onSave({ unitId: unit.id, remove: true })}>
+              Apagar
+            </Button>
+          )}
         </div>
       )}
     </div>
@@ -526,6 +591,138 @@ function RodonavesForm({ v, editable, saving, onSave }: { v: NonNullable<OnlineV
         </div>
       </div>
       {editable && <SaveButtons enabled={v.enabled} saving={saving} onSave={(en) => onSave(body(en))} />}
+    </div>
+  )
+}
+
+function AzulForm({ v, services: all, editable, saving, onSave }: { v: NonNullable<OnlineView['azul']>; services: string[]; editable: boolean; saving: boolean; onSave: (b: Record<string, unknown>) => void }) {
+  const [email, setEmail] = useState(v.email)
+  const [password, setPassword] = useState('')
+  const [sandbox, setSandbox] = useState(v.sandbox)
+  const [pickup, setPickup] = useState(v.pickup)
+  const [services, setServices] = useState<string[]>(v.services)
+  const [cubage, setCubage] = useState(v.cubageFactor ? String(v.cubageFactor) : '')
+  const body = (enabled: boolean) => ({ enabled, email, sandbox, pickup, services, cubageFactor: Number(cubage.replace(',', '.')) || 0, ...(password.trim() ? { password: password.trim() } : {}) })
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium">Azul Cargo Express</p>
+        <StatusBadge enabled={v.enabled} configured={v.hasPassword} />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        API Integração Fácil da Azul. O acesso é pedido no site da Azul Cargo Express (rodapé › Serviços › Integração Fácil, com o recurso Cotação ligado), e o e-mail e a senha da API chegam por e-mail. A cotação mostra um preço e um prazo por serviço (Expresso, Standard, Ecomm…); o Premium não tem prazo. Entrega no domicílio.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="az-email">E-mail da API</Label>
+          <Input id="az-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!editable} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="az-pass">Senha da API {v.hasPassword && <span className="text-xs text-muted-foreground">••• (mantido; em branco mantém)</span>}</Label>
+          <Input id="az-pass" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!editable} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="az-cub">Fator de cubagem (kg/m³)</Label>
+          <Input id="az-cub" inputMode="decimal" placeholder="Vazio = a Azul calcula pelas medidas" value={cubage} onChange={(e) => setCubage(e.target.value)} disabled={!editable} />
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label>Serviços na cotação</Label>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {all.map((s) => (
+            <label key={s} className="flex items-center gap-1.5">
+              <input type="checkbox" disabled={!editable} checked={services.includes(s)} onChange={(e) => setServices((x) => (e.target.checked ? [...x, s] : x.filter((y) => y !== s)))} /> {s}
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">Nenhum marcado = todos os serviços que a Azul devolver para o trecho. Os _CORP são de contrato corporativo.</p>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={pickup} onChange={(e) => setPickup(e.target.checked)} disabled={!editable} /> Coleta na filial pela Azul (soma a taxa de coleta)
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={sandbox} onChange={(e) => setSandbox(e.target.checked)} disabled={!editable} /> Ambiente de homologação (testes)
+        </label>
+      </div>
+      {editable && <SaveButtons enabled={v.enabled} saving={saving} onSave={(en) => onSave(body(en))} />}
+      {v.hasPassword && <AzulEmissionForm e={v.emission} editable={editable} saving={saving} onSave={(emission) => onSave({ emission })} />}
+    </div>
+  )
+}
+
+/** Emissão da minuta e etiqueta da Azul (botão Gerar etiqueta na cotação). */
+function AzulEmissionForm({ e, editable, saving, onSave }: { e?: AzulEmission; editable: boolean; saving: boolean; onSave: (b: AzulEmission) => void }) {
+  const ctx = useFreightContext()
+  const units = (ctx.data?.units ?? []).filter((u) => u.active)
+  const [f, setF] = useState<AzulEmission>(e ?? { payment: 'PX', account: '', nature: 'PEÇAS AUTOMOTIVAS', handling: 'NOR', ownInsurance: false, policy: '', insurer: '', originBases: {} })
+  const set = (p: Partial<AzulEmission>) => setF((x) => ({ ...x, ...p }))
+  return (
+    <div className="space-y-3 border-t pt-3">
+      <p className="text-sm font-medium">Etiqueta de envio (emissão da minuta)</p>
+      <p className="text-xs text-muted-foreground">
+        Na cotação, a opção da Azul ganha o botão Gerar etiqueta: com o XML da NF-e, o CRM emite a minuta (AWB) na Azul e imprime uma etiqueta 10 x 15 cm por volume. A emissão começa liberada só em homologação; a Azul libera a produção depois de validar uma minuta de teste (Logística e Fretes › Etiquetas Azul › JSON, para api.toolkit@voeazul.com.br).
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="az-pay">Cobrança do frete</Label>
+          <select id="az-pay" className="h-9 w-full rounded-md border bg-transparent px-2" value={f.payment} onChange={(x) => set({ payment: x.target.value as AzulEmission['payment'] })} disabled={!editable}>
+            <option value="PX">Conta corrente na Azul (PX)</option>
+            <option value="PP">Pagamento na origem (PP)</option>
+            <option value="CC">Pagamento no destino (CC)</option>
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="az-acc">CNPJ da conta corrente</Label>
+          <Input id="az-acc" inputMode="numeric" placeholder="Vazio = CNPJ da filial" value={f.account} onChange={(x) => set({ account: x.target.value })} disabled={!editable || f.payment !== 'PX'} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="az-nat">Natureza do produto</Label>
+          <Input id="az-nat" value={f.nature} onChange={(x) => set({ nature: x.target.value })} disabled={!editable} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="az-man">Manuseio</Label>
+          <select id="az-man" className="h-9 w-full rounded-md border bg-transparent px-2" value={f.handling} onChange={(x) => set({ handling: x.target.value as AzulEmission['handling'] })} disabled={!editable}>
+            <option value="NOR">Normal (NOR)</option>
+            <option value="VUN">Vulnerável (VUN)</option>
+            <option value="PER">Perecível (PER)</option>
+          </select>
+        </div>
+        <label className="flex items-center gap-2 self-end pb-2 text-sm">
+          <input type="checkbox" checked={f.ownInsurance} onChange={(x) => set({ ownInsurance: x.target.checked })} disabled={!editable} /> Seguro próprio cadastrado na Azul
+        </label>
+        {f.ownInsurance && (
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="az-apol">Apólice</Label>
+              <Input id="az-apol" value={f.policy} onChange={(x) => set({ policy: x.target.value })} disabled={!editable} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="az-seg">Seguradora</Label>
+              <Input id="az-seg" value={f.insurer} onChange={(x) => set({ insurer: x.target.value })} disabled={!editable} />
+            </div>
+          </div>
+        )}
+      </div>
+      {units.length > 0 && (
+        <div className="space-y-1.5">
+          <Label>Loja Azul de origem de cada filial (sigla)</Label>
+          <div className="grid gap-2 sm:grid-cols-4">
+            {units.map((u) => (
+              <div key={u.id} className="space-y-1">
+                <span className="text-xs text-muted-foreground">{u.name}</span>
+                <Input value={f.originBases[u.id] ?? ''} maxLength={10} placeholder="Ex.: sigla da loja" onChange={(x) => set({ originBases: { ...f.originBases, [u.id]: x.target.value.toUpperCase() } })} disabled={!editable} />
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">Em branco, a etiqueta sugere a loja da Azul mais perto do CEP da filial (dá para trocar na hora).</p>
+        </div>
+      )}
+      {editable && (
+        <Button size="sm" disabled={saving} onClick={() => onSave(f)}>
+          {saving && <Loader2Icon className="animate-spin" aria-hidden />} Salvar emissão
+        </Button>
+      )}
     </div>
   )
 }

@@ -22,6 +22,10 @@ const block = (xml: string, name: string) => {
   return m ? m[1]! : null
 }
 
+/** Leitura de campos do XML para outros módulos (ex.: participantes da minuta da Azul). */
+export const xmlTag = tag
+export const xmlBlock = block
+
 /** DTD e entidades nunca são aceitos (XXE): NF-e e eventos da SEFAZ não têm DOCTYPE. */
 export function unsafeXml(xml: string) {
   return /<!DOCTYPE|<!ENTITY/i.test(xml)

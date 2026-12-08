@@ -1,3 +1,4 @@
+import { AzulLabelButton, azulServiceOf } from '@/components/fretes/azul-etiqueta'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalculatorIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, RefreshCwIcon, MessageSquareTextIcon, SearchIcon, SparklesIcon, Trash2Icon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
 import { type FormEvent, Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
@@ -1897,6 +1898,11 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                         </button>
                       )}
                     </div>
+                    {r.online === 'AZUL' && r.status === 'OK' && quote.status !== 'CANCELADA' && (
+                      <Can module="fretes_cotacao" action="create">
+                        <AzulLabelButton quote={quote} service={azulServiceOf(r.quoteName)} deadlineDays={r.deadlineDays} />
+                      </Can>
+                    )}
                     {r.status === 'OK' && r.tableId && quote.status !== 'CANCELADA' && !selected && (
                       <Can module="fretes_cotacao" action="edit">
                         <Button size="sm" variant={isCheapest ? 'default' : 'outline'} onClick={() => setChoosing(r)}>
@@ -1997,6 +2003,11 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                         {r.warnings.length > 0 && <span className="block text-[11px] text-amber-700 dark:text-amber-300">{r.warnings.length} aviso(s)</span>}
                       </TableCell>
                       <TableCell className="text-right print:hidden">
+                        {r.online === 'AZUL' && r.status === 'OK' && quote.status !== 'CANCELADA' && (
+                          <Can module="fretes_cotacao" action="create">
+                            <AzulLabelButton quote={quote} service={azulServiceOf(r.quoteName)} deadlineDays={r.deadlineDays} />
+                          </Can>
+                        )}
                         {r.status === 'OK' && r.tableId && quote.status !== 'CANCELADA' && !selected && (
                           <Can module="fretes_cotacao" action="edit">
                             <Button size="sm" variant="outline" onClick={() => setChoosing(r)}>
