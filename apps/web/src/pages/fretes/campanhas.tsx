@@ -38,6 +38,10 @@ interface Campaign {
   agreementBase?: 'PERCENT_NF' | 'VALOR'
   /** ACORDO_CTE: onde valida o CT-e. */
   validateIn?: Place[]
+  /** ACRESCIMO de uma transportadora: o CRM recalcula o % todo dia e desliga quando ela cobra perto da tabela. */
+  autoAdjust?: boolean
+  autoAt?: string | null
+  autoNote?: string | null
 }
 
 const MODES: { value: Mode; label: string; hint: string }[] = [
@@ -219,6 +223,19 @@ export function FretesCampanhasPage() {
                       <Label htmlFor={`ta-${i}`}>Quando o frete da tabela passar de (R$)</Label>
                       <Input id={`ta-${i}`} inputMode="decimal" placeholder="Ex.: 150,00" value={c.tableAbove ?? ''} disabled={!editable} onChange={(e) => set(i, { tableAbove: Number(e.target.value.replace(/\./g, '').replace(',', '.')) || null })} />
                       <p className="text-xs text-muted-foreground">Até este valor o cliente paga o frete da tabela; acima, vale a campanha.</p>
+                    </div>
+                  )}
+                  {c.mode === 'ACRESCIMO' && (
+                    <div className="space-y-1 sm:col-span-4">
+                      <label className="flex items-center gap-2 text-sm">
+                        <Switch checked={!!c.autoAdjust} disabled={!editable || c.carrierIds.length !== 1} onCheckedChange={(v) => set(i, { autoAdjust: v })} /> Atualizar o % sozinho pelos CT-es
+                      </label>
+                      <p className="text-xs text-muted-foreground">
+                        {c.carrierIds.length !== 1
+                          ? 'Escolha uma transportadora só para o CRM acompanhar o que ela cobra.'
+                          : 'Todo dia (a partir das 6h) o CRM recalcula o % com os CT-es dos últimos 30 dias, até 50%, e desliga a campanha quando a transportadora passa a cobrar perto da tabela.'}
+                        {c.autoNote ? ` Último ajuste${c.autoAt ? ` (${c.autoAt.split('-').reverse().join('/')})` : ''}: ${c.autoNote}` : ''}
+                      </p>
                     </div>
                   )}
                   {c.mode === 'ACORDO_CTE' && (

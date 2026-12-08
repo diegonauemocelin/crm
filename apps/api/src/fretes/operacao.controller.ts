@@ -130,6 +130,13 @@ class DiagDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(7) @Max(365) dias?: number
 }
 
+class SurchargeDto {
+  @IsUUID() transportadora!: string
+  @Type(() => Number) @IsNumber() @Min(0.5) @Max(100) pct!: number
+  @IsOptional() @Matches(/^[A-Z]{2}$/) uf?: string
+  @IsOptional() @IsBoolean() auto?: boolean
+}
+
 class DiagFixDto {
   @IsUUID() transportadora!: string
   @IsString() @MaxLength(120) codigo!: string
@@ -381,6 +388,18 @@ export class FretesOperacaoController {
   @Get('ctes/diagnostico')
   diagnostico(@CurrentUser() user: AuthUser, @Query() q: DiagDto) {
     return this.ctes.diagnostico(user, { unitId: q.filial, carrierId: q.transportadora, days: q.dias })
+  }
+
+  /** Acréscimo provisório sugerido por transportadora (campanha de Reajuste até a tabela correta chegar). */
+  @Get('ctes/diagnostico/acrescimos')
+  acrescimos(@CurrentUser() user: AuthUser, @Query() q: DiagDto) {
+    return this.ctes.acrescimos(user, { unitId: q.filial, carrierId: q.transportadora, days: q.dias })
+  }
+
+  @Post('ctes/diagnostico/acrescimos')
+  @HttpCode(200)
+  criarAcrescimo(@CurrentUser() user: AuthUser, @Body() d: SurchargeDto, @ReqContext() ctx: RequestCtx) {
+    return this.ctes.criarAcrescimo(user, { carrierId: d.transportadora, pct: d.pct, uf: d.uf ?? null, auto: d.auto === true }, ctx)
   }
 
   /** Aplica a correção pronta de um achado do diagnóstico (recalculado aqui, não vem da tela) nas tabelas da transportadora. */
