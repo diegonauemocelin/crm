@@ -17,7 +17,7 @@ import { cleanText } from '../sugestoes/sugestoes'
 import { allowedUnits, assertCan, assertUnit, unitListWhere } from './acesso'
 import type { Pickup } from './coletas'
 import { cityKey, formatCep, normalizeCep, normalizeUf, ufByCep, validCnpj, validCpf } from './cep'
-import { addBusinessDays, calculate, isRedispatchCity, type CalcResult, matchRule, type Measures, measure, type Volume, weights } from './motor'
+import { addBusinessDays, calculate, heaviestVolume, isRedispatchCity, type CalcResult, matchRule, type Measures, measure, type Volume, weights } from './motor'
 import { componentsOf, ruleFromRow, settingsOf, todayUtc } from './tabelas.service'
 import type { ComponentDef } from './catalogo'
 import { FEE_LABEL, FEE_ORDER, type FeeCode } from './taxas'
@@ -603,9 +603,12 @@ export class CotacaoService {
       }
       if (t.personType !== 'AMBOS' && t.personType !== d.personType) return no('NAO_APLICAVEL', `Tabela só para ${t.personType === 'PF' ? 'pessoa física' : 'pessoa jurídica'}.`)
       if (t.goodsTypes.length && d.goodsType && !t.goodsTypes.includes(d.goodsType)) return no('NAO_APLICAVEL', `Tabela não vale para o tipo de mercadoria ${d.goodsType}.`)
-      const w = p.measures.realWeight
-      if (t.weightMin !== null && w < Number(t.weightMin)) return no('NAO_APLICAVEL', `Peso abaixo do mínimo da tabela (${Number(t.weightMin)} kg).`)
-      if (t.weightMax !== null && w > Number(t.weightMax)) return no('NAO_APLICAVEL', `Peso acima do máximo da tabela (${Number(t.weightMax)} kg).`)
+      // Faixa de peso por volume (ex.: até 70 kg cada): vale o volume mais pesado, não o total da carga.
+      const perVol = t.weightPerVolume
+      const w = perVol ? heaviestVolume(d.volumes, p.measures.realWeight, p.measures.quantity) : p.measures.realWeight
+      const unit = perVol ? ' por volume' : ''
+      if (t.weightMin !== null && w < Number(t.weightMin)) return no('NAO_APLICAVEL', `Peso${perVol ? ' do volume' : ''} abaixo do mínimo da tabela (${Number(t.weightMin)} kg${unit}).`)
+      if (t.weightMax !== null && w > Number(t.weightMax)) return no('NAO_APLICAVEL', `Peso${perVol ? ' do volume mais pesado' : ''} acima do máximo da tabela (${Number(t.weightMax)} kg${unit}).`)
       if (t.valueMin !== null && d.cargoValue < Number(t.valueMin)) return no('NAO_APLICAVEL', `Valor abaixo do mínimo da tabela (R$ ${Number(t.valueMin).toFixed(2)}).`)
       if (t.valueMax !== null && d.cargoValue > Number(t.valueMax)) return no('NAO_APLICAVEL', `Valor acima do máximo da tabela (R$ ${Number(t.valueMax).toFixed(2)}).`)
     }

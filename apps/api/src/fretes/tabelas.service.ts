@@ -42,6 +42,7 @@ export interface TableInput {
   usage?: string
   weightMin?: number | null
   weightMax?: number | null
+  weightPerVolume?: boolean
   valueMin?: number | null
   valueMax?: number | null
   loadType?: string
@@ -214,6 +215,7 @@ export class TabelasService implements OnApplicationBootstrap {
       usage: t.usage,
       weightMin: num(t.weightMin),
       weightMax: num(t.weightMax),
+      weightPerVolume: t.weightPerVolume,
       valueMin: num(t.valueMin),
       valueMax: num(t.valueMax),
       loadType: t.loadType,
@@ -332,6 +334,7 @@ export class TabelasService implements OnApplicationBootstrap {
       personType: pick(d.personType, PERSON_TYPES, 'AMBOS', 'Tipo de pessoa'),
       usage: pick(d.usage, USAGES, 'COTACAO_CONCILIACAO', 'Utilizada em'),
       weightMin: d.weightMin ?? null,
+      weightPerVolume: d.weightPerVolume === true,
       weightMax: d.weightMax ?? null,
       valueMin: d.valueMin ?? null,
       valueMax: d.valueMax ?? null,

@@ -250,6 +250,7 @@ class TableDto {
   @IsOptional() @IsString() usage?: string
   @IsOptional() @nullable @IsNumber() weightMin?: number | null
   @IsOptional() @nullable @IsNumber() weightMax?: number | null
+  @IsOptional() @IsBoolean() weightPerVolume?: boolean
   @IsOptional() @nullable @IsNumber() valueMin?: number | null
   @IsOptional() @nullable @IsNumber() valueMax?: number | null
   @IsOptional() @IsString() loadType?: string
