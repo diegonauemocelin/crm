@@ -113,7 +113,8 @@ function AzulLabelDialog({ quote, service, deadlineDays, onClose }: { quote: { i
         service,
         originBase: originBase.trim().toUpperCase(),
         destBase: destBase.trim().toUpperCase(),
-        volumes: quote.volumes.filter((v) => v.quantity > 0),
+        // Só os campos que a API aceita (o volume da cotação também tem o nome/rótulo).
+        volumes: quote.volumes.filter((v) => v.quantity > 0).map(({ quantity, weight, length, width, height }) => ({ quantity, weight, length, width, height })),
         ...(orderNumber.trim() ? { orderNumber: orderNumber.trim() } : {}),
         ...(deadlineDays ? { deadlineDays } : {}),
       }),
@@ -225,7 +226,7 @@ function BasePicker({ id, label, value, onChange, options, service }: { id: stri
           </option>
         ))}
       </datalist>
-      {options.length === 0 && <p className="text-[11px] text-muted-foreground">A Azul não listou unidades perto do CEP: informe a sigla.</p>}
+      {options.length === 0 && <p className="text-[11px] text-muted-foreground">A Azul não listou unidades na cidade nem no estado: informe a sigla.</p>}
     </div>
   )
 }

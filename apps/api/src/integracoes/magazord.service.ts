@@ -296,6 +296,19 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
    * Carrinho do lead para o e-mail: o do gatilho (quando a automação começou por um carrinho) ou o mais recente com
    * produtos. Itens com foto, preço e link do catálogo; link de volta para o carrinho (ou o site).
    */
+  /**
+   * A campanha (automação) mandou a mensagem do carrinho abandonado: o carrinho sai de "A contatar" e fica "Campanha
+   * enviada", com a nota de qual campanha e por onde. Carrinho que a equipe já tratou não muda.
+   */
+  async markCartCampaign(tenantId: string, leadId: string, externalId: string | null, note: string, by: string) {
+    const cart =
+      (externalId ? await this.prisma.ecommerceCart.findFirst({ where: { tenantId, leadId, externalId } }) : null) ??
+      (await this.prisma.ecommerceCart.findFirst({ where: { tenantId, leadId, itemCount: { gt: 0 }, status: { not: 3 } }, orderBy: [{ lastActivityAt: 'desc' }, { createdAt: 'desc' }] }))
+    if (!cart || (cart.contactStatus !== 'PENDENTE' && cart.contactStatus !== 'CAMPANHA')) return false
+    await this.prisma.ecommerceCart.update({ where: { id: cart.id }, data: { contactStatus: 'CAMPANHA', contactNote: note.slice(0, 500), contactedAt: new Date(), contactedBy: by.slice(0, 120) } })
+    return true
+  }
+
   async cartForEmail(tenantId: string, leadId: string, externalId?: string | null) {
     const cart =
       (externalId ? await this.prisma.ecommerceCart.findFirst({ where: { tenantId, leadId, externalId } }) : null) ??
@@ -633,8 +646,8 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
       update.lastSaleValue = total
     }
     await this.prisma.lead.update({ where: { id: leadId }, data: update })
-    // Recuperou um carrinho que a equipe tinha contatado.
-    await this.prisma.ecommerceCart.updateMany({ where: { tenantId, leadId, contactStatus: 'CONTATADO', lastActivityAt: { lte: orderedAt } }, data: { contactStatus: 'RECUPERADO' } })
+    // Recuperou um carrinho que a equipe contatou ou que a campanha (automação) alcançou.
+    await this.prisma.ecommerceCart.updateMany({ where: { tenantId, leadId, contactStatus: { in: ['CONTATADO', 'CAMPANHA'] }, lastActivityAt: { lte: orderedAt } }, data: { contactStatus: 'RECUPERADO' } })
     await this.scoring.rescore(tenantId, [leadId])
   }
 
@@ -695,7 +708,7 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
       items: items as unknown as Prisma.InputJsonValue,
       itemCount: items.reduce((n, i) => n + i.qty, 0),
       orderCode: c.pedido?.codigo ? String(c.pedido.codigo).slice(0, 60) : null,
-      ...(status === 3 && before?.contactStatus === 'CONTATADO' ? { contactStatus: 'RECUPERADO' } : {}),
+      ...(status === 3 && (before?.contactStatus === 'CONTATADO' || before?.contactStatus === 'CAMPANHA') ? { contactStatus: 'RECUPERADO' } : {}),
     }
     await this.prisma.ecommerceCart.upsert({ where: { tenantId_externalId: { tenantId, externalId } }, create: { tenantId, externalId, ...data }, update: data })
     if (leadId && data.checkoutStarted && status !== 3) await this.tracking.tagLead(leadId, ['checkout-iniciado'], [])

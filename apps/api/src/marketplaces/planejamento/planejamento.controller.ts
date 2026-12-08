@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import { Type } from 'class-transformer'
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator'
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, IsObject } from 'class-validator'
 import type { Response } from 'express'
 import { CurrentUser, ReqContext, type RequestCtx, RequirePermission } from '../../common/decorators'
 import type { AuthUser } from '../../common/types'
@@ -27,6 +27,13 @@ class PlanConfigDto {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsNumber() fullMinMarginPct?: number | null
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsNumber() @Min(0) storageCostPerUnitMonth?: number | null
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(15) @Max(365) stalledDays?: number
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber() @Min(0) @Max(95) targetMarginPct?: number | null
+  /** Tarifa manual por canal (validada e limpa no serviço: cleanManualFees). */
+  @ApiPropertyOptional() @IsOptional() @IsObject() manualFees?: Record<string, unknown>
+}
+
+class PlanResultQuery {
+  @ApiPropertyOptional() @IsOptional() @IsIn(['mes', 'mes_anterior', '30d', '7d']) periodo?: string
 }
 
 class PlanGoalQuery {
@@ -174,6 +181,13 @@ export class PlanejamentoController {
   @RequirePermission('marketplace_planejamento', 'view')
   competitorHistory(@CurrentUser() user: AuthUser, @Param() p: PlanItemParam) {
     return this.plan.competitorHistory(user, p.id)
+  }
+
+  /** Resultado das vendas de todos os canais: vendido, valor limpo e a porcentagem, contra a meta de margem. */
+  @Get('resultado')
+  @RequirePermission('marketplace_planejamento', 'view')
+  result(@CurrentUser() user: AuthUser, @Query() q: PlanResultQuery) {
+    return this.plan.result(user, q.periodo ?? 'mes')
   }
 
   @Get('dre')

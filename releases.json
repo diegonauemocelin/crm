@@ -2,6 +2,37 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.18",
+      "date": "2026-12-08",
+      "title": "Resultado das vendas, vigia de preço e campanha de carrinho abandonado",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Marketplaces › Visão geral: resultado das vendas de todos os canais, com o valor vendido, o valor limpo (o que sobra depois de tarifas, frete, Ads, impostos e custo das peças) e a porcentagem exata, contra a meta de 30%. Mostra cada canal, quanto falta para a meta e os produtos abaixo dela. Produto sem custo fica fora da conta."
+        },
+        {
+          "type": "melhoria",
+          "text": "Mercado Livre: o resultado e o DRE passam a usar o frete real que o Mercado Livre cobrou em cada envio (antes era a estimativa do anúncio). Canais sem tarifa automática podem ter a tarifa informada à mão."
+        },
+        {
+          "type": "novo",
+          "text": "Preços e promoções: vigia de preço. Escolha os anúncios; a cada 6 horas o CRM confere o lucro no preço do Mercado Livre, já descontando tudo, e, abaixo do mínimo (30% por padrão), sugere o preço novo e avisa no celular e no computador. O envio do preço é com um clique, com histórico e desfazer."
+        },
+        {
+          "type": "melhoria",
+          "text": "Carrinhos abandonados: quando a automação (campanha) manda o e-mail ou o WhatsApp do carrinho, ele passa para \"Campanha enviada\", com a campanha e a hora; se o cliente comprar, vira Recuperado."
+        },
+        {
+          "type": "melhoria",
+          "text": "Automações: o WhatsApp enviado pelos fluxos segue o intervalo aleatório entre mensagens de cada número (padrão de 2 a 10 minutos, ajustável na tela de Automações), como as outras campanhas, para não causar bloqueio."
+        },
+        {
+          "type": "correcao",
+          "text": "Etiqueta da Azul: o botão Emitir minuta não dá mais o erro do campo \"label\", e a escolha da loja da Azul lista as lojas da cidade e do estado quando não há loja perto do CEP."
+        }
+      ]
+    },
+    {
       "version": "3.1.17",
       "date": "2026-12-08",
       "title": "Azul Cargo: cotação online e etiqueta de envio; Braspress por filial",

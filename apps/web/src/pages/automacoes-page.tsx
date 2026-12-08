@@ -80,6 +80,7 @@ function AutomationList() {
                 {preset.isPending ? <Loader2Icon className="animate-spin" /> : <MessageCircleIcon />} Recuperar venda perdida
               </Button>
             )}
+            <WaGapButton editable={can('automacoes', 'edit')} />
             {can('automacoes', 'create') && (
               <Button onClick={() => setOpen(true)}>
                 <PlusIcon /> Novo fluxo
@@ -179,6 +180,55 @@ function AutomationList() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+/** Intervalo aleatório entre as mensagens automáticas de WhatsApp do mesmo número (contra bloqueio), como nas campanhas. */
+function WaGapButton({ editable }: { editable: boolean }) {
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const q = useQuery({ queryKey: ['automacoes', 'intervalo'], queryFn: () => api.get<{ min: number; max: number }>('/automacoes/whatsapp-intervalo') })
+  const [min, setMin] = useState('')
+  const [max, setMax] = useState('')
+  const save = useMutation({
+    mutationFn: () => api.put<{ min: number; max: number }>('/automacoes/whatsapp-intervalo', { min: Number(min) || q.data?.min || 2, max: Number(max) || q.data?.max || 10 }),
+    onSuccess: (r) => (toast.success(`Intervalo do WhatsApp: ${r.min} a ${r.max} minutos.`), void qc.invalidateQueries({ queryKey: ['automacoes', 'intervalo'] }), setOpen(false)),
+    onError: (err) => toast.error(errorMessage(err)),
+  })
+  return (
+    <>
+      <Button variant="outline" onClick={() => (setMin(String(q.data?.min ?? 2)), setMax(String(q.data?.max ?? 10)), setOpen(true))} title="Intervalo entre as mensagens de WhatsApp das automações">
+        <MessageCircleIcon /> WhatsApp: {q.data ? `${q.data.min}–${q.data.max} min` : '…'}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Intervalo entre as mensagens de WhatsApp</DialogTitle>
+            <DialogDescription>Como nas outras campanhas: entre uma mensagem automática e a próxima do mesmo número, o CRM espera um tempo aleatório nesta faixa, para não parecer disparo em massa e evitar bloqueio. Quem está na fila recebe na vez dele.</DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="gap-min">Mínimo (minutos)</Label>
+              <Input id="gap-min" inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ''))} disabled={!editable} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="gap-max">Máximo (minutos)</Label>
+              <Input id="gap-max" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ''))} disabled={!editable} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              Fechar
+            </Button>
+            {editable && (
+              <Button disabled={save.isPending} onClick={() => save.mutate()}>
+                {save.isPending && <Loader2Icon className="animate-spin" />} Salvar
+              </Button>
+            )}
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

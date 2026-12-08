@@ -1,9 +1,9 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import { Transform, Type } from 'class-transformer'
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator'
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator'
 import { CurrentUser, ReqContext, type RequestCtx, RequirePermission } from '../../common/decorators'
 import type { AuthUser } from '../../common/types'
 import { type CouponInput, TIP_FILTERS, type TipFilter } from './margem'
@@ -74,9 +74,20 @@ class PrecosBulkCostDto {
   @ApiProperty() @IsNumber() @Min(0) @Max(10_000_000) valor!: number
 }
 
+class PrecosWatchAddDto {
+  @ApiProperty() @ValidateNested() @Type(() => PrecosSelectionDto) selecao!: PrecosSelectionDto
+  /** Lucro mínimo (% do preço de venda); vazio = a meta de margem do Planejamento. */
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber() @Min(0) @Max(90) lucroMinimo?: number | null
+}
+
+class PrecosWatchUpdateDto {
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber() @Min(0) @Max(90) lucroMinimo?: number | null
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() ativo?: boolean
+}
+
 class PrecosActionDto {
   @ApiProperty() @IsIn(['preco', 'promocao', 'encerrar_promocao']) tipo!: PriceAction['tipo']
-  @ApiPropertyOptional() @IsOptional() @IsIn(['valor', 'percentual', 'margem', 'sugerido', 'preco']) modo?: string
+  @ApiPropertyOptional() @IsOptional() @IsIn(['valor', 'percentual', 'margem', 'margem_venda', 'sugerido', 'preco']) modo?: string
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(-99) @Max(10_000_000) valor?: number
   @ApiPropertyOptional() @IsOptional() @Matches(DAY) inicio?: string
   @ApiPropertyOptional() @IsOptional() @Matches(DAY) fim?: string
@@ -137,7 +148,7 @@ const toQuery = (q: { busca?: string; situacao?: string; full?: string; promocao
 
 function toAction(a: PrecosActionDto): PriceAction {
   if (a.tipo === 'preco') {
-    if (!['valor', 'percentual', 'margem', 'sugerido'].includes(a.modo ?? '')) throw new BadRequestException('Escolha como mudar o preço.')
+    if (!['valor', 'percentual', 'margem', 'margem_venda', 'sugerido'].includes(a.modo ?? '')) throw new BadRequestException('Escolha como mudar o preço.')
     if (a.modo !== 'sugerido' && typeof a.valor !== 'number') throw new BadRequestException('Informe o valor.')
     return { tipo: 'preco', modo: a.modo as 'valor', valor: a.valor }
   }
@@ -206,6 +217,52 @@ export class PrecosController {
   @RequirePermission('marketplace_precos', 'edit')
   setCost(@CurrentUser() user: AuthUser, @Body() dto: PrecosCostDto, @ReqContext() ctx: RequestCtx) {
     return this.precos.setCost(user, dto.sku, dto.cost ?? null, ctx)
+  }
+
+  // ---------- Vigia de preço ----------
+
+  @Get('vigia')
+  @RequirePermission('marketplace_precos', 'view')
+  watchList(@CurrentUser() user: AuthUser) {
+    return this.precos.watchList(user)
+  }
+
+  @Post('vigia')
+  @HttpCode(200)
+  @RequirePermission('marketplace_precos', 'edit')
+  watchAdd(@CurrentUser() user: AuthUser, @Body() dto: PrecosWatchAddDto, @ReqContext() ctx: RequestCtx) {
+    const s = dto.selecao
+    return this.precos.watchAdd(user, { ids: s.ids, todos: s.todos, filtro: s.filtro ? toQuery(s.filtro) : undefined }, dto.lucroMinimo ?? null, ctx)
+  }
+
+  @Post('vigia/conferir')
+  @HttpCode(200)
+  @RequirePermission('marketplace_precos', 'edit')
+  watchRun(@CurrentUser() user: AuthUser) {
+    return this.precos.watchRunNow(user)
+  }
+
+  @Put('vigia/:itemId')
+  @RequirePermission('marketplace_precos', 'edit')
+  watchUpdate(@CurrentUser() user: AuthUser, @Param('itemId') itemId: string, @Body() dto: PrecosWatchUpdateDto, @ReqContext() ctx: RequestCtx) {
+    if (!ITEM_ID.test(itemId)) throw new BadRequestException('Anúncio inválido.')
+    return this.precos.watchUpdate(user, itemId, { ...(dto.lucroMinimo !== undefined ? { minPct: dto.lucroMinimo } : {}), ...(dto.ativo !== undefined ? { active: dto.ativo } : {}) }, ctx)
+  }
+
+  @Delete('vigia/:itemId')
+  @RequirePermission('marketplace_precos', 'edit')
+  watchRemove(@CurrentUser() user: AuthUser, @Param('itemId') itemId: string, @ReqContext() ctx: RequestCtx) {
+    if (!ITEM_ID.test(itemId)) throw new BadRequestException('Anúncio inválido.')
+    return this.precos.watchRemove(user, itemId, ctx)
+  }
+
+  /** Envia ao Mercado Livre o preço sugerido pela vigia (lucro mínimo), pela fila normal de envios. */
+  @Post('vigia/:itemId/enviar')
+  @HttpCode(200)
+  @RequirePermission('marketplace_precos', 'edit')
+  watchSend(@CurrentUser() user: AuthUser, @Param('itemId') itemId: string, @ReqContext() ctx: RequestCtx) {
+    if (!ITEM_ID.test(itemId)) throw new BadRequestException('Anúncio inválido.')
+    return this.precos.watchSend(user, itemId, ctx)
   }
 
   @Post('custos/massa')
