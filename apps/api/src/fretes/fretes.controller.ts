@@ -152,6 +152,8 @@ class AzulDto {
   @IsOptional() @IsBoolean() pickup?: boolean
   @IsOptional() @IsArray() @IsString({ each: true }) @MaxLength(20, { each: true }) services?: string[]
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1000) cubageFactor?: number
+  /** Emissão da minuta: validado e limpo no serviço (cleanAzulEmission). */
+  @IsOptional() @IsObject() emission?: Record<string, unknown>
 }
 
 class DhlDto {

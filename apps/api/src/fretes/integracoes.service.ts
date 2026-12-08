@@ -5,6 +5,7 @@ import { decrypt, encrypt } from '../common/crypto'
 import type { AuthUser } from '../common/types'
 import { SettingsService } from '../settings/settings.service'
 import { assertCan } from './acesso'
+import { type AzulEmissionConfig, cleanAzulEmission, DEFAULT_AZUL_EMISSION } from './azul-etiqueta'
 import {
   BRASPRESS_URL,
   braspressBody,
@@ -78,7 +79,7 @@ export interface IntegrationsInput {
   braspress?: { enabled?: boolean; user?: string; password?: string | null; modal?: 'R' | 'A'; unit?: { unitId: string; user?: string; password?: string | null; remove?: boolean } }
   jadlog?: { enabled?: boolean; token?: string | null; cnpj?: string; account?: string; contract?: string; modalities?: { code: number; name: string }[]; delivery?: 'D' | 'R'; cubageFactor?: number }
   rodonaves?: { enabled?: boolean; user?: string; password?: string | null; cnpj?: string; contactName?: string; contactPhone?: string }
-  azul?: { enabled?: boolean; email?: string; password?: string | null; sandbox?: boolean; pickup?: boolean; services?: string[]; cubageFactor?: number }
+  azul?: { enabled?: boolean; email?: string; password?: string | null; sandbox?: boolean; pickup?: boolean; services?: string[]; cubageFactor?: number; emission?: Partial<AzulEmissionConfig> }
   dhl?: { enabled?: boolean; apiKey?: string; apiSecret?: string | null; accountNumber?: string; sandbox?: boolean; scope?: DhlScope }
   /** index: 0 = a principal; 1 em diante = as outras transportadoras SSW (a próxima livre cria uma). remove: apaga (só as outras). */
   ssw?: { index?: number; remove?: boolean; enabled?: boolean; name?: string; domain?: string; login?: string; password?: string | null; cnpj?: string; goods?: number }
@@ -127,7 +128,7 @@ export class IntegracoesService {
       jadlog: (({ tokenEnc, ...rest }) => ({ ...rest, hasToken: !!tokenEnc }))({ ...DEFAULT_JADLOG, ...(c.jadlog ?? {}) }),
       rodonaves: (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_RODONAVES, ...(c.rodonaves ?? {}) }),
       dhl: (({ apiSecretEnc, ...rest }) => ({ ...rest, hasSecret: !!apiSecretEnc }))({ ...DEFAULT_DHL, ...(c.dhl ?? {}) }),
-      azul: (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_AZUL, ...(c.azul ?? {}) }),
+      azul: (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc, emission: { ...DEFAULT_AZUL_EMISSION, ...(rest.emission ?? {}) } }))({ ...DEFAULT_AZUL, ...(c.azul ?? {}) }),
       azulServices: AZUL_SERVICES,
       ssw: (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_SSW, ...(c.ssw ?? {}) }),
       sswMore: (c.sswMore ?? []).map((x) => (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_SSW, ...x })),
@@ -230,6 +231,7 @@ export class IntegracoesService {
       if (x.pickup !== undefined) az.pickup = x.pickup
       if (x.services !== undefined) az.services = [...new Set(x.services.map((v) => String(v).trim().toUpperCase()).filter((v) => (AZUL_SERVICES as readonly string[]).includes(v)))]
       if (x.cubageFactor !== undefined) az.cubageFactor = Number.isFinite(x.cubageFactor) && x.cubageFactor > 0 ? Math.min(1000, x.cubageFactor) : 0
+      if (x.emission) az.emission = cleanAzulEmission(x.emission, { ...DEFAULT_AZUL_EMISSION, ...(prevAz.emission ?? {}) })
       if (x.enabled !== undefined) az.enabled = x.enabled
       if (az.enabled && (!az.email || !az.passwordEnc)) throw new BadRequestException('Para ligar a Azul Cargo, informe o e-mail e a senha da API (recebidos no cadastro do Integração Fácil).')
     }
@@ -426,6 +428,27 @@ export class IntegracoesService {
     // Vale 8 horas; renova 30 minutos antes.
     this.azulTokens.set(key, { token, until: Date.now() + 7.5 * 3_600_000 })
     return token
+  }
+
+  /** Integração da Azul ligada (com senha), ou null. */
+  async azulSettings(tenantId: string): Promise<(AzulConfig & { emission: AzulEmissionConfig }) | null> {
+    const c = await this.config(tenantId)
+    const az = { ...DEFAULT_AZUL, ...(c.azul ?? {}) }
+    if (!az.enabled || !az.passwordEnc) return null
+    return { ...az, emission: { ...DEFAULT_AZUL_EMISSION, ...(az.emission ?? {}) } }
+  }
+
+  /** Chamada autenticada à API da Azul (o token vai no corpo); token recusado: pede outro e tenta uma vez mais. */
+  async azulPost(tenantId: string, c: AzulConfig, path: string, build: (token: string) => unknown, timeoutMs = 30_000): Promise<{ status: number; body: unknown }> {
+    const base = c.sandbox ? AZUL_BASE.sandbox : AZUL_BASE.prod
+    let out = { status: 0, body: null as unknown }
+    for (const fresh of [false, true]) {
+      const token = await this.azulToken(tenantId, c, fresh)
+      const res = await fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(build(token)), signal: AbortSignal.timeout(timeoutMs) })
+      out = { status: res.status, body: await res.json().catch(() => null) }
+      if (res.status !== 401) break
+    }
+    return out
   }
 
   /** Cotação na Azul: um preço por serviço (EXPRESSO, STANDARD...). Token recusado: pede outro e tenta uma vez mais. */
