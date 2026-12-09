@@ -273,7 +273,7 @@ export function FretesCampanhasPage() {
                 <div className="space-y-1.5">
                   <Label htmlFor={`t-${i}`}>Transportadoras {c.carrierIds.length ? `(${c.carrierIds.length})` : '(vazio = todas)'}</Label>
                   <MultiSelect id={`t-${i}`} items={c.mode === 'ACORDO_CTE' ? agreementItems : carrierItems} value={c.carrierIds} disabled={!editable} onChange={(v) => set(i, { carrierIds: v })} placeholder="Todas as transportadoras (clique para escolher)" />
-                  <p className="text-xs text-muted-foreground">{c.mode === 'ACORDO_CTE' ? 'Na lista aparecem as transportadoras ativas.' : 'Na lista aparecem só as transportadoras ativas que entram na cotação.'}</p>
+                  <p className="text-xs text-muted-foreground">{c.mode === 'ACORDO_CTE' ? 'Na lista aparecem as transportadoras ativas.' : 'Na lista aparecem as transportadoras ativas, também as que cotam pela API (Jadlog, Correios, SSW...).'}</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Estados de destino {c.ufs.length ? `(${c.ufs.join(', ')})` : '(todos)'}</Label>

@@ -95,5 +95,7 @@ describe('campanha de despacho por terceiro', () => {
     expect(bestCampaign([c!], t, 65.41)).toBeNull()
     expect(carrierIdByName([{ id: 'jad', name: 'JADLOG LOGISTICA S.A.' }, { id: 'tw', name: 'TW Transportes' }], 'Jadlog')).toBe('jad')
     expect(carrierIdByName([{ id: 'jad', name: 'Jadlog' }], 'Correios')).toBeNull()
+    // Dois cadastros com o nome (um deles criado pelo CT-e): vale o de nome igual.
+    expect(carrierIdByName([{ id: 'jad', name: 'Jadlog' }, { id: 'jad2', name: 'JADLOG LOGISTICA S.A.' }], 'Jadlog')).toBe('jad')
   })
 })

@@ -1075,13 +1075,25 @@ export class CotacaoService {
       }
     }
     if (!lean) results.push(...(await this.step('cotação online das transportadoras', this.onlineResults(user.tenantId, p, d), 45_000)))
+    // Cotação online sem transportadora do CRM: acha pelo nome (ex.: "Jadlog"), para valer o despacho e as campanhas dela.
+    const crmCarriers = results.some((r) => !r.carrierId) ? await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, kind: 'TRANSPORTADORA' }, select: { id: true, name: true, pickupMode: true, dropOffCost: true, dropOffProviderId: true } }) : []
+    if (crmCarriers.length) {
+      const names = new Map(crmCarriers.map((c) => [c.id, c.name]))
+      for (const r of results) {
+        if (r.carrierId || r.tableId || r.status !== 'OK' || r.total === null || r.dropOff) continue
+        const c = crmCarriers.find((x) => x.id === carrierIdByName(crmCarriers, r.carrierName))
+        const cost = c?.pickupMode === 'DESPACHO' && c.dropOffCost !== null ? Number(c.dropOffCost) : 0
+        if (!c || cost <= 0) continue
+        const provider = c.dropOffProviderId ? (names.get(c.dropOffProviderId) ?? null) : null
+        r.dropOff = { cost, provider }
+        r.components = [...r.components, { code: DROP_OFF_CODE, name: `Despacho até a transportadora${provider ? ` (${provider})` : ''}`, cteName: null, value: cost, inTax: false, formula: '', skipped: false, missing: [] }]
+        r.total = Math.round((r.total + cost) * 100) / 100
+      }
+    }
     // Campanhas de frete (Logística e Fretes › Campanhas): quanto cobrar do cliente em cada opção.
     const campaigns = (await this.step('campanhas de frete', this.campaigns(user.tenantId))).filter((c) => c.active)
     if (campaigns.length) {
       const date = p.quoteDate.toISOString().slice(0, 10)
-      // Cotação online não tem transportadora do CRM: acha pelo nome (ex.: "Jadlog"), para valer a campanha dela.
-      const online = results.some((r) => !r.carrierId)
-      const crmCarriers = online ? await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, kind: 'TRANSPORTADORA' }, select: { id: true, name: true } }) : []
       for (const r of results) {
         if (r.status !== 'OK' || r.total === null) continue
         const target = { carrierId: r.carrierId || carrierIdByName(crmCarriers, r.carrierName) || '', destUf: p.destUf, destCity: p.destCity, cargoValue: d.cargoValue, date }
