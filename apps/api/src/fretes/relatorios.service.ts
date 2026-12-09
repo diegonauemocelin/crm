@@ -11,7 +11,7 @@ import { type ChannelFact, type ChannelMap, channelPanel, SALES_CHANNELS, type S
 import { type CteFact, summarize } from './gerencial'
 import { SettingsService } from '../settings/settings.service'
 import { sefazSituation } from './sefaz-situacao'
-import { carrierIdsOf } from './filtro-transportadoras'
+import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 
 type ColType = 'text' | 'money' | 'int' | 'pct' | 'date' | 'num'
 interface Report {
@@ -131,6 +131,8 @@ export class FretesRelatoriosService {
    * totais, meses e rankings (transportadora, UF, cidade, cliente, vendedor).
    */
   async gerencial(user: AuthUser, f: { from?: string; to?: string; unitId?: string; carrierId?: string; uf?: string }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     assertCan(user, 'fretes_cte', 'view')
     const { from, end } = this.period(f)
     const t = user.tenantId

@@ -119,10 +119,12 @@ class CteListDto extends ShipmentListDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) parte?: number
   /** Divergências (qualquer uma), separadas por vírgula: DIVERGENCIA_VALOR, COBRADO_A_MENOR, ..., CTE_ACIMA_NOTA. */
   @IsOptional() @Matches(/^[A-Z_]{3,30}(,[A-Z_]{3,30}){0,9}$/) divergencias?: string
+  /** Vendedores (dados adicionais da NF-e), separados por |. Vazio = todos. */
+  @IsOptional() @IsString() @MaxLength(4000) vendedores?: string
 }
 
 /** Filtros da lista de CT-e (tela, planilha e XMLs). */
-const cteFiltersOf = (q: CteListDto) => ({ unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete, cancelPending: q.cancelados === 'pendentes', divergences: q.divergencias ? q.divergencias.split(',') : undefined })
+const cteFiltersOf = (q: CteListDto) => ({ unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete, cancelPending: q.cancelados === 'pendentes', divergences: q.divergencias ? q.divergencias.split(',') : undefined, sellers: q.vendedores ? q.vendedores.split('|').map((s) => s.trim()).filter(Boolean).slice(0, 200) : undefined })
 
 class DiagDto {
   @IsOptional() @IsUUID() filial?: string
@@ -351,6 +353,12 @@ export class FretesOperacaoController {
   }
 
   /** Emitentes dos CT-es (filtro de transportadora da lista), inclusive os sem cadastro. */
+  /** Vendedores das notas dos CT-es (filtro da lista). */
+  @Get('ctes/vendedores')
+  cteSellers(@CurrentUser() user: AuthUser) {
+    return this.ctes.sellers(user)
+  }
+
   @Get('ctes/emitentes')
   cteEmitters(@CurrentUser() user: AuthUser) {
     return this.ctes.emitters(user)

@@ -181,7 +181,14 @@ export function carrierIdByName(carriers: { id: string; name: string }[], name: 
   const key = fold(name ?? '').split(/\s+/)[0]?.replace(/[^A-Z0-9]/g, '')
   if (!key || key.length < 3) return null
   const found = carriers.filter((c) => fold(c.name).split(/[^A-Z0-9]+/).includes(key))
-  return found.length === 1 ? found[0]!.id : null
+  if (found.length <= 1) return found[0]?.id ?? null
+  // Mais de um cadastro com o nome (ex.: "Jadlog" e "JADLOG LOGISTICA S.A.", cadastrada pelo CT-e): vale o de nome igual
+  // ao da cotação, depois o que começa pelo nome.
+  const want = fold(name ?? '').replace(/[^A-Z0-9]+/g, ' ').trim()
+  const exact = found.filter((c) => fold(c.name).replace(/[^A-Z0-9]+/g, ' ').trim() === want || fold(c.name).replace(/[^A-Z0-9]+/g, ' ').trim() === key)
+  if (exact.length === 1) return exact[0]!.id
+  const starts = found.filter((c) => fold(c.name).startsWith(key))
+  return starts.length === 1 ? starts[0]!.id : null
 }
 
 function pickCampaign(list: FreightCampaign[], t: CampaignTarget, tableTotal: number, want: 'min' | 'max') {

@@ -159,6 +159,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   const decision = params.get('decisao') ?? ''
   const carrier = params.get('transportadora') ?? ''
   const divergences = (params.get('divergencias') ?? '').split(',').filter((x) => x in CTE_DIVERGENCES)
+  const sellersSel = (params.get('vendedor') ?? '').split('|').filter(Boolean)
   const kind = params.get('tipo') ?? ''
   const uf = params.get('uf') ?? ''
   const order = params.get('ordem') ?? ''
@@ -210,6 +211,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   if (decision) qs.set('decisao', decision)
   if (carrier) qs.set('transportadora', carrier)
   if (divergences.length) qs.set('divergencias', divergences.join(','))
+  if (sellersSel.length) qs.set('vendedores', sellersSel.join('|'))
   if (kind) qs.set('tipo', kind)
   if (from) qs.set('de', from)
   if (to) qs.set('ate', to)
@@ -323,6 +325,8 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   const emitters = useQuery({ queryKey: ['fretes', 'ctes', 'emitentes'], queryFn: () => api.get<{ id: string; name: string; count: number }[]>('/fretes/ctes/emitentes'), staleTime: 300_000 })
   const carriers = active.ctx.data?.carriers ?? []
   const filterCarriers = emitters.data ?? carriers
+  // Filtro: vendedores das notas dos CT-es (todos, um ou vários).
+  const sellers = useQuery({ queryKey: ['fretes', 'ctes', 'vendedores'], queryFn: () => api.get<{ id: string; name: string; count: number }[]>('/fretes/ctes/vendedores'), staleTime: 300_000 })
   const qc = useQueryClient()
   const redo = useMutation({
     mutationFn: () => api.post<{ total: number; resolved: number; still: number }>('/fretes/ctes/reconciliar-sem-referencia'),
@@ -421,6 +425,16 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
           <Input className="pl-8" placeholder="Nº do CT-e ou da NF, nome ou CNPJ do destinatário/remetente, cidade, chave do CT-e ou da NF-e" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
         <CarrierPicker carriers={filterCarriers} value={carrierParam(carrier)} onChange={(v) => setParam('transportadora', v.join(','))} />
+        <CheckPicker
+          items={(sellers.data ?? []).map((s) => ({ id: s.id, name: s.name }))}
+          value={sellersSel}
+          onChange={(v) => setParam('vendedor', v.join('|'))}
+          allLabel="Todos os vendedores"
+          noneLabel="Escolha os vendedores"
+          plural="vendedores"
+          searchPlaceholder="Buscar vendedor"
+          ariaLabel="Vendedores"
+        />
         <CheckPicker
           items={Object.entries(CTE_DIVERGENCES).map(([id, d]) => ({ id, name: d.label, hint: d.hint }))}
           value={divergences}

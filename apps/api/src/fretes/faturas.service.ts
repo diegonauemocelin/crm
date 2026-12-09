@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { cleanText } from '../sugestoes/sugestoes'
 import { allowedUnits, assertCan, assertUnit } from './acesso'
 import { money } from './formula'
-import { carrierIdsOf } from './filtro-transportadoras'
+import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 
 const n = (d: Prisma.Decimal | null | undefined) => (d === null || d === undefined ? null : Number(d))
 const day = (s: string) => {
@@ -121,6 +121,8 @@ export class FaturasService {
   }
 
   async list(user: AuthUser, f: { carrierId?: string; status?: string; from?: string; to?: string; unitId?: string }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     assertCan(user, 'fretes_financeiro', 'view')
     const and: Prisma.FreightInvoiceWhereInput[] = [this.scope(user)]
     if (carrierIdsOf(f.carrierId).length) and.push({ carrierId: { in: carrierIdsOf(f.carrierId) } })

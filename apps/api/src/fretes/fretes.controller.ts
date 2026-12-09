@@ -111,6 +111,18 @@ class BraspressUnitDto {
   @IsOptional() @IsBoolean() remove?: boolean
 }
 
+class AlfaUnitDto {
+  @IsUUID() unitId!: string
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(120) key?: string | null
+  @IsOptional() @IsBoolean() remove?: boolean
+}
+
+class AlfaDto {
+  @IsOptional() @ValidateNested() @Type(() => AlfaUnitDto) unit?: AlfaUnitDto
+  @IsOptional() @IsBoolean() enabled?: boolean
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(120) key?: string | null
+}
+
 class BraspressDto {
   @IsOptional() @ValidateNested() @Type(() => BraspressUnitDto) unit?: BraspressUnitDto
   @IsOptional() @IsBoolean() enabled?: boolean
@@ -214,6 +226,7 @@ class IntegrationsDto {
   @IsOptional() @IsObject() @ValidateNested() @Type(() => SswDto) ssw?: SswDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => MelhorEnvioDto) melhorEnvio?: MelhorEnvioDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => CorreiosDto) correios?: CorreiosDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => AlfaDto) alfa?: AlfaDto
 }
 
 class BulkCarrierActiveDto {

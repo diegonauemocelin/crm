@@ -31,7 +31,7 @@ import { TcarService } from '../tcar/tcar.service'
 import { docNumber, type ErpDocType, weightOf } from '../tcar/erp'
 import { cleanSku, skuVolume } from './produto-sku'
 import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } from './caixas'
-import { carrierIdsOf } from './filtro-transportadoras'
+import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 import { type Learned, learnDeadlines, learnedFor } from './prazo-real'
 
 /**
@@ -61,6 +61,7 @@ const ONLINE_LABEL: Record<OnlineQuote['source'], string> = {
   AZUL: 'Azul Cargo · cotação online',
   DHL: 'DHL Express · cotação online',
   SSW: 'Cotação online (SSW)',
+  ALFA: 'Alfa Transportes · cotação online',
 }
 
 export interface QuoteInput {
@@ -127,7 +128,7 @@ export interface QuoteResult {
   /** Coletas da transportadora no dia da cotação, na filial de origem: até que horas tirar pedido e a hora da coleta. */
   pickups?: { cutoff: string; pickup: string; note: string | null }[]
   /** Cotação online (API): de onde veio; não tem tabela no CRM. */
-  online?: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'AZUL' | 'DHL' | 'SSW'
+  online?: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'AZUL' | 'DHL' | 'SSW' | 'ALFA'
   /** Como a carga chega à transportadora: ela coleta na empresa ou a empresa despacha (leva até ela). */
   pickupMode?: 'COLETA' | 'DESPACHO'
   /** Campanha de frete que vale para esta opção: o que cobrar do cliente em vez do total da tabela. */
@@ -1075,13 +1076,25 @@ export class CotacaoService {
       }
     }
     if (!lean) results.push(...(await this.step('cotação online das transportadoras', this.onlineResults(user.tenantId, p, d), 45_000)))
+    // Cotação online sem transportadora do CRM: acha pelo nome (ex.: "Jadlog"), para valer o despacho e as campanhas dela.
+    const crmCarriers = results.some((r) => !r.carrierId) ? await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, kind: 'TRANSPORTADORA' }, select: { id: true, name: true, pickupMode: true, dropOffCost: true, dropOffProviderId: true } }) : []
+    if (crmCarriers.length) {
+      const names = new Map(crmCarriers.map((c) => [c.id, c.name]))
+      for (const r of results) {
+        if (r.carrierId || r.tableId || r.status !== 'OK' || r.total === null || r.dropOff) continue
+        const c = crmCarriers.find((x) => x.id === carrierIdByName(crmCarriers, r.carrierName))
+        const cost = c?.pickupMode === 'DESPACHO' && c.dropOffCost !== null ? Number(c.dropOffCost) : 0
+        if (!c || cost <= 0) continue
+        const provider = c.dropOffProviderId ? (names.get(c.dropOffProviderId) ?? null) : null
+        r.dropOff = { cost, provider }
+        r.components = [...r.components, { code: DROP_OFF_CODE, name: `Despacho até a transportadora${provider ? ` (${provider})` : ''}`, cteName: null, value: cost, inTax: false, formula: '', skipped: false, missing: [] }]
+        r.total = Math.round((r.total + cost) * 100) / 100
+      }
+    }
     // Campanhas de frete (Logística e Fretes › Campanhas): quanto cobrar do cliente em cada opção.
     const campaigns = (await this.step('campanhas de frete', this.campaigns(user.tenantId))).filter((c) => c.active)
     if (campaigns.length) {
       const date = p.quoteDate.toISOString().slice(0, 10)
-      // Cotação online não tem transportadora do CRM: acha pelo nome (ex.: "Jadlog"), para valer a campanha dela.
-      const online = results.some((r) => !r.carrierId)
-      const crmCarriers = online ? await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, kind: 'TRANSPORTADORA' }, select: { id: true, name: true } }) : []
       for (const r of results) {
         if (r.status !== 'OK' || r.total === null) continue
         const target = { carrierId: r.carrierId || carrierIdByName(crmCarriers, r.carrierName) || '', destUf: p.destUf, destCity: p.destCity, cargoValue: d.cargoValue, date }
@@ -1363,6 +1376,8 @@ export class CotacaoService {
   }
 
   async list(user: AuthUser, f: { unitId?: string; carrierId?: string; status?: string; from?: string; to?: string; search?: string; page?: number }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     assertCan(user, 'fretes_cotacao', 'view')
     const units = allowedUnits(user, 'fretes_cotacao')
     const and: Prisma.FreightQuoteWhereInput[] = [{ tenantId: user.tenantId }]

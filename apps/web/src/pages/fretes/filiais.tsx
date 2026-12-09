@@ -165,6 +165,7 @@ interface OnlineView {
   ssw?: SswView
   /** Outras transportadoras do sistema SSW (ex.: Fabris). */
   sswMore?: SswView[]
+  alfa?: { enabled: boolean; hasKey: boolean; units: { unitId: string; hasKey: boolean }[] }
 }
 interface AzulEmission {
   payment: 'PP' | 'CC' | 'PX'
@@ -196,7 +197,7 @@ function OnlineQuotes() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, Rodonaves, Azul Cargo, transportadoras do SSW (TW, Fabris…) e DHL Express
+          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, Rodonaves, Azul Cargo, Alfa, transportadoras do SSW (TW, Fabris…) e DHL Express
         </CardTitle>
         <CardDescription>
           Ligadas, a cotação de frete também consulta essas APIs na hora e mostra os valores junto com as tabelas, para comparar. As chaves ficam criptografadas e nunca voltam para a tela.
@@ -209,6 +210,7 @@ function OnlineQuotes() {
             <CorreiosForm v={d.correios} editable={editable} saving={save.isPending} onSave={(c) => save.mutate({ correios: c })} />
             <BraspressForm v={d.braspress} editable={editable} saving={save.isPending} onSave={(b) => save.mutate({ braspress: b })} />
             <BraspressUnits v={d.braspress} editable={editable} saving={save.isPending} onSave={(u) => save.mutate({ braspress: { unit: u } })} />
+            {d.alfa && <AlfaForm v={d.alfa} editable={editable} saving={save.isPending} onSave={(a) => save.mutate({ alfa: a })} />}
             {d.jadlog && <JadlogForm v={d.jadlog} editable={editable} saving={save.isPending} onSave={(j) => save.mutate({ jadlog: j })} />}
             {d.rodonaves && <RodonavesForm v={d.rodonaves} editable={editable} saving={save.isPending} onSave={(r) => save.mutate({ rodonaves: r })} />}
             {d.azul && <AzulForm v={d.azul} services={d.azulServices ?? []} editable={editable} saving={save.isPending} onSave={(a) => save.mutate({ azul: a })} />}
@@ -433,6 +435,77 @@ function BraspressUnitRow({ unit, login, editable, saving, onSave }: { unit: Fre
           </Button>
           {login && (
             <Button size="sm" variant="ghost" className="text-destructive" disabled={saving} onClick={() => confirm(`Apagar o login da Braspress da filial ${unit.name}? Ela passa a usar o login geral.`) && onSave({ unitId: unit.id, remove: true })}>
+              Apagar
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Alfa Transportes: chave da API (idr), geral e por filial; vale para a cotação e o rastreamento dos pedidos. */
+function AlfaForm({ v, editable, saving, onSave }: { v: NonNullable<OnlineView['alfa']>; editable: boolean; saving: boolean; onSave: (b: Record<string, unknown>) => void }) {
+  const ctx = useFreightContext()
+  const units = (ctx.data?.units ?? []).filter((u) => u.active)
+  const [key, setKey] = useState('')
+  const body = (enabled: boolean) => ({ enabled, ...(key.trim() ? { key: key.trim() } : {}) })
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium">Alfa Transportes</p>
+        <Badge variant="outline" className={v.enabled ? 'border-[#0ca30c]/50 text-[#006300] dark:text-[#0ca30c]' : 'text-muted-foreground'}>{v.enabled ? 'Ligado' : v.hasKey || v.units.length ? 'Desligado' : 'Não conectado'}</Badge>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Chave de acesso da API (pedida ao comercial da matriz da Alfa). Vale para a cotação online e para o rastreamento dos pedidos da Alfa (pelo número da NF). Esta é a chave geral; cada filial pode ter a sua logo abaixo, e a filial sem chave usa a geral.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+        <div className="space-y-1.5">
+          <Label htmlFor="alfa-key">Chave geral da API {v.hasKey && <span className="text-xs text-muted-foreground">(em branco mantém)</span>}</Label>
+          <Input id="alfa-key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} disabled={!editable} />
+        </div>
+        {editable && (
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={saving} onClick={() => (onSave(body(v.enabled)), setKey(''))}>
+              {saving && <Loader2Icon className="animate-spin" aria-hidden />} Salvar
+            </Button>
+            <Button variant="outline" disabled={saving} onClick={() => (onSave(body(!v.enabled)), setKey(''))}>
+              {v.enabled ? 'Desligar' : 'Salvar e ligar'}
+            </Button>
+          </div>
+        )}
+      </div>
+      {units.length > 0 && (
+        <div className="space-y-2 border-t pt-3">
+          <p className="text-sm font-medium">Chave por filial</p>
+          {units.map((u) => (
+            <AlfaUnitRow key={u.id} unit={u} hasKey={v.units.some((x) => x.unitId === u.id && x.hasKey)} editable={editable} saving={saving} onSave={(unit) => onSave({ unit })} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AlfaUnitRow({ unit, hasKey, editable, saving, onSave }: { unit: FreightUnit; hasKey: boolean; editable: boolean; saving: boolean; onSave: (u: Record<string, unknown>) => void }) {
+  const [key, setKey] = useState('')
+  return (
+    <div className="grid items-end gap-2 sm:grid-cols-[1.2fr_2fr_auto]">
+      <div className="text-sm">
+        <span className="font-medium">{unit.name}</span>
+        <span className="block text-xs text-muted-foreground">{unit.cnpj ? maskCnpj(unit.cnpj) : 'sem CNPJ'}{hasKey ? ' · chave própria' : ' · usa a chave geral'}</span>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`alfa-u-${unit.id}`} className="text-xs">Chave da API desta filial {hasKey && <span className="text-muted-foreground">(em branco mantém)</span>}</Label>
+        <Input id={`alfa-u-${unit.id}`} type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} disabled={!editable} />
+      </div>
+      {editable && (
+        <div className="flex gap-1">
+          <Button size="sm" disabled={saving || !key.trim()} onClick={() => (onSave({ unitId: unit.id, key: key.trim() }), setKey(''))}>
+            Salvar
+          </Button>
+          {hasKey && (
+            <Button size="sm" variant="ghost" className="text-destructive" disabled={saving} onClick={() => confirm(`Apagar a chave da Alfa da filial ${unit.name}? Ela passa a usar a chave geral.`) && onSave({ unitId: unit.id, remove: true })}>
               Apagar
             </Button>
           )}
