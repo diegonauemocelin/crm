@@ -34,6 +34,14 @@ describe('TW Transportes (SSW)', () => {
     expect(parseSswQuote(wrap('<cotacao><erro>-2</erro><mensagem>LOGIN INVALIDO</mensagem></cotacao>')).error).toMatch(/recusou o acesso/)
     expect(parseSswQuote('<html>erro</html>').error).toBeTruthy()
   })
+
+  it('destino não atendido não vira cotação, mesmo com valor; só avisos conhecidos passam com valor', () => {
+    const soap = (erro: string, msg: string) => wrap(`<cotacao><erro>${erro}</erro><mensagem>${msg}</mensagem><prazo>5</prazo><totalFrete>249.80</totalFrete></cotacao>`)
+    expect(parseSswQuote(soap('1', 'Cidade destino nao atendida')).price).toBeNull()
+    expect(parseSswQuote(soap('0', 'Destino nao atendido pela transportadora')).error).toMatch(/nao atendido/)
+    expect(parseSswQuote(soap('1', 'Mensagem qualquer da transportadora')).price).toBeNull()
+    expect(parseSswQuote(soap('1', 'Entrega em area de risco (opc 304)'))).toMatchObject({ price: 249.8, error: null })
+  })
 })
 
 describe('várias transportadoras do SSW', () => {

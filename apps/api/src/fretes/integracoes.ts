@@ -705,6 +705,11 @@ const tag = (xml: string, name: string) => {
 }
 
 /** Resposta do cotar(): o XML da cotação vem como texto dentro de <return>. erro 0 = cotou. */
+/** Avisos do SSW que acompanham uma cotação válida (a entrega é feita, com a observação). */
+const SSW_WARNING = /[aá]rea de risco|dif[ií]cil acesso|agendamento|\b(?:TDA|TRT)\b/i
+/** Mensagens do SSW de que o destino não é atendido. */
+const SSW_NOT_SERVED = /n[aã]o (?:atend|entreg|realiz|possu[ií] (?:atendimento|cobertura|rota))|sem (?:atendimento|cobertura|rota)|fora d[ae] (?:[aá]rea|rota|abrang)|n[aã]o h[aá] (?:atendimento|rota|cobertura)|destino (?:n[aã]o|sem|bloque|inv[aá]l)|cidade (?:n[aã]o atendid|sem atendimento|bloque)|indispon[ií]vel para|bloquead/i
+
 export function parseSswQuote(soap: string): { price: number | null; deadlineDays: number | null; error: string | null; warning?: string | null } {
   const inner = decodeXml(tag(soap, 'return') ?? soap)
   const fault = tag(soap, 'faultstring')
@@ -715,9 +720,12 @@ export function parseSswQuote(soap: string): { price: number | null; deadlineDay
     .replace(/<[^>]*>/g, ' ')
     .replace(/[\u00a0\s]+/g, ' ')
     .trim()
-  // Aviso com valor (ex.: "Entrega em área de risco (opc 304)"): no SSW a cotação sai normal; o valor vale e o texto vira aviso.
+  // Mensagem de que a transportadora não atende o destino: não é cotação, mesmo que venha valor.
+  if (msg && SSW_NOT_SERVED.test(msg)) return { price: null, deadlineDays: null, error: msg.slice(0, 200) }
+  // Aviso com valor (ex.: "Entrega em área de risco (opc 304)"): no SSW a cotação sai normal; o valor vale e o texto vira
+  // aviso. Só os avisos conhecidos; qualquer outra mensagem de erro continua erro (a transportadora pode não atender).
   const priced = money(tag(inner, 'totalFrete'))
-  if (erro.trim() !== '0' && priced !== null && priced > 0 && !/login|senha/i.test(msg)) {
+  if (erro.trim() !== '0' && priced !== null && priced > 0 && SSW_WARNING.test(msg)) {
     const days = Number(tag(inner, 'prazo'))
     return { price: priced, deadlineDays: Number.isFinite(days) && days >= 0 ? days : null, error: null, warning: msg || null }
   }
