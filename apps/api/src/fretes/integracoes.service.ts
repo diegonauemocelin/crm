@@ -78,6 +78,11 @@ import {
   DEFAULT_ALFA,
   parseAlfaQuote,
 } from './integracoes'
+import { parseBraspressTracking, parseJadlogTracking, parseRodonavesTracking, type TrackingResult } from './rastreio'
+
+const JADLOG_TRACKING_URL = 'https://prd-traffic.jadlogtech.com.br/embarcador/api/tracking/consultar'
+const BRASPRESS_TRACKING_BASE = 'https://api.braspress.com/v3/tracking/byNf'
+const RODONAVES_TRACKING_BASE = 'https://tracking-apigateway.rte.com.br'
 
 export interface IntegrationsInput {
   melhorEnvio?: { enabled?: boolean; token?: string | null; email?: string; sandbox?: boolean; services?: number[] }
@@ -414,6 +419,39 @@ export class IntegracoesService {
     const r = parseAlfaQuote(body)
     const keyHint = /IDENTIFICA/i.test(r.error ?? '') ? ` Confira a chave da API${k.unit ? ' desta filial' : ' geral'} em Logística e Fretes › Filiais e integrações.` : ''
     return [{ ...base, price: r.price, deadlineDays: r.deadlineDays, error: r.error ? `${r.error}${keyHint}`.slice(0, 260) : null, warning: r.warning ?? null }]
+  }
+
+  /**
+   * Rastreamento pela API da transportadora (Jadlog, Braspress, Rodonaves), pelo número da NF e o CNPJ do emitente, com
+   * as credenciais da cotação. Transportadora sem integração ligada: null (o rastreio segue pelo SSW).
+   */
+  async carrierTracking(tenantId: string, unitId: string | null, carrierName: string, nf: { number: string; cnpj: string; key: string | null }): Promise<TrackingResult | null> {
+    const c = await this.config(tenantId)
+    const name = carrierName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    if (/jadlog/.test(name) && c.jadlog?.enabled && c.jadlog.tokenEnc) {
+      const res = await fetch(JADLOG_TRACKING_URL, { method: 'POST', headers: { Authorization: jadlogAuth(decrypt(c.jadlog.tokenEnc)), 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ consulta: [{ df: { nf: nf.number, cnpjRemetente: nf.cnpj, tpDocumento: 2 } }] }), signal: AbortSignal.timeout(15_000) })
+      const body = await res.json().catch(() => null)
+      if (!body) throw new Error(`O rastreamento da Jadlog respondeu HTTP ${res.status}.`)
+      return parseJadlogTracking(body)
+    }
+    if (/braspress/.test(name) && c.braspress?.enabled) {
+      const login = braspressLoginFor(c.braspress, unitId)
+      if (!login.user || !login.passwordEnc) return null
+      const basic = Buffer.from(`${login.user}:${decrypt(login.passwordEnc)}`).toString('base64')
+      const res = await fetch(`${BRASPRESS_TRACKING_BASE}/${nf.cnpj}/${nf.number}/json`, { headers: { Authorization: `Basic ${basic}`, Accept: 'application/json' }, signal: AbortSignal.timeout(15_000) })
+      const body = await res.json().catch(() => null)
+      if (!body) throw new Error(`O rastreamento da Braspress respondeu HTTP ${res.status}.`)
+      return parseBraspressTracking(body)
+    }
+    if (/rodonaves|\brte\b/.test(name) && c.rodonaves?.enabled && c.rodonaves.passwordEnc) {
+      const rt = { ...DEFAULT_RODONAVES, ...c.rodonaves }
+      const q: Record<string, string> = nf.key ? { InvoiceKey: nf.key } : { TaxIdRegistration: nf.cnpj, InvoiceNumber: nf.number }
+      const res = await this.rodonavesFetch(tenantId, rt, RODONAVES_TRACKING_BASE, `/api/v1/tracking?${new URLSearchParams(q)}`)
+      const body = await res.json().catch(() => null)
+      if (!body) throw new Error(`O rastreamento da Rodonaves respondeu HTTP ${res.status}.`)
+      return parseRodonavesTracking(body)
+    }
+    return null
   }
 
   /** Rastreamento na Alfa pelo número da NF (chave da filial de origem ou a geral). Sem chave, devolve null. */

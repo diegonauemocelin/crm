@@ -50,19 +50,23 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   /**
-   * Rastreio do pedido: na Alfa (pelo número da NF, com a chave da filial) quando a transportadora do pedido é a Alfa e
-   * a integração está ligada; nos outros, no SSW pela chave da NF-e.
+   * Rastreio do pedido: pela API da transportadora quando ela tem integração ligada (Alfa, Jadlog, Braspress, Rodonaves,
+   * pelo número da NF); nas outras, no SSW pela chave da NF-e.
    */
   private async fetchFor(s: { tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null }): Promise<TrackingResult> {
     if (s.carrierId) {
       const c = await this.prisma.freightCarrier.findFirst({ where: { id: s.carrierId, tenantId: s.tenantId }, select: { name: true } })
+      const nf = nfFromKey(s.invoiceKey)
+      const number = nf?.number ?? s.invoiceNumber?.replace(/\D/g, '') ?? ''
       if (c && /\balfa\b/i.test(c.name)) {
-        const nf = nfFromKey(s.invoiceKey)
-        const number = nf?.number ?? s.invoiceNumber?.replace(/\D/g, '') ?? ''
         if (number) {
           const body = await this.integrations.alfaTracking(s.tenantId, s.unitId, number, nf?.cnpj ?? null)
           if (body) return parseAlfaTracking(body)
         }
+      } else if (c && nf) {
+        // Jadlog, Braspress e Rodonaves: pela API delas (credenciais da cotação); sem integração, segue pelo SSW.
+        const r = await this.integrations.carrierTracking(s.tenantId, s.unitId, c.name, { number: nf.number, cnpj: nf.cnpj, key: s.invoiceKey })
+        if (r) return r
       }
     }
     if (!s.invoiceKey) return { found: false, message: 'Informe a chave da NF-e no pedido para rastrear.', carrier: null, events: [], deliveredAt: null }
