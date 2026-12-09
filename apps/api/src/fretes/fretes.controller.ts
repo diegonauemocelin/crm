@@ -144,6 +144,14 @@ class RodonavesDto {
   @IsOptional() @IsString() @MaxLength(30) contactPhone?: string
 }
 
+class CheckedTableDto {
+  @IsString() @MaxLength(200) key!: string
+  @IsString() @MaxLength(160) label!: string
+  @IsOptional() @nullable @Matches(DATE) until?: string | null
+  @IsOptional() @nullable @IsString() @MaxLength(300) note?: string | null
+  @IsOptional() @IsBoolean() remove?: boolean
+}
+
 class AzulDto {
   @IsOptional() @IsBoolean() enabled?: boolean
   @IsOptional() @IsString() @MaxLength(120) email?: string
@@ -250,6 +258,7 @@ class TableDto {
   @IsOptional() @IsString() usage?: string
   @IsOptional() @nullable @IsNumber() weightMin?: number | null
   @IsOptional() @nullable @IsNumber() weightMax?: number | null
+  @IsOptional() @IsBoolean() weightPerVolume?: boolean
   @IsOptional() @nullable @IsNumber() valueMin?: number | null
   @IsOptional() @nullable @IsNumber() valueMax?: number | null
   @IsOptional() @IsString() loadType?: string
@@ -587,6 +596,17 @@ export class FretesController {
   @Get('cotacao/pecas-ia/:id')
   partsJob(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.quotes.partsJob(user, id)
+  }
+
+  /** Selo interno "tabela conferida" (marcado à mão) das tabelas e cotações online. */
+  @Get('tabelas-conferidas')
+  checkedTables(@CurrentUser() user: AuthUser) {
+    return this.quotes.checkedTables(user)
+  }
+
+  @Put('tabelas-conferidas')
+  setCheckedTable(@CurrentUser() user: AuthUser, @Body() dto: CheckedTableDto, @ReqContext() ctx: RequestCtx) {
+    return this.quotes.setCheckedTable(user, dto, ctx)
   }
 
   @Get('campanhas')

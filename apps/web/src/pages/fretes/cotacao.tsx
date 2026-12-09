@@ -1,3 +1,4 @@
+import { CheckedTableBadge, useCheckedTables } from '@/components/fretes/tabela-conferida'
 import { AzulLabelButton, azulServiceOf } from '@/components/fretes/azul-etiqueta'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalculatorIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, RefreshCwIcon, MessageSquareTextIcon, SearchIcon, SparklesIcon, Trash2Icon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
@@ -1578,7 +1579,9 @@ function exportCsv(q: Quote) {
 }
 
 /** Situações que ficam escondidas no resultado (aparecem em "Mostrar ..."): não atendem este envio. */
-const HIDDEN_STATUS = new Set<string>(['SEM_COBERTURA', 'NAO_APLICAVEL', 'SEM_TABELA'])
+/** Na lista ficam só as cotações que atendem (calculadas); erro, sem cobertura, não se aplica, fora da faixa, restrição,
+ * tabela vencida e sem tabela vão para o grupo das ocultas. */
+const isHidden = (r: { status: string; total: number | null }) => r.status !== 'OK' || r.total === null
 
 /** Resultado da cotação: comparativo, composição do preço e escolha da transportadora. Usado na tela nova e no histórico. */
 const VIEW_KEY = 'fretes.cotacao.visao'
@@ -1666,6 +1669,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
   const [open, setOpen] = useState<string | null>(null)
   const [choosing, setChoosing] = useState<QuoteResult | null>(null)
   const [showAll, setShowAll] = useState(false)
+  const checked = useCheckedTables()
   /** Cartões (padrão) ou tabela; lembra a escolha neste navegador. */
   const [view, setViewState] = useState<'cartoes' | 'tabela'>(() => {
     try {
@@ -1710,7 +1714,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
   const cheapest = ok.length ? Math.min(...ok.map((r) => r.total!)) : null
   const fastest = ok.filter((r) => r.deadlineDays !== null).length ? Math.min(...ok.filter((r) => r.deadlineDays !== null).map((r) => r.deadlineDays!)) : null
   const { rows, extra } = useMemo(() => {
-    const list = showAll ? quote.results : quote.results.filter((r) => !HIDDEN_STATUS.has(r.status))
+    const list = showAll ? quote.results : quote.results.filter((r) => !isHidden(r) || (!!quote.selectedTableId && r.tableId === quote.selectedTableId))
     const sorted = [...list].sort((a, b) => {
       if ((a.status === 'OK') !== (b.status === 'OK')) return a.status === 'OK' ? -1 : 1
       if (sort === 'equilibrio') return (balance.get(a) ?? 2) - (balance.get(b) ?? 2) || (a.total ?? Infinity) - (b.total ?? Infinity)
@@ -1744,7 +1748,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
       else n.add(carrierId)
       return n
     })
-  const hidden = quote.results.filter((r) => HIDDEN_STATUS.has(r.status)).length
+  const hidden = quote.results.filter((r) => isHidden(r)).length
   const key = (r: QuoteResult) => r.tableId ?? `${r.online ?? ''}|${r.carrierId}|${r.quoteName}`
 
   return (
@@ -1828,7 +1832,8 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                         {r.validUntil ? ` · vale até ${dayBr(r.validUntil)}` : ''}
                       </p>
                     </div>
-                    <div className="flex flex-wrap justify-end gap-1">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
+                      {r.status === 'OK' && <CheckedTableBadge r={r} map={checked.data} />}
                       {selected && (
                         <Badge className="bg-[#006300] text-white hover:bg-[#006300]">
                           <CheckCircle2Icon aria-hidden /> Escolhida
@@ -1956,7 +1961,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                       </TableCell>
                       <TableCell>
                         <p className="font-medium">
-                          {r.quoteName} {selected && <CheckCircle2Icon className="inline size-4 text-[#006300]" aria-label="Escolhida" />}
+                          {r.quoteName} {selected && <CheckCircle2Icon className="inline size-4 text-[#006300]" aria-label="Escolhida" />} {r.status === 'OK' && <CheckedTableBadge r={r} map={checked.data} />}
                         </p>
                         {r.pickupMode && (
                           <p className={cn('text-[11px] font-medium', r.pickupMode === 'DESPACHO' ? 'text-amber-800 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300')}>
@@ -2034,7 +2039,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
         )}
         {hidden > 0 && (
           <button type="button" className="mt-3 w-full rounded-lg border border-dashed p-2.5 text-sm text-muted-foreground hover:bg-muted/50 print:hidden" onClick={() => setShowAll((v) => !v)}>
-            {showAll ? `Esconder as ${hidden} cotações sem cobertura, que não se aplicam ou sem tabela` : `+ ${hidden} ${hidden === 1 ? 'cotação oculta' : 'cotações ocultas'} (sem cobertura, não se aplica ou sem tabela) · clique para ver`}
+            {showAll ? `Esconder as ${hidden} cotações que não atendem` : `+ ${hidden} ${hidden === 1 ? 'cotação que não atende' : 'cotações que não atendem'} (erro na consulta, sem cobertura, não se aplica, restrição ou sem tabela) · clique para ver`}
           </button>
         )}
         {quote.selectionNote && <p className="mt-3 text-sm">Motivo da escolha: {quote.selectionNote}</p>}

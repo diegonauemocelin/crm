@@ -2895,6 +2895,8 @@ model FreightTable {
   usage              String   @default("COTACAO_CONCILIACAO")
   weightMin          Decimal? @db.Decimal(12, 3)
   weightMax          Decimal? @db.Decimal(12, 3)
+  /// A faixa de peso vale para cada volume (ex.: até 70 kg por volume), não para o peso total da carga.
+  weightPerVolume    Boolean  @default(false)
   valueMin           Decimal? @db.Decimal(14, 2)
   valueMax           Decimal? @db.Decimal(14, 2)
   /// FRACIONADA | LOTACAO | DEDICADA

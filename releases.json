@@ -2,6 +2,29 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.19",
+      "date": "2026-12-09",
+      "title": "Cotação de frete: limite por volume, aviso do SSW, só o que atende e selo de tabela conferida",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Tabelas de frete: opção \"Limite por volume\". Marcada, o peso final vale para cada volume, não para o total da carga (ex.: Viação Ouro e Prata, até 70 kg por volume), e a transportadora entra na cotação de cargas com vários volumes."
+        },
+        {
+          "type": "correcao",
+          "text": "Cotação pelo SSW: quando a transportadora devolve o valor com um aviso (ex.: entrega em área de risco), a cotação usa o valor e mostra o aviso, em vez de tratar como erro. A mensagem vem sem códigos HTML."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação de frete: a lista mostra só as transportadoras que atendem. As com erro, sem cobertura, sem tabela ou com tabela vencida ficam no grupo recolhido \"cotações que não atendem\"."
+        },
+        {
+          "type": "novo",
+          "text": "Cotação de frete: selo interno \"Tabela conferida\". Em \"Marcar conferida\", informe até quando vale e uma observação; o selo aparece nas cotações daquela transportadora até a data e some depois, para conferir de novo."
+        }
+      ]
+    },
+    {
       "version": "3.1.18",
       "date": "2026-12-08",
       "title": "Resultado das vendas, vigia de preço e campanha de carrinho abandonado",

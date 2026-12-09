@@ -225,6 +225,8 @@ export interface OnlineQuote {
   price: number | null
   deadlineDays: number | null
   error: string | null
+  /** Aviso da transportadora que não impede a cotação (ex.: "Entrega em área de risco" no SSW). */
+  warning?: string | null
 }
 
 /** Pedido de cotação do Melhor Envio (POST /api/v2/me/shipment/calculate). */
@@ -703,12 +705,22 @@ const tag = (xml: string, name: string) => {
 }
 
 /** Resposta do cotar(): o XML da cotação vem como texto dentro de <return>. erro 0 = cotou. */
-export function parseSswQuote(soap: string): { price: number | null; deadlineDays: number | null; error: string | null } {
+export function parseSswQuote(soap: string): { price: number | null; deadlineDays: number | null; error: string | null; warning?: string | null } {
   const inner = decodeXml(tag(soap, 'return') ?? soap)
   const fault = tag(soap, 'faultstring')
   const erro = tag(inner, 'erro')
   if (erro === null) return { price: null, deadlineDays: null, error: fault ? decodeXml(fault).slice(0, 200) : 'Resposta da transportadora sem a cotação.' }
-  const msg = decodeXml(tag(inner, 'mensagem') ?? '').trim()
+  // A mensagem às vezes vem com HTML dentro (&nbsp;, &aacute;, <br>): vira texto simples.
+  const msg = decodeXml(decodeXml(tag(inner, 'mensagem') ?? ''))
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[\u00a0\s]+/g, ' ')
+    .trim()
+  // Aviso com valor (ex.: "Entrega em área de risco (opc 304)"): no SSW a cotação sai normal; o valor vale e o texto vira aviso.
+  const priced = money(tag(inner, 'totalFrete'))
+  if (erro.trim() !== '0' && priced !== null && priced > 0 && !/login|senha/i.test(msg)) {
+    const days = Number(tag(inner, 'prazo'))
+    return { price: priced, deadlineDays: Number.isFinite(days) && days >= 0 ? days : null, error: null, warning: msg || null }
+  }
   if (erro.trim() !== '0') return { price: null, deadlineDays: null, error: (/login|senha/i.test(msg) ? `A transportadora recusou o acesso (${msg}). Confira domínio, login, senha e CNPJ do pagador.` : msg || `Erro ${erro.trim()} na cotação.`).slice(0, 200) }
   const price = money(tag(inner, 'totalFrete'))
   const days = Number(tag(inner, 'prazo'))

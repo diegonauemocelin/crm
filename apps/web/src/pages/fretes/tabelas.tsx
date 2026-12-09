@@ -48,6 +48,7 @@ export interface FreightTable {
   usage: string
   weightMin: number | null
   weightMax: number | null
+  weightPerVolume?: boolean
   valueMin: number | null
   valueMax: number | null
   loadType: string
@@ -780,6 +781,7 @@ function TableForm({ table }: { table?: TableDetail }) {
     usage: table?.usage ?? 'COTACAO_CONCILIACAO',
     weightMin: fmtNum(table?.weightMin ?? null),
     weightMax: fmtNum(table?.weightMax ?? null),
+    weightPerVolume: table?.weightPerVolume === true,
     valueMin: fmtNum(table?.valueMin ?? null, 2),
     valueMax: fmtNum(table?.valueMax ?? null, 2),
     loadType: table?.loadType ?? 'FRACIONADA',
@@ -807,6 +809,7 @@ function TableForm({ table }: { table?: TableDetail }) {
         quoteName: f.quoteName || null,
         weightMin: n(f.weightMin),
         weightMax: n(f.weightMax),
+        weightPerVolume: f.weightPerVolume,
         valueMin: n(f.valueMin),
         valueMax: n(f.valueMax),
         dispatchDays: f.dispatchDays ? Number(f.dispatchDays) : null,
@@ -958,6 +961,9 @@ function TableForm({ table }: { table?: TableDetail }) {
                   <span className="text-sm text-muted-foreground">até</span>
                   <Input aria-label="Peso final" inputMode="decimal" value={f.weightMax} onChange={(e) => set('weightMax', e.target.value)} />
                 </div>
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <input type="checkbox" checked={f.weightPerVolume} onChange={(e) => set('weightPerVolume', e.target.checked)} /> Limite por volume (cada volume até o peso final, não o total da carga)
+                </label>
               </div>
               <div className="space-y-1.5">
                 <Label>Valor inicial e final (R$)</Label>
