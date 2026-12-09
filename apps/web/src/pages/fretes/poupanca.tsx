@@ -46,13 +46,16 @@ interface SellerBalance {
   debito: number
   movimentos: number
   pendentes: number
+  /** Quanto as notas cobraram abaixo do próprio CT-e (e em quantas). */
+  abaixoCte?: number
+  notasAbaixoCte?: number
   saldo: number
 }
 
 interface Balances {
   campaign: Campaign
   sellers: SellerBalance[]
-  totals: { saldo: number; credito: number; debito: number; usado: number; acrescimo: number }
+  totals: { saldo: number; credito: number; debito: number; usado: number; acrescimo: number; abaixoCte?: number }
 }
 
 interface Statement {
@@ -83,7 +86,9 @@ export function FretesPoupancaPage() {
   )
 }
 
-const signed = (v: number) => <span className={cn('tabular-nums', v < 0 && 'text-destructive', v > 0 && 'text-emerald-700 dark:text-emerald-400')}>{money(v)}</span>
+// Verde: cobrou mais que cotação + acréscimo (vira saldo). Amarelo: cobrou menos que cotação + acréscimo (desconta).
+// Vermelho: a nota cobrou menos que o próprio CT-e (a empresa pagou a diferença: o frete será cobrado do vendedor).
+const signed = (v: number, belowCte = false) => <span className={cn('tabular-nums', belowCte ? 'font-semibold text-destructive' : v < 0 ? 'text-amber-600 dark:text-amber-400' : v > 0 && 'text-emerald-700 dark:text-emerald-400')}>{money(v)}</span>
 
 function WalletPage() {
   const { can } = useAuth()
@@ -139,10 +144,11 @@ function WalletPage() {
         <ErrorState error={balances.error} onRetry={() => balances.refetch()} />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <Tile label={`Acréscimo da campanha (${fmtNum(d.campaign.pct)}%)`} value={money(d.totals.acrescimo)} hint="Fica com a empresa" />
             <Tile label="Saldo gerado pelas notas" value={money(d.totals.credito)} />
-            <Tile label="Cobrado a menos (desconta)" value={money(d.totals.debito)} />
+            <Tile label="Cobrado a menos (desconta)" value={money(d.totals.debito)} hint="Abaixo de cotação + acréscimo" tone="amber" />
+            <Tile label="Abaixo do CT-e (cobrar do vendedor)" value={money(d.totals.abaixoCte ?? 0)} hint="Nota cobrou menos que o CT-e" tone="red" />
             <Tile label="Usado em negociações" value={money(-d.totals.usado)} />
             <Tile label="Saldo disponível" value={money(d.totals.saldo)} strong />
           </div>
@@ -158,6 +164,7 @@ function WalletPage() {
                   <TableHead className="text-right">CT-e</TableHead>
                   <TableHead className="text-right">Acréscimo</TableHead>
                   <TableHead className="text-right">Saldo das notas</TableHead>
+                  <TableHead className="text-right">Abaixo do CT-e</TableHead>
                   <TableHead className="text-right">Usado / ajustes</TableHead>
                   <TableHead className="text-right">Saldo</TableHead>
                 </TableRow>
@@ -174,6 +181,16 @@ function WalletPage() {
                     <TableCell className="text-right tabular-nums">{money(s.cte)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(s.markup)}</TableCell>
                     <TableCell className="text-right">{signed(Math.round((s.credito - s.debito) * 100) / 100)}</TableCell>
+                    <TableCell className="text-right">
+                      {s.abaixoCte ? (
+                        <span className="font-semibold text-destructive tabular-nums">
+                          {money(s.abaixoCte)}
+                          <span className="block text-xs font-normal">{s.notasAbaixoCte} nota(s)</span>
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground tabular-nums">{money(0)}</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-right">{signed(s.movimentos)}</TableCell>
                     <TableCell className="text-right font-semibold">{signed(s.saldo)}</TableCell>
                   </TableRow>
@@ -188,11 +205,11 @@ function WalletPage() {
   )
 }
 
-function Tile({ label, value, hint, strong }: { label: string; value: string; hint?: string; strong?: boolean }) {
+function Tile({ label, value, hint, strong, tone }: { label: string; value: string; hint?: string; strong?: boolean; tone?: 'amber' | 'red' }) {
   return (
-    <div className={cn('rounded-lg border p-3', strong && 'border-primary/40')}>
+    <div className={cn('rounded-lg border p-3', strong && 'border-primary/40', tone === 'red' && 'border-destructive/40')}>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="text-xl font-semibold tabular-nums">{value}</p>
+      <p className={cn('text-xl font-semibold tabular-nums', tone === 'amber' && 'text-amber-600 dark:text-amber-400', tone === 'red' && 'text-destructive')}>{value}</p>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   )
@@ -316,7 +333,10 @@ function StatementSheet({ campaignId, seller, onClose }: { campaignId: string; s
                           {money(n.cte)}
                           {n.cteNumbers && <span className="block text-xs text-muted-foreground">{n.cteNumbers}</span>}
                         </TableCell>
-                        <TableCell className="text-right text-sm font-medium">{n.entry ? signed(n.entry.saldo) : '—'}</TableCell>
+                        <TableCell className="text-right text-sm font-medium">
+                          {n.entry ? signed(n.entry.saldo, (n.cte ?? 0) > 0 && n.nota < (n.cte ?? 0) - 0.005) : '—'}
+                          {n.entry && (n.cte ?? 0) > 0 && n.nota < (n.cte ?? 0) - 0.005 && <span className="block text-xs font-normal text-destructive">abaixo do CT-e em {money((n.cte ?? 0) - n.nota)}</span>}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

@@ -105,10 +105,10 @@ export interface WalletMove {
 
 /** Saldo por vendedor: o que as notas geraram (a favor e contra), o usado e o disponível. */
 export function walletBalances(entries: { seller: string; nota: number; cte: number; markup: number; saldo: number }[], moves: WalletMove[], pending: { seller: string; count: number }[] = []) {
-  const by = new Map<string, { seller: string; notas: number; nota: number; cte: number; markup: number; credito: number; debito: number; movimentos: number; pendentes: number }>()
+  const by = new Map<string, { seller: string; notas: number; nota: number; cte: number; markup: number; credito: number; debito: number; movimentos: number; pendentes: number; abaixoCte: number; notasAbaixoCte: number }>()
   const get = (s: string) => {
     let x = by.get(s)
-    if (!x) by.set(s, (x = { seller: s, notas: 0, nota: 0, cte: 0, markup: 0, credito: 0, debito: 0, movimentos: 0, pendentes: 0 }))
+    if (!x) by.set(s, (x = { seller: s, notas: 0, nota: 0, cte: 0, markup: 0, credito: 0, debito: 0, movimentos: 0, pendentes: 0, abaixoCte: 0, notasAbaixoCte: 0 }))
     return x
   }
   for (const e of entries) {
@@ -119,11 +119,16 @@ export function walletBalances(entries: { seller: string; nota: number; cte: num
     x.markup += e.markup
     if (e.saldo >= 0) x.credito += e.saldo
     else x.debito += -e.saldo
+    // Nota que cobrou menos que o próprio CT-e: a empresa pagou a diferença (erro na cotação ou na venda).
+    if (e.cte > 0 && e.nota < e.cte - 0.005) {
+      x.abaixoCte += e.cte - e.nota
+      x.notasAbaixoCte++
+    }
   }
   for (const m of moves) get(m.seller).movimentos += m.value
   for (const p of pending) get(p.seller).pendentes += p.count
   return [...by.values()]
-    .map((x) => ({ ...x, nota: r2(x.nota), cte: r2(x.cte), markup: r2(x.markup), credito: r2(x.credito), debito: r2(x.debito), movimentos: r2(x.movimentos), saldo: r2(x.credito - x.debito + x.movimentos) }))
+    .map((x) => ({ ...x, nota: r2(x.nota), cte: r2(x.cte), markup: r2(x.markup), credito: r2(x.credito), debito: r2(x.debito), movimentos: r2(x.movimentos), abaixoCte: r2(x.abaixoCte), saldo: r2(x.credito - x.debito + x.movimentos) }))
     .sort((a, b) => b.saldo - a.saldo || a.seller.localeCompare(b.seller))
 }
 
