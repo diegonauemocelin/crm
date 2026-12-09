@@ -89,7 +89,9 @@ export function FretesCampanhasPage() {
   })
   const set = (i: number, patch: Partial<Campaign>) => setDraft(list.map((c, j) => (j === i ? { ...c, ...patch } : c)))
   const carrierList = (carriers.data ?? []).filter((c) => !c.kind || c.kind === 'TRANSPORTADORA')
-  const carrierItems = carrierList.map((c) => ({ id: c.id, name: c.name, active: c.active && c.quote !== false })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  // Todas as transportadoras ativas: as que cotam pela API (Jadlog, Correios, SSW...) podem estar fora da cotação por tabela
+  // e a campanha vale também na cotação online delas.
+  const carrierItems = carrierList.map((c) => ({ id: c.id, name: c.name, active: c.active })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   // No acordo com a transportadora vale qualquer transportadora ativa (mesmo as que não entram na cotação).
   const agreementItems = carrierList.map((c) => ({ id: c.id, name: c.name, active: c.active })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   const nameOf = (id: string) => carrierList.find((c) => c.id === id)?.name ?? 'Transportadora removida'
