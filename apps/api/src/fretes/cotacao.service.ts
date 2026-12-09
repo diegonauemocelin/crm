@@ -17,7 +17,7 @@ import { cleanText } from '../sugestoes/sugestoes'
 import { allowedUnits, assertCan, assertUnit, unitListWhere } from './acesso'
 import type { Pickup } from './coletas'
 import { cityKey, formatCep, normalizeCep, normalizeUf, ufByCep, validCnpj, validCpf } from './cep'
-import { addBusinessDays, calculate, isRedispatchCity, type CalcResult, matchRule, type Measures, measure, type Volume, weights } from './motor'
+import { addBusinessDays, calculate, heaviestVolume, isRedispatchCity, type CalcResult, matchRule, type Measures, measure, type Volume, weights } from './motor'
 import { componentsOf, ruleFromRow, settingsOf, todayUtc } from './tabelas.service'
 import type { ComponentDef } from './catalogo'
 import { FEE_LABEL, FEE_ORDER, type FeeCode } from './taxas'
@@ -33,6 +33,17 @@ import { cleanSku, skuVolume } from './produto-sku'
 import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } from './caixas'
 import { carrierIdsOf } from './filtro-transportadoras'
 import { type Learned, learnDeadlines, learnedFor } from './prazo-real'
+
+/** Tabelas conferidas com a transportadora (controle interno, marcado à mão). Chave: id da tabela ou online:<fonte>:<opção>. */
+const CHECKED_KEY = 'fretes.tabelas_conferidas'
+interface CheckedTable {
+  label: string
+  by: string
+  at: string
+  /** AAAA-MM-DD; depois disso o selo some (conferir de novo). */
+  until: string | null
+  note: string | null
+}
 
 const ONLINE_LABEL: Record<OnlineQuote['source'], string> = {
   CORREIOS: 'Correios (contrato) · cotação online',
@@ -399,6 +410,35 @@ export class CotacaoService {
     return suggestBox(items, (await this.boxes(user.tenantId)).map((b) => ({ ...b, maxWeight: null })))
   }
 
+  // ---------- Tabela conferida (controle interno) ----------
+
+  /** Tabelas e cotações online marcadas à mão como conferidas com a transportadora (só as ainda válidas). */
+  async checkedTables(user: AuthUser) {
+    assertCan(user, 'fretes_cotacao', 'view')
+    const all = await this.settings.get<Record<string, CheckedTable>>(user.tenantId, CHECKED_KEY, {})
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
+    return Object.fromEntries(Object.entries(all).filter(([, v]) => !v.until || v.until >= today))
+  }
+
+  /** Marca (ou desmarca) a tabela como conferida: quem, quando, até quando e a observação. */
+  async setCheckedTable(user: AuthUser, d: { key: string; label: string; until?: string | null; note?: string | null; remove?: boolean }, ctx: RequestCtx) {
+    assertCan(user, 'fretes_tabelas', 'edit')
+    const key = d.key.trim().slice(0, 200)
+    if (!key) throw new BadRequestException('Tabela inválida.')
+    const all = await this.settings.get<Record<string, CheckedTable>>(user.tenantId, CHECKED_KEY, {})
+    if (d.remove) delete all[key]
+    else {
+      const until = d.until && /^\d{4}-\d{2}-\d{2}$/.test(d.until) ? d.until : `${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(0, 4)}-12-31`
+      all[key] = { label: d.label.trim().slice(0, 160), by: user.name.slice(0, 120), at: new Date().toISOString(), until, note: d.note?.trim().slice(0, 300) || null }
+    }
+    // Limpa as vencidas há mais de um ano.
+    const old = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10)
+    for (const [k, v] of Object.entries(all)) if (v.until && v.until < old) delete all[k]
+    await this.settings.set(user.tenantId, CHECKED_KEY, all)
+    await this.audit.byUser(user, ctx, d.remove ? 'frete.tabela_conferida_removida' : 'frete.tabela_conferida', 'settings', CHECKED_KEY, { tabela: d.label, ate: all[key]?.until ?? null })
+    return this.checkedTables(user)
+  }
+
   async campaigns(tenantId: string): Promise<FreightCampaign[]> {
     const raw = await this.settings.get<Record<string, unknown>>(tenantId, CAMPAIGNS_KEY, {})
     return cleanCampaigns(Array.isArray(raw) ? raw : Object.values(raw), () => randomUUID())
@@ -603,9 +643,12 @@ export class CotacaoService {
       }
       if (t.personType !== 'AMBOS' && t.personType !== d.personType) return no('NAO_APLICAVEL', `Tabela só para ${t.personType === 'PF' ? 'pessoa física' : 'pessoa jurídica'}.`)
       if (t.goodsTypes.length && d.goodsType && !t.goodsTypes.includes(d.goodsType)) return no('NAO_APLICAVEL', `Tabela não vale para o tipo de mercadoria ${d.goodsType}.`)
-      const w = p.measures.realWeight
-      if (t.weightMin !== null && w < Number(t.weightMin)) return no('NAO_APLICAVEL', `Peso abaixo do mínimo da tabela (${Number(t.weightMin)} kg).`)
-      if (t.weightMax !== null && w > Number(t.weightMax)) return no('NAO_APLICAVEL', `Peso acima do máximo da tabela (${Number(t.weightMax)} kg).`)
+      // Faixa de peso por volume (ex.: até 70 kg cada): vale o volume mais pesado, não o total da carga.
+      const perVol = t.weightPerVolume
+      const w = perVol ? heaviestVolume(d.volumes, p.measures.realWeight, p.measures.quantity) : p.measures.realWeight
+      const unit = perVol ? ' por volume' : ''
+      if (t.weightMin !== null && w < Number(t.weightMin)) return no('NAO_APLICAVEL', `Peso${perVol ? ' do volume' : ''} abaixo do mínimo da tabela (${Number(t.weightMin)} kg${unit}).`)
+      if (t.weightMax !== null && w > Number(t.weightMax)) return no('NAO_APLICAVEL', `Peso${perVol ? ' do volume mais pesado' : ''} acima do máximo da tabela (${Number(t.weightMax)} kg${unit}).`)
       if (t.valueMin !== null && d.cargoValue < Number(t.valueMin)) return no('NAO_APLICAVEL', `Valor abaixo do mínimo da tabela (R$ ${Number(t.valueMin).toFixed(2)}).`)
       if (t.valueMax !== null && d.cargoValue > Number(t.valueMax)) return no('NAO_APLICAVEL', `Valor acima do máximo da tabela (R$ ${Number(t.valueMax).toFixed(2)}).`)
     }
@@ -784,7 +827,7 @@ export class CotacaoService {
         deliveryDate: ok && q.deadlineDays !== null ? iso(addBusinessDays(p.quoteDate, q.deadlineDays)) : null,
         validUntil: null,
         rule: null,
-        warnings: ok ? ['Cotação online: valor informado pela API na hora; não é tabela do CRM e não fica como opção escolhida do pedido.'] : [],
+        warnings: ok ? [...(q.warning ? [`Aviso da transportadora: ${q.warning}`] : []), 'Cotação online: valor informado pela API na hora; não é tabela do CRM e não fica como opção escolhida do pedido.'] : [],
         expiredUsed: false,
         online: q.source,
       } satisfies QuoteResult

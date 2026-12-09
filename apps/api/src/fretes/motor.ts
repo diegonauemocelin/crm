@@ -369,3 +369,11 @@ export function addBusinessDays(from: Date, days: number) {
   }
   return d
 }
+
+/** Peso do volume mais pesado (kg por unidade); sem volumes com peso, o peso total dividido pela quantidade. */
+export function heaviestVolume(volumes: { quantity?: number; weight?: number }[] | undefined, total: number, quantity: number): number {
+  const ws = (volumes ?? []).filter((v) => (v.quantity ?? 0) > 0 && (v.weight ?? 0) > 0).map((v) => Number(v.weight))
+  if (ws.length) return Math.max(...ws)
+  return quantity > 0 ? total / quantity : total
+}
+
