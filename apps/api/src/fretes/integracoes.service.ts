@@ -71,6 +71,12 @@ import {
   type RodonavesConfig,
   braspressLoginFor,
   onlineIntegrationFor,
+  ALFA_QUOTE_URL,
+  ALFA_TRACKING_URL,
+  alfaBody,
+  alfaKeyFor,
+  DEFAULT_ALFA,
+  parseAlfaQuote,
 } from './integracoes'
 
 export interface IntegrationsInput {
@@ -83,6 +89,8 @@ export interface IntegrationsInput {
   dhl?: { enabled?: boolean; apiKey?: string; apiSecret?: string | null; accountNumber?: string; sandbox?: boolean; scope?: DhlScope }
   /** index: 0 = a principal; 1 em diante = as outras transportadoras SSW (a próxima livre cria uma). remove: apaga (só as outras). */
   ssw?: { index?: number; remove?: boolean; enabled?: boolean; name?: string; domain?: string; login?: string; password?: string | null; cnpj?: string; goods?: number }
+  /** Alfa: chave geral; unit = chave de uma filial (remove apaga). */
+  alfa?: { enabled?: boolean; key?: string | null; unit?: { unitId: string; key?: string | null; remove?: boolean } }
 }
 
 /** Cidades de origem e destino (a DHL pede o nome da cidade). */
@@ -132,6 +140,7 @@ export class IntegracoesService {
       azulServices: AZUL_SERVICES,
       ssw: (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_SSW, ...(c.ssw ?? {}) }),
       sswMore: (c.sswMore ?? []).map((x) => (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_SSW, ...x })),
+      alfa: { enabled: c.alfa?.enabled ?? false, hasKey: !!c.alfa?.keyEnc, units: (c.alfa?.units ?? []).filter((u) => u.keyEnc).map((u) => ({ unitId: u.unitId, hasKey: true })) },
     }
   }
 
@@ -193,6 +202,22 @@ export class IntegracoesService {
       }
       if (b.enabled !== undefined) br.enabled = b.enabled
       if (br.enabled && !((br.user && br.passwordEnc) || (br.units ?? []).some((x) => x.user && x.passwordEnc))) throw new BadRequestException('Para ligar a Braspress, informe o usuário e a senha da API (fornecidos pela Braspress), geral ou de uma filial.')
+    }
+    const al = { ...DEFAULT_ALFA, ...(c.alfa ?? {}) }
+    if (d.alfa) {
+      const a = d.alfa
+      if (a.key !== undefined) al.keyEnc = a.key && a.key.trim() ? encrypt(a.key.trim()) : null
+      if (a.unit) {
+        // Chave de uma filial: cria, troca ou apaga.
+        const list = [...(al.units ?? [])].filter((x) => x.unitId !== a.unit!.unitId)
+        if (!a.unit.remove) {
+          if (!a.unit.key?.trim()) throw new BadRequestException('Informe a chave da API da Alfa desta filial.')
+          list.push({ unitId: a.unit.unitId, keyEnc: encrypt(a.unit.key.trim()) })
+        }
+        al.units = list
+      }
+      if (a.enabled !== undefined) al.enabled = a.enabled
+      if (al.enabled && !al.keyEnc && !(al.units ?? []).some((x) => x.keyEnc)) throw new BadRequestException('Para ligar a Alfa, informe a chave da API (pedida ao comercial da matriz da Alfa), geral ou de uma filial.')
     }
     const jl = { ...DEFAULT_JADLOG, ...(c.jadlog ?? {}) }
     if (d.jadlog) {
@@ -272,7 +297,7 @@ export class IntegracoesService {
     const main = idx === 0 ? sw : { ...DEFAULT_SSW, ...(c.ssw ?? {}) }
     const domains = [main, ...more].filter((x) => x.enabled).map((x) => x.domain)
     if (new Set(domains).size !== domains.length) throw new BadRequestException('Duas transportadoras SSW ligadas com o mesmo domínio.')
-    await this.settings.set(user.tenantId, INTEGRATIONS_KEY, { melhorEnvio: me, correios: co, braspress: br, jadlog: jl, rodonaves: rt, azul: az, dhl: dh, ssw: main, sswMore: more })
+    await this.settings.set(user.tenantId, INTEGRATIONS_KEY, { melhorEnvio: me, correios: co, braspress: br, jadlog: jl, rodonaves: rt, azul: az, dhl: dh, ssw: main, sswMore: more, alfa: al })
     if (az.email !== prevAz.email || az.passwordEnc !== prevAz.passwordEnc || az.sandbox !== prevAz.sandbox) for (const k of [...this.azulTokens.keys()]) if (k.startsWith(`${user.tenantId}|`)) this.azulTokens.delete(k)
     if (rt.user !== prevRt.user || rt.passwordEnc !== prevRt.passwordEnc) for (const k of [...this.rodonavesTokens.keys()]) if (k.startsWith(`${user.tenantId}|`)) this.rodonavesTokens.delete(k)
     if (co.user !== c.correios.user || co.accessCodeEnc !== c.correios.accessCodeEnc || co.postCard !== c.correios.postCard) this.correiosTokens.delete(user.tenantId)
@@ -284,6 +309,7 @@ export class IntegracoesService {
       rodonaves: { ligado: rt.enabled, usuario: rt.user, senha: d.rodonaves?.password !== undefined ? 'alterada' : undefined, cnpj: rt.cnpj, contato: rt.contactName },
       azul: { ligado: az.enabled, email: az.email, senha: d.azul?.password !== undefined ? 'alterada' : undefined, homologacao: az.sandbox, coleta: az.pickup, servicos: az.services, cubagem: az.cubageFactor },
       dhl: { ligado: dh.enabled, apiKey: dh.apiKey, apiSecret: d.dhl?.apiSecret !== undefined ? 'alterada' : undefined, conta: dh.accountNumber, teste: dh.sandbox, abrangencia: dh.scope },
+      alfa: d.alfa ? { ligado: al.enabled, chave: d.alfa.key !== undefined ? 'alterada' : undefined, filial: d.alfa.unit ? { id: d.alfa.unit.unitId, apagada: d.alfa.unit.remove || undefined } : undefined } : undefined,
       ssw: { transportadora: idx, removida: d.ssw?.remove || undefined, ligado: sw.enabled, nome: sw.name, dominio: sw.domain, login: sw.login, senha: d.ssw?.password !== undefined ? 'alterada' : undefined, cnpj: sw.cnpj, mercadoria: sw.goods },
     })
     return this.view(user)
@@ -375,6 +401,31 @@ export class IntegracoesService {
     }
     const r = parseBraspress(body)
     return [{ ...base, price: res.ok ? r.price : null, deadlineDays: r.deadlineDays, error: res.ok ? r.error : (r.error ?? `HTTP ${res.status}`) }]
+  }
+
+  private async alfa(c: NonNullable<IntegrationsConfig['alfa']>, d: { from: string; to: string; senderDoc: string | null; recipientDoc: string | null; unitId?: string | null }, p: PackageInput): Promise<OnlineQuote[]> {
+    const base: OnlineQuote = { source: 'ALFA', serviceId: 'RODO', carrier: 'Alfa Transportes', service: 'Rodoviário', price: null, deadlineDays: null, error: null }
+    // Chave da filial de origem (a Alfa pode dar uma por CNPJ); sem chave própria, a geral.
+    const k = alfaKeyFor(c, d.unitId)
+    if (!k.keyEnc) return [{ ...base, error: 'Esta filial não tem chave da API da Alfa e não há chave geral (Logística e Fretes › Filiais e integrações).' }]
+    const res = await fetch(ALFA_QUOTE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(alfaBody({ key: decrypt(k.keyEnc), from: d.from, to: d.to, senderDoc: d.senderDoc, recipientDoc: d.recipientDoc }, p)), signal: AbortSignal.timeout(TIMEOUT_MS) })
+    const body = await res.json().catch(() => null)
+    if (!body) return [{ ...base, error: `A Alfa não respondeu a cotação (HTTP ${res.status}).` }]
+    const r = parseAlfaQuote(body)
+    const keyHint = /IDENTIFICA/i.test(r.error ?? '') ? ` Confira a chave da API${k.unit ? ' desta filial' : ' geral'} em Logística e Fretes › Filiais e integrações.` : ''
+    return [{ ...base, price: r.price, deadlineDays: r.deadlineDays, error: r.error ? `${r.error}${keyHint}`.slice(0, 260) : null, warning: r.warning ?? null }]
+  }
+
+  /** Rastreamento na Alfa pelo número da NF (chave da filial de origem ou a geral). Sem chave, devolve null. */
+  async alfaTracking(tenantId: string, unitId: string | null, nf: string, senderCnpj: string | null): Promise<unknown> {
+    const c = await this.config(tenantId)
+    if (!c.alfa?.enabled) return null
+    const k = alfaKeyFor(c.alfa, unitId)
+    if (!k.keyEnc) return null
+    const res = await fetch(ALFA_TRACKING_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ idr: decrypt(k.keyEnc), merNF: Number(nf), ...(senderCnpj ? { tomCnpj: senderCnpj } : {}) }), signal: AbortSignal.timeout(15_000) })
+    const body = await res.json().catch(() => null)
+    if (!res.ok && !body) throw new Error(`O rastreamento da Alfa respondeu HTTP ${res.status}.`)
+    return body
   }
 
   private async jadlog(c: NonNullable<IntegrationsConfig['jadlog']>, d: { from: string; to: string; senderDoc: string | null }, p: PackageInput): Promise<OnlineQuote[]> {
@@ -609,6 +660,9 @@ export class IntegracoesService {
       jobs.push(
         this.braspress(c.braspress, { from, to, ...docs, unitId: places.unitId ?? null }, p).catch((e: unknown) => [{ source: 'BRASPRESS' as const, serviceId: '', carrier: 'Braspress', service: '', price: null, deadlineDays: null, error: `Braspress: ${(e as Error).message}`.slice(0, 200) }]),
       )
+    }
+    if (c.alfa?.enabled && (c.alfa.keyEnc || (c.alfa.units ?? []).some((u) => u.keyEnc))) {
+      jobs.push(this.alfa(c.alfa, { from, to, ...docs, unitId: places.unitId ?? null }, p).catch((e: unknown) => [{ source: 'ALFA' as const, serviceId: '', carrier: 'Alfa Transportes', service: '', price: null, deadlineDays: null, error: `Alfa: ${(e as Error).message}`.slice(0, 200) }]))
     }
     if (c.jadlog?.enabled && c.jadlog.tokenEnc && c.jadlog.modalities.length) {
       jobs.push(

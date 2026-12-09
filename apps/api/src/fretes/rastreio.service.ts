@@ -2,7 +2,8 @@ import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy }
 import type { AuthUser } from '../common/types'
 import { PrismaService } from '../prisma/prisma.service'
 import { PedidosService } from './pedidos.service'
-import { parseSswTracking, SSW_TRACKING_URL, type TrackingResult, trackingLine } from './rastreio'
+import { IntegracoesService } from './integracoes.service'
+import { nfFromKey, parseAlfaTracking, parseSswTracking, SSW_TRACKING_URL, type TrackingResult, trackingLine } from './rastreio'
 import { assertCan } from './acesso'
 
 /** Pedidos que ainda podem mudar com o rastreamento (já saíram ou vão sair, e não foram entregues). */
@@ -29,6 +30,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
   constructor(
     private readonly prisma: PrismaService,
     private readonly shipments: PedidosService,
+    private readonly integrations: IntegracoesService,
   ) {}
 
   onApplicationBootstrap() {
@@ -47,6 +49,26 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     return parseSswTracking(body)
   }
 
+  /**
+   * Rastreio do pedido: na Alfa (pelo número da NF, com a chave da filial) quando a transportadora do pedido é a Alfa e
+   * a integração está ligada; nos outros, no SSW pela chave da NF-e.
+   */
+  private async fetchFor(s: { tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null }): Promise<TrackingResult> {
+    if (s.carrierId) {
+      const c = await this.prisma.freightCarrier.findFirst({ where: { id: s.carrierId, tenantId: s.tenantId }, select: { name: true } })
+      if (c && /\balfa\b/i.test(c.name)) {
+        const nf = nfFromKey(s.invoiceKey)
+        const number = nf?.number ?? s.invoiceNumber?.replace(/\D/g, '') ?? ''
+        if (number) {
+          const body = await this.integrations.alfaTracking(s.tenantId, s.unitId, number, nf?.cnpj ?? null)
+          if (body) return parseAlfaTracking(body)
+        }
+      }
+    }
+    if (!s.invoiceKey) return { found: false, message: 'Informe a chave da NF-e no pedido para rastrear.', carrier: null, events: [], deliveredAt: null }
+    return this.fetchSsw(s.invoiceKey)
+  }
+
   /** Guarda a consulta e, se entregou, muda o pedido para entregue (com o histórico). */
   private async apply(s: { id: string; status: string; deliveredAt: Date | null }, r: TrackingResult) {
     await this.prisma.freightShipment.update({ where: { id: s.id }, data: { trackingAt: new Date(), trackingLast: trackingLine(r) ?? (r.found ? null : r.message.slice(0, 200) || null), trackingCarrier: r.carrier } })
@@ -62,8 +84,8 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
   async track(user: AuthUser, id: string) {
     assertCan(user, 'fretes_pedidos', 'view')
     const s = await this.shipments.find(user, id)
-    if (!s.invoiceKey) return { available: false as const, message: 'Informe a chave da NF-e no pedido para rastrear.' }
-    const r = await this.fetchSsw(s.invoiceKey).catch((e: unknown) => ({ found: false, message: `Rastreamento fora do ar: ${(e as Error).message}`.slice(0, 200), carrier: null, events: [], deliveredAt: null }) satisfies TrackingResult)
+    if (!s.invoiceKey && !s.invoiceNumber) return { available: false as const, message: 'Informe a chave da NF-e no pedido para rastrear.' }
+    const r = await this.fetchFor(s).catch((e: unknown) => ({ found: false, message: `Rastreamento fora do ar: ${(e as Error).message}`.slice(0, 200), carrier: null, events: [], deliveredAt: null }) satisfies TrackingResult)
     const delivered = await this.apply(s, r).catch(() => false)
     return { available: true as const, ...r, markedDelivered: delivered }
   }
@@ -77,12 +99,12 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
         where: { invoiceKey: { not: null }, status: { in: OPEN_STATUSES }, createdAt: { gte: since }, OR: [{ trackingAt: null }, { trackingAt: { lt: new Date(Date.now() - RECHECK_MS) } }] },
         orderBy: [{ trackingAt: { sort: 'asc', nulls: 'first' } }],
         take: BATCH,
-        select: { id: true, status: true, deliveredAt: true, invoiceKey: true },
+        select: { id: true, status: true, deliveredAt: true, invoiceKey: true, invoiceNumber: true, tenantId: true, unitId: true, carrierId: true },
       })
       let delivered = 0
       for (const s of list) {
         try {
-          if (await this.apply(s, await this.fetchSsw(s.invoiceKey!))) delivered++
+          if (await this.apply(s, await this.fetchFor(s))) delivered++
         } catch (e) {
           this.logger.warn(`Rastreio do pedido ${s.id}: ${(e as Error).message}`)
         }
