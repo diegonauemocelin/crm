@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.20",
+      "date": "2026-12-09",
+      "title": "Selo Tabela conferida na tabela de frete",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Tabela conferida: a marcação passa a ser feita na tabela de frete (Logística e Fretes › Tabelas de frete, na lista ou dentro da tabela), para sinalizar que a tabela foi conferida com a transportadora e está liberada conforme o contrato, na vigência da tabela. O selo vale para a versão publicada: publicar outra versão, mudar a vigência ou a tabela vencer tira o selo, para conferir de novo. Na cotação, o selo só aparece (sem marcar por lá) e leva à tabela."
+        }
+      ]
+    },
+    {
       "version": "3.1.19",
       "date": "2026-12-09",
       "title": "Cotação de frete: limite por volume, aviso do SSW, só o que atende e selo de tabela conferida",

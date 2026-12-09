@@ -30,6 +30,7 @@ import { dateTime, dayBr } from '@/lib/format'
 import { fmtNum, KIND_LABEL, LOAD_LABEL, parseBr, PERSON_LABEL, STATUS_LABEL, USAGE_LABEL, useActiveUnit, useFreightContext, VALIDITY, VERSION_STATUS } from '@/lib/fretes'
 import { cn } from '@/lib/utils'
 import { CarrierPicker, carrierParam } from '@/components/fretes/check-picker'
+import { TableCheckControl, useCheckedTables } from '@/components/fretes/tabela-conferida'
 
 export interface FreightTable {
   id: string
@@ -89,6 +90,7 @@ export function FretesTabelasPage() {
 
 function TableList() {
   const active = useActiveUnit()
+  const checked = useCheckedTables()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState(params.get('busca') ?? '')
@@ -281,6 +283,7 @@ function TableList() {
                   <p className="text-xs text-muted-foreground">
                     {KIND_LABEL[t.kind]} · {LOAD_LABEL[t.loadType]} · {PERSON_LABEL[t.personType]}
                   </p>
+                  <TableCheckControl table={t} map={checked.data} />
                 </TableCell>
                 <TableCell className="text-sm">{t.carrier.name}</TableCell>
                 <TableCell className="text-sm">
@@ -444,6 +447,7 @@ export function FretesTabelaPage() {
 
 function TableDetailView() {
   const { id } = useParams()
+  const checked = useCheckedTables()
   const isNew = id === 'nova'
   const [params, setParams] = useSearchParams()
   const tab = params.get('aba') ?? (isNew ? 'dados' : 'regras')
@@ -490,6 +494,7 @@ function TableDetailView() {
               </SelectContent>
             </Select>
           )}
+          <TableCheckControl table={d} map={checked.data} />
           <DeleteTableButton id={d.id} name={d.name} />
           </>
         }

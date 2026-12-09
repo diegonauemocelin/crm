@@ -145,9 +145,7 @@ class RodonavesDto {
 }
 
 class CheckedTableDto {
-  @IsString() @MaxLength(200) key!: string
-  @IsString() @MaxLength(160) label!: string
-  @IsOptional() @nullable @Matches(DATE) until?: string | null
+  @IsUUID() tableId!: string
   @IsOptional() @nullable @IsString() @MaxLength(300) note?: string | null
   @IsOptional() @IsBoolean() remove?: boolean
 }
@@ -598,7 +596,7 @@ export class FretesController {
     return this.quotes.partsJob(user, id)
   }
 
-  /** Selo interno "tabela conferida" (marcado à mão) das tabelas e cotações online. */
+  /** Selo interno "tabela conferida": tabela conferida com a transportadora e liberada conforme o contrato. */
   @Get('tabelas-conferidas')
   checkedTables(@CurrentUser() user: AuthUser) {
     return this.quotes.checkedTables(user)
