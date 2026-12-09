@@ -567,7 +567,7 @@ export class IntegracoesService {
     const list = ok ? parseAzulQuote(body, c.services) : []
     // Serviços escolhidos que não vieram (ex.: ECOMM_CORP, da tabela corporativa): pede cada um pelo nome.
     const norm = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, '')
-    const missing = c.services.filter((sv) => !list.some((q) => norm(q.serviceId) === norm(sv))).slice(0, 4)
+    const missing = c.services.filter((sv) => !list.some((q) => norm(q.serviceId) === norm(sv))).slice(0, AZUL_SERVICES.length)
     const extra = await Promise.all(
       missing.map(async (sv) => {
         const r = await call(sv).catch(() => null)
