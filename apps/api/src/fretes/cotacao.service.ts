@@ -31,7 +31,7 @@ import { TcarService } from '../tcar/tcar.service'
 import { docNumber, type ErpDocType, weightOf } from '../tcar/erp'
 import { cleanSku, skuVolume } from './produto-sku'
 import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } from './caixas'
-import { carrierIdsOf } from './filtro-transportadoras'
+import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 import { type Learned, learnDeadlines, learnedFor } from './prazo-real'
 
 /**
@@ -1363,6 +1363,8 @@ export class CotacaoService {
   }
 
   async list(user: AuthUser, f: { unitId?: string; carrierId?: string; status?: string; from?: string; to?: string; search?: string; page?: number }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     assertCan(user, 'fretes_cotacao', 'view')
     const units = allowedUnits(user, 'fretes_cotacao')
     const and: Prisma.FreightQuoteWhereInput[] = [{ tenantId: user.tenantId }]

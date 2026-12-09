@@ -43,7 +43,8 @@ export function CheckPicker({
   const [term, setTerm] = useState('')
   const [cleared, setCleared] = useState(false)
   const list = sort ? [...items].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) : items
-  const shown = list.filter((c) => !term.trim() || c.name.toLowerCase().includes(term.trim().toLowerCase()))
+  const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const shown = list.filter((c) => !term.trim() || norm(`${c.name} ${c.hint ?? ''}`).includes(norm(term.trim())))
   const all = emptyMeansAll && !value.length && !cleared
   const isOn = (id: string) => all || value.includes(id)
   const toggle = (id: string) => {
@@ -109,12 +110,20 @@ export function CheckPicker({
 }
 
 /** Seletor de transportadoras (vazio = todas). */
-export function CarrierPicker({ carriers, value, onChange, className }: { carriers: { id: string; name: string }[]; value: string[]; onChange: (v: string[]) => void; className?: string }) {
+export function CarrierPicker({ carriers, value, onChange, className }: { carriers: { id: string; name: string; hint?: string }[]; value: string[]; onChange: (v: string[]) => void; className?: string }) {
+  // "!" na frente = todas menos as que vêm depois (com muitas transportadoras, o endereço fica curto).
+  const selected = value[0] === '!' ? carriers.map((c) => c.id).filter((id) => !value.includes(id)) : value
+  const change = (v: string[]) => {
+    if (v.length > 20 && v.length > carriers.length / 2) {
+      const set = new Set(v)
+      onChange(['!', ...carriers.map((c) => c.id).filter((id) => !set.has(id))])
+    } else onChange(v)
+  }
   return (
     <CheckPicker
       items={carriers}
-      value={value}
-      onChange={onChange}
+      value={selected}
+      onChange={change}
       allLabel="Todas as transportadoras"
       noneLabel="Escolha as transportadoras"
       plural="transportadoras"
@@ -126,4 +135,4 @@ export function CarrierPicker({ carriers, value, onChange, className }: { carrie
 }
 
 /** Lê e grava a lista de transportadoras no endereço (?transportadora=id1,id2). */
-export const carrierParam = (v: string | null) => (v ?? '').split(',').filter((x) => /^([0-9a-f-]{36}|cnpj-\d{14})$/i.test(x))
+export const carrierParam = (v: string | null) => (v ?? '').split(',').filter((x, i) => (i === 0 && x === '!') || /^([0-9a-f-]{36}|cnpj-\d{14})$/i.test(x))

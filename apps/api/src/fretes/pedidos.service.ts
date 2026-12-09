@@ -17,7 +17,7 @@ import { compareFreight, type FreightFilter } from './confronto'
 import type { FreightCampaign } from './campanhas'
 import { agreementLabel } from './regras-nota'
 import { AUDIT_CAUSES, type AuditCause, type AuditStatus, auditHints, DEFAULT_MARKUP, hasDifference, markupHint, suggestedCause } from './conferencia'
-import { carrierIdsOf } from './filtro-transportadoras'
+import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 
 export interface ShipmentInput {
   unitId: string
@@ -151,6 +151,8 @@ export class PedidosService {
   }
 
   async list(user: AuthUser, f: { unitId?: string; status?: string; carrierId?: string; from?: string; to?: string; search?: string; page?: number; late?: boolean; freight?: FreightFilter; seller?: string }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     assertCan(user, 'fretes_pedidos', 'view')
     const units = allowedUnits(user, 'fretes_pedidos')
     const and: Prisma.FreightShipmentWhereInput[] = [{ tenantId: user.tenantId }]
@@ -238,6 +240,8 @@ export class PedidosService {
    * tabela do CRM; "Só com diferença" traz só os que têm diferença além da folga da conciliação.
    */
   async freightAudit(user: AuthUser, f: { unitId?: string; carrierId?: string | string[]; seller?: string; from?: string; to?: string; status?: 'PENDENTE' | 'OK' | 'DIVERGENTE' | 'TODOS'; mode?: 'CIF' | 'FOB' | 'TODOS'; onlyDiff?: boolean; markup?: number; diffs?: string[]; search?: string; page?: number }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, Array.isArray(f.carrierId) ? f.carrierId.join(',') : f.carrierId) }
     assertCan(user, 'fretes_pedidos', 'view')
     const rec = await this.cteService.recSettings(user.tenantId)
     const tol = rec.nfeValor
