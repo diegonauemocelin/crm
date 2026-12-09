@@ -216,7 +216,7 @@ export class ServiceRecordsService {
     if (f.unitId) and.push({ unitId: f.unitId === 'none' ? null : f.unitId })
     if (f.originId) and.push({ originId: f.originId === 'none' ? null : f.originId })
     if (f.customerTypeId) and.push({ customerTypeId: f.customerTypeId === 'none' ? null : f.customerTypeId })
-    if (f.lostReasonId) and.push({ lostReasonId: f.lostReasonId })
+    if (f.lostReasonId) and.push({ lostReasonId: { in: f.lostReasonId.split(',').filter(Boolean) } })
     if (f.state) and.push(f.state === 'EX' ? { country: { not: 'BR' } } : { state: f.state })
     if (f.region) and.push({ state: { in: UF_LIST.filter((uf) => UFS[uf].region === f.region) } })
     if (f.brandId) and.push({ brandIds: { has: f.brandId } })
