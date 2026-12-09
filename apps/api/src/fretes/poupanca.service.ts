@@ -110,8 +110,8 @@ export class PoupancaService {
       moves.map((m) => ({ seller: m.seller, value: num(m._sum.value) ?? 0 })),
       [...pending].map(([seller, count]) => ({ seller, count })),
     )
-    const sum = (k: 'saldo' | 'credito' | 'debito' | 'movimentos' | 'markup') => Math.round(sellers.reduce((s, x) => s + x[k], 0) * 100) / 100
-    return { campaign: c, sellers, totals: { saldo: sum('saldo'), credito: sum('credito'), debito: sum('debito'), usado: sum('movimentos'), acrescimo: sum('markup') } }
+    const sum = (k: 'saldo' | 'credito' | 'debito' | 'movimentos' | 'markup' | 'abaixoCte') => Math.round(sellers.reduce((s, x) => s + x[k], 0) * 100) / 100
+    return { campaign: c, sellers, totals: { saldo: sum('saldo'), credito: sum('credito'), debito: sum('debito'), usado: sum('movimentos'), acrescimo: sum('markup'), abaixoCte: sum('abaixoCte') } }
   }
 
   /** Extrato do vendedor na campanha: cada nota e os usos/ajustes. */
