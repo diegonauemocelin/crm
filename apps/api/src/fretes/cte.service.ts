@@ -28,7 +28,7 @@ import { money } from './formula'
 import { agreementFor, agreementLabel, reconcileByAgreement } from './regras-nota'
 import { CTE_SHEET_HEADER, cteSheetRow } from './cte-planilha'
 import { toXlsx } from '../marketing/arquivos'
-import { carrierIdsOf, emitterCnpjsOf } from './filtro-transportadoras'
+import { carrierIdsOf, emitterCnpjsOf, expandCarrierFilter } from './filtro-transportadoras'
 
 /** Papéis em que a carga sai da empresa (venda, saída da filial). */
 const SHIPPER_ROLES = ['REMETENTE', 'EXPEDIDOR']
@@ -37,7 +37,7 @@ const EXPORT_MAX = 20_000
 export type CteFilters = {
   /** Cancelados depois de recebidos e ainda não conferidos no ERP. */
   cancelPending?: boolean
-  unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB'; divergences?: string[] }
+  unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB'; divergences?: string[]; sellers?: string[] }
 
 export const REC_KEY = 'fretes.conciliacao'
 export interface RecSettings {
@@ -771,25 +771,46 @@ export class CteService implements OnApplicationBootstrap {
     assertCan(user, 'fretes_cte', 'view')
     const rows = await this.prisma.freightCte.groupBy({ by: ['carrierId', 'emitCnpj'], where: { AND: [this.scopeWhere(user)] }, _count: { _all: true }, _max: { emitName: true } })
     const carriers = await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true, active: true } })
-    const out = new Map<string, { id: string; name: string; count: number }>()
+    const out = new Map<string, { id: string; name: string; count: number; hint: string }>()
+    const cnpjFmt = (c: string) => c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
     for (const r of rows) {
       const c = r.carrierId ? carriers.find((x) => x.id === r.carrierId) : null
       const id = c ? c.id : r.emitCnpj ? `cnpj-${r.emitCnpj}` : null
       if (!id) continue
       const name = c ? `${c.name}${c.active ? '' : ' (inativa)'}` : `${r._max.emitName ?? r.emitCnpj} (sem cadastro)`
+      // A busca do filtro acha também pelo nome que vem no CT-e e pelo CNPJ do emitente.
+      const extra = [c && r._max.emitName && r._max.emitName.toLowerCase() !== c.name.toLowerCase() ? r._max.emitName : null, r.emitCnpj ? cnpjFmt(r.emitCnpj) : null].filter(Boolean)
       const cur = out.get(id)
-      out.set(id, { id, name: cur?.name ?? name, count: (cur?.count ?? 0) + r._count._all })
+      const hint = [...new Set([...(cur?.hint ? cur.hint.split(' · ') : []), ...(extra as string[])])].join(' · ')
+      out.set(id, { id, name: cur?.name ?? name, count: (cur?.count ?? 0) + r._count._all, hint })
     }
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   }
 
+  /** Vendedores das NF-es ligadas aos CT-es, para o filtro da lista (com quantas notas cada um tem). */
+  async sellers(user: AuthUser) {
+    assertCan(user, 'fretes_cte', 'view')
+    const rows = await this.prisma.freightNfe.groupBy({ by: ['seller'], where: { tenantId: user.tenantId, seller: { not: null } }, _count: { _all: true } })
+    return rows
+      .filter((r): r is typeof r & { seller: string } => !!r.seller?.trim())
+      .map((r) => ({ id: r.seller, name: r.seller, count: r._count._all }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  }
+
   /** Filtros da lista de CT-e (os mesmos na tela e na planilha). */
   private async cteWhere(user: AuthUser, f: CteFilters) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     const and: Prisma.FreightCteWhereInput[] = [this.scopeWhere(user)]
     if (f.unitId) and.push({ unitId: f.unitId })
     // Transportadoras escolhidas: as cadastradas (id) e os emitentes sem cadastro (CNPJ do emitente do CT-e).
     const carrierIds = carrierIdsOf(f.carrierId)
     const emitters = emitterCnpjsOf(f.carrierId)
+    // Vendedor: o das NF-es do CT-e (dados adicionais da nota).
+    if (f.sellers?.length) {
+      const keys = await this.prisma.freightNfe.findMany({ where: { tenantId: user.tenantId, seller: { in: f.sellers } }, select: { key: true } })
+      and.push({ nfeKeys: { hasSome: keys.length ? keys.map((k) => k.key) : ['-'] } })
+    }
     if (carrierIds.length || emitters.length) and.push({ OR: [...(carrierIds.length ? [{ carrierId: { in: carrierIds } }] : []), ...(emitters.length ? [{ carrierId: null, emitCnpj: { in: emitters } }] : [])] })
     // Venda: a empresa manda a carga (remetente ou expedidora, saída da filial). Compra: só recebe ou paga o frete.
     // CIF: a empresa é a tomadora do CT-e (paga o frete). FOB: o tomador é outro (o cliente, o fornecedor).
@@ -990,6 +1011,8 @@ export class CteService implements OnApplicationBootstrap {
   }
 
   private async diagList(user: AuthUser, f: { unitId?: string; days?: number; carrierId?: string }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     const days = Math.min(365, Math.max(7, f.days ?? 90))
     const since = new Date(Date.now() - days * 86_400_000)
     const rows = await this.prisma.freightCte.findMany({

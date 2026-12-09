@@ -38,6 +38,7 @@ export interface IntegrationsConfig {
   ssw?: SswConfig
   /** Outras transportadoras que usam o SSW (ex.: Fabris), cada uma com o seu domínio, login e senha. */
   sswMore?: SswConfig[]
+  alfa?: AlfaConfig
   braspress: {
     enabled: boolean
     /** Usuário e senha da API, fornecidos pela Braspress (senha criptografada). */
@@ -55,6 +56,68 @@ export interface BraspressUnitLogin {
   user: string
   /** Senha da API (criptografada). */
   passwordEnc: string | null
+}
+
+/**
+ * Alfa Transportes: chave de acesso ("idr") pedida ao comercial da matriz da Alfa. Uma geral e, se a Alfa der, uma por
+ * filial (CNPJ); filial sem chave própria usa a geral. Vale para a cotação e o rastreamento.
+ */
+export interface AlfaConfig {
+  enabled: boolean
+  /** Chave geral (criptografada). */
+  keyEnc: string | null
+  units?: { unitId: string; keyEnc: string | null }[]
+}
+
+export const DEFAULT_ALFA: AlfaConfig = { enabled: false, keyEnc: null, units: [] }
+
+/** Chave da Alfa para a filial: a da própria filial ou a geral. */
+export function alfaKeyFor(c: AlfaConfig | undefined, unitId: string | null | undefined): { keyEnc: string | null; unit: boolean } {
+  const u = unitId ? (c?.units ?? []).find((x) => x.unitId === unitId && x.keyEnc) : undefined
+  return u ? { keyEnc: u.keyEnc, unit: true } : { keyEnc: c?.keyEnc ?? null, unit: false }
+}
+
+export const ALFA_QUOTE_URL = 'https://api.alfatransportes.com.br/cotacao/v1.2/'
+export const ALFA_TRACKING_URL = 'https://api.alfatransportes.com.br/rastreamento/v1.3/'
+
+/** Pedido de cotação da Alfa (API de Cotação v1.2): CEPs, CNPJs, valor, peso (kg), m³ e volumes; resposta em JSON. */
+export function alfaBody(d: { key: string; from: string; to: string; senderDoc: string | null; recipientDoc: string | null }, p: PackageInput) {
+  const doc = (d.recipientDoc ?? '').replace(/\D/g, '')
+  const m3 = p.cubicM3 && p.cubicM3 > 0 ? p.cubicM3 : (p.heightCm * p.widthCm * p.lengthCm) / 1_000_000
+  return {
+    idr: d.key,
+    cliTip: doc.length === 11 ? 2 : 1,
+    ...(doc.length === 11 || doc.length === 14 ? { cliCnpj: doc } : {}),
+    cliCep: d.to,
+    merVlr: Math.round(p.value * 100) / 100,
+    merPeso: Math.round(p.weightKg * 1000) / 1000,
+    merM3: Math.max(0.0001, Math.round(m3 * 10000) / 10000),
+    merVol: Math.max(1, p.count ?? 1),
+    cepRem: d.from,
+    ...(d.senderDoc ? { cnpjRem: d.senderDoc } : {}),
+    modoJson: 1,
+    tipoPagador: 1,
+  }
+}
+
+/**
+ * Resposta da cotação da Alfa: status 1 = cotação feita (valorTotal e "3 DIAS UTEIS"). Status 14 (praça atendida por
+ * terceiro) com valor vale como cotação, com aviso de redespacho; os outros são erro (15 = praça não atendida).
+ */
+export function parseAlfaQuote(body: unknown): { price: number | null; deadlineDays: number | null; error: string | null; warning?: string | null } {
+  const b = (body ?? {}) as Record<string, unknown>
+  const st = (b.status ?? {}) as Record<string, unknown>
+  const code = Number(st.numero)
+  const said = typeof st.descricao === 'string' ? st.descricao.trim() : ''
+  const cot = (b.cotacao ?? {}) as Record<string, unknown>
+  const em = (cot.emissao ?? cot) as Record<string, unknown>
+  const vals = (em.valoresCotacao ?? cot.valoresCotacao ?? {}) as Record<string, unknown>
+  const price = money(vals.valorTotal)
+  const daysText = String(em.diasEntrega ?? cot.diasEntrega ?? '')
+  const days = /(\d+)/.exec(daysText)?.[1]
+  const deadlineDays = days ? Number(days) : null
+  if ((code === 1 || code === 14) && price !== null && price > 0) return { price, deadlineDays, error: null, warning: code === 14 ? `Praça de destino atendida por terceiro (redespacho)${said ? `: ${said}` : ''}. Confirme o valor e o prazo com a Alfa.` : null }
+  return { price: null, deadlineDays: null, error: (said || (Number.isFinite(code) && code ? `Código ${code} da Alfa.` : 'Resposta da Alfa sem a cotação.')).slice(0, 200) }
 }
 
 /** Login da Braspress para a filial: o da própria filial (com senha) ou o geral. */
@@ -218,7 +281,7 @@ export function packageOf(m: { realWeight: number; volumes?: { height?: number |
 }
 
 export interface OnlineQuote {
-  source: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'AZUL' | 'DHL' | 'SSW'
+  source: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'AZUL' | 'DHL' | 'SSW' | 'ALFA'
   serviceId: string
   carrier: string
   service: string

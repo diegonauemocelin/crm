@@ -25,7 +25,7 @@ import { cityKey, formatCep, normalizeCep, normalizeUf } from './cep'
 import { applyFix, type DiagFix } from './diagnostico'
 import { checkFormula } from './formula'
 import type { RuleLike } from './motor'
-import { carrierIdsOf } from './filtro-transportadoras'
+import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 
 export interface TableInput {
   carrierId: string
@@ -254,6 +254,8 @@ export class TabelasService implements OnApplicationBootstrap {
   }
 
   async list(user: AuthUser, q: { search?: string; carrierId?: string; status?: string; validity?: string; unitId?: string }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    q = { ...q, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, q.carrierId) }
     assertCan(user, 'fretes_tabelas', 'view')
     const and: Prisma.FreightTableWhereInput[] = [{ tenantId: user.tenantId }, unitListWhere(allowedUnits(user, 'fretes_tabelas'))]
     if (carrierIdsOf(q.carrierId).length) and.push({ carrierId: { in: carrierIdsOf(q.carrierId) } })

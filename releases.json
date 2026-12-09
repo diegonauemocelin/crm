@@ -2,6 +2,37 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.22",
+      "date": "2026-12-09",
+      "title": "Integração da Alfa, filtro por vendedor no CT-e e despacho na cotação online",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Alfa Transportes: cotação online e rastreamento pela API da Alfa. Cadastre a chave em Logística e Fretes › Filiais e integrações › Cotação online (uma geral e, se a Alfa der, uma por filial). A cotação mostra a opção \"Alfa Transportes · cotação online\" e os pedidos da Alfa são rastreados pelo número da NF, marcando a entrega sozinhos."
+        },
+        {
+          "type": "novo",
+          "text": "CT-e e Conciliação: filtro por vendedor (o das NF-es do CT-e), com todos, um ou vários. Vale também na exportação e no download de XMLs e PDFs."
+        },
+        {
+          "type": "correcao",
+          "text": "Filtro de transportadoras nas telas de fretes: marcar muitas (mais de 200) dava \"Não foi possível carregar\". Agora a tela manda só as desmarcadas quando a maioria está marcada."
+        },
+        {
+          "type": "melhoria",
+          "text": "Filtro de transportadoras do CT-e: a busca acha também pelo nome que vem no CT-e e pelo CNPJ do emitente (mostrado embaixo do nome), sem diferença de acentos."
+        },
+        {
+          "type": "correcao",
+          "text": "Campanhas de frete: a lista de transportadoras mostra todas as ativas, também as que cotam pela API (como a Jadlog), que antes ficavam escondidas."
+        },
+        {
+          "type": "correcao",
+          "text": "Cotação online (ex.: Jadlog): o despacho até a transportadora, do cadastro dela ou da campanha, passa a entrar no total, também quando há mais de um cadastro com o mesmo nome."
+        }
+      ]
+    },
+    {
       "version": "3.1.21",
       "date": "2026-12-09",
       "title": "Cotação pelo SSW: transportadora que não atende o destino não aparece como opção",

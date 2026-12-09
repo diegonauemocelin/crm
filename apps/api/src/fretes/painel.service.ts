@@ -15,7 +15,7 @@ import { normalizeCep, normalizeUf, validCnpj } from './cep'
 import { todayUtc } from './tabelas.service'
 import { FREIGHT_ROLES, roleRows } from './perfis'
 import { decisionPanel, type DecisionFact } from './decisao'
-import { carrierIdsOf } from './filtro-transportadoras'
+import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 
 const FREIGHT_MODULES: FreightModule[] = ['fretes_painel', 'fretes_coletas', 'fretes_cotacao', 'fretes_tabelas', 'fretes_transportadoras', 'fretes_filiais', 'fretes_pedidos', 'fretes_cte', 'fretes_financeiro']
 const DAY = 86_400_000
@@ -139,6 +139,8 @@ export class PainelService {
   /** Painel: só números calculados dos registros (cotações e tabelas). Cada número aponta para a lista que o forma. */
   /** Painel de decisão: frete de vendas e compras, ICMS dos CT-es, economia, estados, transportadoras e meses (decisao.ts). */
   async decision(user: AuthUser, f: { from?: string; to?: string; unitId?: string; carrierId?: string }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     const carrierIds = carrierIdsOf(f.carrierId)
     assertCan(user, 'fretes_painel', 'view')
     const units = allowedUnits(user, 'fretes_painel')
@@ -184,6 +186,8 @@ export class PainelService {
   }
 
   async dashboard(user: AuthUser, f: { from?: string; to?: string; unitId?: string; carrierId?: string }) {
+    // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     // Transportadoras escolhidas (vazio = todas): cotações pela escolhida, CT-es, faturas, entregas e tabelas.
     const carrierIds = carrierIdsOf(f.carrierId)
     const byCarriers = carrierIds.length ? { carrierId: { in: carrierIds } } : {}
