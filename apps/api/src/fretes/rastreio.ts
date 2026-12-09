@@ -111,3 +111,70 @@ export function nfFromKey(key: string | null | undefined): { number: string; cnp
   if (k.length !== 44) return null
   return { number: String(Number(k.slice(25, 34))), cnpj: k.slice(6, 20) }
 }
+
+// ─────────── Jadlog, Braspress e Rodonaves (APIs das transportadoras, pela NF) ───────────
+
+/** Data/hora das APIs: "2023-03-22 15:12:06", "22/03/2023 15:12", "2023-03-22T15:12:06" (hora de Brasília). */
+export function carrierDate(v: unknown) {
+  const s = str(v)
+  if (!s) return null
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) && /(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
+    const d = new Date(s)
+    return Number.isNaN(d.getTime()) ? null : d.toISOString()
+  }
+  return alfaDate(s.replace('T', ' '))
+}
+
+const fail = (message: string, carrier: string): TrackingResult => ({ found: false, message, carrier, events: [], deliveredAt: null })
+const newest = (events: TrackingEvent[]) => events.sort((a, c) => (c.at ?? '').localeCompare(a.at ?? ''))
+
+/** Jadlog (API do Embarcador, Consulta do Tracking): consulta[0].tracking.eventos[] {data, status, unidade}. */
+export function parseJadlogTracking(body: unknown): TrackingResult {
+  const b = (body ?? {}) as Record<string, unknown>
+  const item = (Array.isArray(b.consulta) ? (b.consulta[0] as Record<string, unknown>) : null) ?? {}
+  const err = (item.erro ?? b.erro) as Record<string, unknown> | undefined
+  if (err) return fail(str(err.descricao) ?? 'A Jadlog não encontrou o envio.', 'Jadlog')
+  const t = (item.tracking ?? {}) as Record<string, unknown>
+  const list = Array.isArray(t.eventos) ? (t.eventos as Record<string, unknown>[]) : []
+  if (!list.length && !str(t.status)) return fail('A Jadlog não encontrou o envio desta NF.', 'Jadlog')
+  const events = newest(list.map((e) => ({ at: carrierDate(e.data), city: null, unit: str(e.unidade), occurrence: str(e.status) ?? 'Ocorrência', description: null, kind: /^ENTREGUE$/i.test(str(e.status) ?? '') ? 'Entrega' : null, receiver: null })))
+  const done = events.find((e) => e.kind === 'Entrega')
+  const deliveredAt = done?.at ?? (/^ENTREGUE$/i.test(str(t.status) ?? '') ? (events[0]?.at ?? null) : null)
+  return { found: true, message: '', carrier: 'Jadlog', events, deliveredAt }
+}
+
+/** Braspress (tracking v3 por NF): conhecimentos[0] com timeline/ocorrencias {descricao, data} e dataEntrega. */
+export function parseBraspressTracking(body: unknown): TrackingResult {
+  const b = (body ?? {}) as Record<string, unknown>
+  const list = Array.isArray(b.conhecimentos) ? (b.conhecimentos as Record<string, unknown>[]) : []
+  if (!list.length) return fail(str(b.message) ?? 'A Braspress não encontrou a NF (consulta dos últimos 90 dias).', 'Braspress')
+  const c = list[0]!
+  const raw = [...(Array.isArray(c.ocorrencias) ? (c.ocorrencias as Record<string, unknown>[]) : []), ...(Array.isArray(c.timeline) ? (c.timeline as Record<string, unknown>[]) : [])]
+  const seen = new Set<string>()
+  const events = newest(
+    raw
+      .map((e) => ({ at: carrierDate(e.data), city: null, unit: null, occurrence: str(e.descricao) ?? 'Ocorrência', description: null, kind: null, receiver: null }))
+      .filter((e) => !seen.has(`${e.at}|${e.occurrence}`) && !!seen.add(`${e.at}|${e.occurrence}`)),
+  )
+  if (!events.length && str(c.ultimaOcorrencia)) events.push({ at: carrierDate(c.dataOcorrencia), city: str(c.cidade), unit: null, occurrence: str(c.ultimaOcorrencia)!, description: null, kind: null, receiver: null })
+  const deliveredAt = carrierDate(c.dataEntrega)
+  if (deliveredAt && !events.some((e) => e.at === deliveredAt)) events.unshift({ at: deliveredAt, city: str(c.cidade), unit: null, occurrence: 'MERCADORIA ENTREGUE', description: null, kind: 'Entrega', receiver: null })
+  return { found: true, message: '', carrier: 'Braspress', events: newest(events), deliveredAt }
+}
+
+/** Códigos Proceda de entrega feita (a Rodonaves manda usar o ProcedaCode: 1 = entrega normal, 2 = fora da data...). */
+const RODONAVES_DELIVERED = new Set([1, 2, 31, 105])
+
+/** Rodonaves (Tracking API v1): Events[] {Date, Description, ProcedaCode, OccurrenceDate}. */
+export function parseRodonavesTracking(body: unknown): TrackingResult {
+  const b = (Array.isArray(body) ? body[0] : body ?? {}) as Record<string, unknown>
+  const list = Array.isArray(b.Events) ? (b.Events as Record<string, unknown>[]) : []
+  if (!list.length) return fail(str(b.Message) ?? str(b.message) ?? 'A Rodonaves não encontrou a NF.', 'Rodonaves')
+  const events = newest(
+    list.map((e) => {
+      const done = RODONAVES_DELIVERED.has(Number(e.ProcedaCode))
+      return { at: carrierDate(e.OccurrenceDate) ?? carrierDate(e.Date), city: null, unit: null, occurrence: str(e.Description) ?? 'Ocorrência', description: str(e.Reason), kind: done ? 'Entrega' : null, receiver: null }
+    }),
+  )
+  return { found: true, message: '', carrier: 'Rodonaves', events, deliveredAt: events.find((e) => e.kind === 'Entrega')?.at ?? null }
+}

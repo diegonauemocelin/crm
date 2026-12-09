@@ -51,6 +51,8 @@ export interface AzulNfe {
   series: string | null
   issuedAt: string | null
   value: number
+  /** Peso bruto dos volumes da nota (transp › vol › pesoB), kg; 0 = sem peso. */
+  grossWeight?: number
   emit: AzulParty
   dest: AzulParty
 }
@@ -93,7 +95,21 @@ export function azulNfe(raw: string): AzulNfe {
   const dest = party(inf, 'dest')
   if (!emit || !dest) throw new Error('A NF-e não tem emitente e destinatário completos.')
   const value = Number(xmlTag(xmlBlock(inf, 'ICMSTot') ?? '', 'vNF'))
-  return { key, number: xmlTag(ide, 'nNF'), series: xmlTag(ide, 'serie'), issuedAt: xmlTag(ide, 'dhEmi') ?? xmlTag(ide, 'dEmi'), value: Number.isFinite(value) ? value : 0, emit, dest }
+  const gross = [...(xmlBlock(inf, 'transp') ?? '').matchAll(/<(?:\w+:)?pesoB>([\d.]+)</g)].reduce((t, m) => t + (Number(m[1]) || 0), 0)
+  return { key, number: xmlTag(ide, 'nNF'), series: xmlTag(ide, 'serie'), issuedAt: xmlTag(ide, 'dhEmi') ?? xmlTag(ide, 'dEmi'), value: Number.isFinite(value) ? value : 0, grossWeight: Math.round(gross * 1000) / 1000, emit, dest }
+}
+
+/**
+ * Volumes sem peso (a cotação só tinha o peso total): divide o peso total (da cotação ou da nota) entre as unidades sem
+ * peso, descontado o peso dos volumes que já têm. Sem peso para dividir, ficam como vieram.
+ */
+export function fillVolumeWeights<T extends { quantity: number; weight: number }>(volumes: T[], total: number | null | undefined): T[] {
+  const known = volumes.reduce((t, v) => t + (v.weight > 0 ? v.weight * v.quantity : 0), 0)
+  const units = volumes.reduce((t, v) => t + (v.weight > 0 ? 0 : v.quantity), 0)
+  const rest = (total ?? 0) - known
+  if (!units || rest <= 0) return volumes
+  const each = Math.max(0.001, Math.round((rest / units) * 1000) / 1000)
+  return volumes.map((v) => (v.weight > 0 ? v : { ...v, weight: each }))
 }
 
 /** O que falta no endereço para a Azul aceitar (todos obrigatórios na API). */

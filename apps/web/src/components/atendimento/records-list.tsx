@@ -56,6 +56,7 @@ import {
 } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/utils'
+import { CheckPicker } from '@/components/fretes/check-picker'
 import { useAttendanceAlerts } from '@/components/layout/alerts-bell'
 import { ClearDialog } from './clear-dialog'
 import { ImportDialog } from './import-dialog'
@@ -308,7 +309,17 @@ export function RecordsList({ kind }: { kind: Kind }) {
         <FilterSelect label="Repassou" value={params.get('forwarded')} onChange={(v) => setFilter('forwarded', v)} items={[{ id: 'true', name: 'Sim' }, { id: 'false', name: 'Não' }]} />
         <FilterSelect label="Retorno" value={params.get('returnStatus')} onChange={(v) => setFilter('returnStatus', v)} items={(['SIM', 'NAO', 'PENDENTE'] as const).map((s) => ({ id: s, name: RETURN_LABEL[s] }))} />
         <FilterSelect label="Venda" value={params.get('saleStatus')} onChange={(v) => setFilter('saleStatus', v)} items={(['SIM', 'NAO', 'NEGOCIACAO'] as const).map((s) => ({ id: s, name: SALE_LABEL[s] }))} />
-        <FilterSelect label="Motivo de perda" value={params.get('lostReasonId')} onChange={(v) => setFilter('lostReasonId', v)} items={o?.lostReasons ?? []} />
+        <CheckPicker
+          className={cn('h-8 w-full', params.get('lostReasonId') && 'border-[color:var(--brand)]')}
+          items={(o?.lostReasons ?? []).map((i) => ({ id: i.id, name: i.name }))}
+          value={(params.get('lostReasonId') ?? '').split(',').filter(Boolean)}
+          onChange={(v) => setFilter('lostReasonId', v.length ? v.join(',') : null)}
+          allLabel="Motivo de perda: todos"
+          noneLabel="Motivo de perda: escolha"
+          plural="motivos de perda"
+          searchPlaceholder="Buscar motivo"
+          ariaLabel="Motivo de perda"
+        />
         {kind === 'PRE_VENDAS' && (
           <Button
             size="sm"

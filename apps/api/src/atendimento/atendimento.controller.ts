@@ -57,7 +57,8 @@ class FiltersDto implements RecordFilters {
   @IsOptional() @IsIn(['Norte', 'Nordeste', 'Centro-Oeste', 'Sudeste', 'Sul']) region?: string
   @IsOptional() @IsUUID() brandId?: string
   @IsOptional() @IsUUID() partTypeId?: string
-  @IsOptional() @IsUUID() lostReasonId?: string
+  /** Um ou vários motivos de perda (ids separados por vírgula). */
+  @IsOptional() @Matches(/^[0-9a-f-]{36}(,[0-9a-f-]{36}){0,49}$/i) lostReasonId?: string
   @IsOptional() @IsIn(['true', 'false']) forwarded?: 'true' | 'false'
   @IsOptional() @IsIn(RETURN) returnStatus?: (typeof RETURN)[number]
   @IsOptional() @IsIn(SALE) saleStatus?: (typeof SALE)[number]
@@ -334,6 +335,12 @@ export class AtendimentoController {
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.records.get(user, id)
+  }
+
+  /** Conversa do WhatsApp com o cliente, só leitura. */
+  @Get(':id/conversa')
+  conversation(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.records.conversation(user, id)
   }
 
   @Get(':id/historico')

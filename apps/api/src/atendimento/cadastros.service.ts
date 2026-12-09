@@ -15,7 +15,7 @@ const DEFAULTS: Record<LookupType, string[]> = {
   TIPO_CLIENTE: ['Consumidor Final', 'Revenda', 'Mecânico / Oficina'],
   MARCA: ['JCB', 'Caterpillar', 'Hyundai', 'Case', 'Perkins', 'Komatsu', 'XCMG', 'Volvo', 'New Holland', 'John Deere', 'Sany', 'LiuGong', 'SDLG', 'Doosan', 'SEM', 'Randon'],
   TIPO_PECA: PART_TYPES,
-  MOTIVO_PERDA: ['Sem produto disponível', 'Não respondeu', 'Urgência', 'Preço', 'Frete', 'Indeciso', 'Outro'],
+  MOTIVO_PERDA: ['Sem produto disponível', 'Não respondeu', 'Urgência', 'Preço', 'Frete', 'Indeciso', 'Lead desqualificado', 'Outro'],
 }
 
 @Injectable()

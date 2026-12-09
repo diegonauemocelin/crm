@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { DiscardDialog } from '@/components/discard-dialog'
 import { MoneyInput } from '@/components/money-input'
 import { MultiSelect } from '@/components/multi-select'
+import { cn } from '@/lib/utils'
 import { formatDateTime, InlineError } from '@/components/page'
 import { isDirty, useCloseGuard, useConfirm } from '@/components/confirm'
 import { Button } from '@/components/ui/button'
@@ -428,6 +429,7 @@ export function RecordSheet({ kind, record, onClose, prefill }: { kind: Kind; re
             <TabsList>
               <TabsTrigger value="dados">Dados</TabsTrigger>
               <TabsTrigger value="cliente">{reseller ? 'Peças compradas' : 'Peças e frota'}</TabsTrigger>
+              <TabsTrigger value="conversa">Conversa</TabsTrigger>
               <TabsTrigger value="historico">Histórico</TabsTrigger>
             </TabsList>
           )}
@@ -790,6 +792,11 @@ export function RecordSheet({ kind, record, onClose, prefill }: { kind: Kind; re
             </TabsContent>
           )}
           {record && (
+            <TabsContent value="conversa">
+              <RecordChat id={record.id} />
+            </TabsContent>
+          )}
+          {record && (
             <TabsContent value="historico">
               <History id={record.id} names={namesOf(o)} />
             </TabsContent>
@@ -822,6 +829,64 @@ function formatValue(field: string, v: unknown, names: Map<string, string>): str
   if (field === 'phone') return formatPhone(String(v))
   if (field === 'saleValue') return money(Number(v))
   return String(v)
+}
+
+interface ChatMsg {
+  id: string
+  conversationId: string
+  fromMe: boolean
+  type: string
+  text: string | null
+  transcript: string | null
+  fileName: string | null
+  sentByName: string | null
+  sentAt: string
+  quotedText: string | null
+}
+
+const MEDIA_LABEL: Record<string, string> = { imagem: 'Imagem', audio: 'Áudio', video: 'Vídeo', documento: 'Documento', figurinha: 'Figurinha', localizacao: 'Localização', contato: 'Contato', outro: 'Mensagem' }
+
+/** Conversa do WhatsApp com o cliente, só para ler (sem enviar): o que foi conversado, em todos os números da empresa. */
+function RecordChat({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ['atendimento-conversa', id], queryFn: () => api.get<{ conversations: { id: string; numberName: string | null; contactName: string | null }[]; messages: ChatMsg[]; truncated: boolean }>(`/atendimentos/${id}/conversa`) })
+  if (q.isLoading) return <Loader2Icon className="mx-auto my-8 size-5 animate-spin text-muted-foreground" />
+  if (q.isError) return <InlineError error={q.error} onRetry={() => void q.refetch()} />
+  const d = q.data
+  if (!d?.messages.length) return <p className="py-6 text-sm text-muted-foreground">Nenhuma conversa de WhatsApp com este cliente (pelo atendimento, pelo lead ou pelo telefone).</p>
+  const numberOf = (cid: string) => d.conversations.find((c) => c.id === cid)?.numberName ?? null
+  const many = d.conversations.length > 1
+  let lastDay = ''
+  return (
+    <div className="space-y-2 py-2">
+      <p className="text-xs text-muted-foreground">
+        Só leitura. {d.messages.length} mensagem(ns){d.truncated ? ' (as mais recentes)' : ''}
+        {d.conversations.length ? ` · número(s): ${[...new Set(d.conversations.map((c) => c.numberName).filter(Boolean))].join(', ')}` : ''}. Áudios aparecem com a transcrição, quando há.
+      </p>
+      <div className="space-y-1.5 rounded-md bg-muted/40 p-2">
+        {d.messages.map((m) => {
+          const day = m.sentAt.slice(0, 10)
+          const showDay = day !== lastDay
+          lastDay = day
+          const body = m.type === 'texto' ? m.text : m.type === 'audio' && m.transcript ? `🎤 ${m.transcript}` : `[${MEDIA_LABEL[m.type] ?? 'Mensagem'}${m.fileName ? `: ${m.fileName}` : ''}]${m.text ? ` ${m.text}` : ''}`
+          return (
+            <div key={m.id}>
+              {showDay && <p className="my-2 text-center text-[11px] text-muted-foreground">{new Date(m.sentAt).toLocaleDateString('pt-BR')}</p>}
+              <div className={cn('flex', m.fromMe ? 'justify-end' : 'justify-start')}>
+                <div className={cn('max-w-[85%] rounded-lg px-2.5 py-1.5 text-sm whitespace-pre-wrap shadow-xs', m.fromMe ? 'bg-[#d9fdd3] text-[#111b21] dark:bg-[#005c4b] dark:text-[#e9edef]' : 'bg-background')}>
+                  {m.quotedText && <span className="mb-1 block border-l-2 pl-2 text-xs text-muted-foreground">{m.quotedText}</span>}
+                  {body}
+                  <span className="mt-0.5 block text-right text-[10px] opacity-60">
+                    {m.fromMe ? `${m.sentByName ?? 'Empresa'}${many && numberOf(m.conversationId) ? ` · ${numberOf(m.conversationId)}` : ''} · ` : ''}
+                    {new Date(m.sentAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
 }
 
 function History({ id, names }: { id: string; names: Map<string, string> }) {
