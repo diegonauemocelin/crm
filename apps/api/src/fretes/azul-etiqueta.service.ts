@@ -12,7 +12,7 @@ import type { AuthUser } from '../common/types'
 import type { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { assertCan } from './acesso'
-import { addBusinessDays, type AzulVolume, azulAwbBody, azulLabels, azulNfe, parseAzulAwb, parseAzulUnits, partyProblems, withoutToken } from './azul-etiqueta'
+import { addBusinessDays, type AzulVolume, azulAwbBody, azulLabels, azulNfe, fillVolumeWeights, parseAzulAwb, parseAzulUnits, partyProblems, withoutToken } from './azul-etiqueta'
 import { azulError } from './integracoes'
 import { IntegracoesService } from './integracoes.service'
 
@@ -106,7 +106,10 @@ export class AzulEtiquetaService {
     }
     const problems = [...partyProblems(nfe.emit, 'Emitente'), ...partyProblems(nfe.dest, 'Destinatário')]
     if (problems.length) throw new BadRequestException(`Faltam dados na NF-e para a Azul: ${problems.join(', ')}.`)
-    if (!d.volumes.some((v) => v.quantity > 0 && v.weight > 0)) throw new BadRequestException('Informe os volumes com peso.')
+    // Cotação só com o peso total (volumes sem peso): divide o peso da cotação, ou o peso bruto da nota, entre os volumes.
+    const quoteWeight = d.quoteId ? (await this.prisma.freightQuote.findFirst({ where: { id: d.quoteId, tenantId: user.tenantId }, select: { realWeight: true } }))?.realWeight : null
+    d = { ...d, volumes: fillVolumeWeights(d.volumes.filter((v) => v.quantity > 0), quoteWeight !== null && quoteWeight !== undefined ? Number(quoteWeight) : nfe.grossWeight) }
+    if (!d.volumes.length || d.volumes.some((v) => !(v.weight > 0))) throw new BadRequestException('Os volumes estão sem peso e a cotação e a nota não têm o peso total. Informe o peso na cotação.')
     if (c.emission.payment === 'PX' && !(c.emission.account || unit.cnpj)) throw new BadRequestException('Informe o CNPJ da conta corrente da Azul na integração (ou cadastre o CNPJ da filial).')
     const input = { nfe, payer: nfe.emit, service: d.service, originBase: d.originBase, destBase: d.destBase, volumes: d.volumes, pickup: c.pickup, orderNumber: d.orderNumber ?? null, note: d.note ?? null, cfg: { ...c.emission, account: c.emission.account || (unit.cnpj ?? '').replace(/\D/g, '') } }
     const request = withoutToken(azulAwbBody({ ...input, token: '' }))
@@ -181,7 +184,7 @@ class AzulPrepareDto {
 
 class AzulVolumeDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(999) quantity!: number
-  @Type(() => Number) @IsNumber() @Min(0.001) @Max(5000) weight!: number
+  @Type(() => Number) @IsNumber() @Min(0) @Max(5000) weight!: number
   @Type(() => Number) @IsNumber() @Min(0) @Max(500) length!: number
   @Type(() => Number) @IsNumber() @Min(0) @Max(500) width!: number
   @Type(() => Number) @IsNumber() @Min(0) @Max(500) height!: number
