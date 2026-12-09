@@ -37,7 +37,7 @@ const EXPORT_MAX = 20_000
 export type CteFilters = {
   /** Cancelados depois de recebidos e ainda não conferidos no ERP. */
   cancelPending?: boolean
-  unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB'; divergences?: string[] }
+  unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB'; divergences?: string[]; sellers?: string[] }
 
 export const REC_KEY = 'fretes.conciliacao'
 export interface RecSettings {
@@ -787,6 +787,16 @@ export class CteService implements OnApplicationBootstrap {
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   }
 
+  /** Vendedores das NF-es ligadas aos CT-es, para o filtro da lista (com quantas notas cada um tem). */
+  async sellers(user: AuthUser) {
+    assertCan(user, 'fretes_cte', 'view')
+    const rows = await this.prisma.freightNfe.groupBy({ by: ['seller'], where: { tenantId: user.tenantId, seller: { not: null } }, _count: { _all: true } })
+    return rows
+      .filter((r): r is typeof r & { seller: string } => !!r.seller?.trim())
+      .map((r) => ({ id: r.seller, name: r.seller, count: r._count._all }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+  }
+
   /** Filtros da lista de CT-e (os mesmos na tela e na planilha). */
   private async cteWhere(user: AuthUser, f: CteFilters) {
     // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
@@ -796,6 +806,11 @@ export class CteService implements OnApplicationBootstrap {
     // Transportadoras escolhidas: as cadastradas (id) e os emitentes sem cadastro (CNPJ do emitente do CT-e).
     const carrierIds = carrierIdsOf(f.carrierId)
     const emitters = emitterCnpjsOf(f.carrierId)
+    // Vendedor: o das NF-es do CT-e (dados adicionais da nota).
+    if (f.sellers?.length) {
+      const keys = await this.prisma.freightNfe.findMany({ where: { tenantId: user.tenantId, seller: { in: f.sellers } }, select: { key: true } })
+      and.push({ nfeKeys: { hasSome: keys.length ? keys.map((k) => k.key) : ['-'] } })
+    }
     if (carrierIds.length || emitters.length) and.push({ OR: [...(carrierIds.length ? [{ carrierId: { in: carrierIds } }] : []), ...(emitters.length ? [{ carrierId: null, emitCnpj: { in: emitters } }] : [])] })
     // Venda: a empresa manda a carga (remetente ou expedidora, saída da filial). Compra: só recebe ou paga o frete.
     // CIF: a empresa é a tomadora do CT-e (paga o frete). FOB: o tomador é outro (o cliente, o fornecedor).
