@@ -1833,7 +1833,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-1">
-                      {r.status === 'OK' && <CheckedTableBadge r={r} map={checked.data} />}
+                      {r.status === 'OK' && <CheckedTableBadge tableId={r.tableId} map={checked.data} />}
                       {selected && (
                         <Badge className="bg-[#006300] text-white hover:bg-[#006300]">
                           <CheckCircle2Icon aria-hidden /> Escolhida
@@ -1961,7 +1961,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                       </TableCell>
                       <TableCell>
                         <p className="font-medium">
-                          {r.quoteName} {selected && <CheckCircle2Icon className="inline size-4 text-[#006300]" aria-label="Escolhida" />} {r.status === 'OK' && <CheckedTableBadge r={r} map={checked.data} />}
+                          {r.quoteName} {selected && <CheckCircle2Icon className="inline size-4 text-[#006300]" aria-label="Escolhida" />} {r.status === 'OK' && <CheckedTableBadge tableId={r.tableId} map={checked.data} />}
                         </p>
                         {r.pickupMode && (
                           <p className={cn('text-[11px] font-medium', r.pickupMode === 'DESPACHO' ? 'text-amber-800 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300')}>
