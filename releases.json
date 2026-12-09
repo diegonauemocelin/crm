@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.21",
+      "date": "2026-12-09",
+      "title": "Cotação pelo SSW: transportadora que não atende o destino não aparece como opção",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Cotação pelo SSW: quando a transportadora devolve valor junto com uma mensagem de erro (ex.: destino não atendido), a opção volta a ficar no grupo das que não atendem. Só os avisos conhecidos (área de risco, difícil acesso, agendamento, TDA e TRT) usam o valor e mostram o aviso."
+        }
+      ]
+    },
+    {
       "version": "3.1.20",
       "date": "2026-12-09",
       "title": "Selo Tabela conferida na tabela de frete",
