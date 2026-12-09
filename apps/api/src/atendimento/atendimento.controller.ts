@@ -336,6 +336,12 @@ export class AtendimentoController {
     return this.records.get(user, id)
   }
 
+  /** Conversa do WhatsApp com o cliente, só leitura. */
+  @Get(':id/conversa')
+  conversation(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.records.conversation(user, id)
+  }
+
   @Get(':id/historico')
   history(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.records.history(user, id)
