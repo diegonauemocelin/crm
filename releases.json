@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.24",
+      "date": "2026-12-09",
+      "title": "Poupança de frete em três cores e notas abaixo do CT-e",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Poupança de frete: verde quando a nota cobrou mais que cotação + acréscimo (vira saldo), amarelo quando cobrou menos (desconta da poupança) e vermelho quando a nota cobrou menos que o próprio CT-e (a empresa pagou a diferença; o frete é cobrado do vendedor). Novo quadro e coluna \"Abaixo do CT-e\", com o valor e quantas notas, e o aviso em cada nota do extrato."
+        }
+      ]
+    },
+    {
       "version": "3.1.23",
       "date": "2026-12-09",
       "title": "Rastreamento de pedidos, conversa no atendimento e Azul corporativa",

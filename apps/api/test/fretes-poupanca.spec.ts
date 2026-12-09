@@ -53,8 +53,8 @@ describe('poupança de frete dos vendedores', () => {
       [{ seller: 'Ana', count: 2 }],
     )
     expect(b).toEqual([
-      { seller: 'Bia', notas: 1, nota: 200, cte: 150, markup: 30, credito: 20, debito: 0, movimentos: -15, pendentes: 0, saldo: 5 },
-      { seller: 'Ana', notas: 2, nota: 220, cte: 195, markup: 38, credito: 5, debito: 18, movimentos: 0, pendentes: 2, saldo: -13 },
+      { seller: 'Bia', notas: 1, nota: 200, cte: 150, markup: 30, credito: 20, debito: 0, movimentos: -15, pendentes: 0, abaixoCte: 0, notasAbaixoCte: 0, saldo: 5 },
+      { seller: 'Ana', notas: 2, nota: 220, cte: 195, markup: 38, credito: 5, debito: 18, movimentos: 0, pendentes: 2, abaixoCte: 0, notasAbaixoCte: 0, saldo: -13 },
     ])
   })
 })
@@ -85,5 +85,20 @@ describe('reajuste de tabela + % do vendedor', () => {
     // frete 71,57 + reajuste = 83,02; vendedor 20% → 99,62; a nota cobrou 100 → 0,38 de poupança
     expect(chargeOf(83.02, 20)).toBe(99.62)
     expect(walletEntry({ nota: 100, cte: 70, quote: 83.02, table: null }, 20)).toMatchObject({ charge: 99.62, saldo: 0.38 })
+  })
+})
+
+describe('poupança: notas abaixo do CT-e', () => {
+  it('soma quanto as notas cobraram abaixo do próprio CT-e, por vendedor', async () => {
+    const { walletBalances } = await import('../src/fretes/poupanca')
+    const [a] = walletBalances(
+      [
+        { seller: 'A', nota: 0, cte: 52.09, markup: 10.42, saldo: -62.51 },
+        { seller: 'A', nota: 120, cte: 100, markup: 20, saldo: 0 },
+        { seller: 'A', nota: 90, cte: 100, markup: 20, saldo: -30 },
+      ],
+      [],
+    )
+    expect(a).toMatchObject({ abaixoCte: 62.09, notasAbaixoCte: 2 })
   })
 })
