@@ -34,14 +34,21 @@ import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } fro
 import { carrierIdsOf } from './filtro-transportadoras'
 import { type Learned, learnDeadlines, learnedFor } from './prazo-real'
 
-/** Tabelas conferidas com a transportadora (controle interno, marcado à mão). Chave: id da tabela ou online:<fonte>:<opção>. */
+/**
+ * Tabelas de frete conferidas com a transportadora e liberadas conforme o contrato (controle interno, marcado à mão).
+ * Chave: id da tabela. Vale para a versão publicada e a vigência da tabela no momento da conferência: publicar outra
+ * versão ou mudar a vigência pede conferir de novo.
+ */
 const CHECKED_KEY = 'fretes.tabelas_conferidas'
 interface CheckedTable {
   label: string
   by: string
   at: string
-  /** AAAA-MM-DD; depois disso o selo some (conferir de novo). */
+  /** Vigência conferida (AAAA-MM-DD); depois do fim o selo some. */
+  from?: string | null
   until: string | null
+  /** Versão publicada que foi conferida. */
+  versionId?: string | null
   note: string | null
 }
 
@@ -412,30 +419,42 @@ export class CotacaoService {
 
   // ---------- Tabela conferida (controle interno) ----------
 
-  /** Tabelas e cotações online marcadas à mão como conferidas com a transportadora (só as ainda válidas). */
+  /** Tabelas conferidas com a transportadora que ainda valem (mesma versão publicada, mesma vigência, não vencida). */
   async checkedTables(user: AuthUser) {
-    assertCan(user, 'fretes_cotacao', 'view')
+    if (!(['fretes_cotacao', 'fretes_tabelas'] as const).some((m) => can(user.permissions, user.role.isSystem, m, 'view'))) throw new ForbiddenException('Você não tem permissão para esta ação.')
     const all = await this.settings.get<Record<string, CheckedTable>>(user.tenantId, CHECKED_KEY, {})
+    const ids = Object.keys(all).filter((k) => /^[0-9a-f-]{36}$/i.test(k))
+    if (!ids.length) return {}
+    const tables = await this.prisma.freightTable.findMany({ where: { tenantId: user.tenantId, id: { in: ids } }, select: { id: true, publishedVersionId: true, validFrom: true, validTo: true } })
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
-    return Object.fromEntries(Object.entries(all).filter(([, v]) => !v.until || v.until >= today))
+    const out: Record<string, CheckedTable> = {}
+    for (const t of tables) {
+      const c = all[t.id]
+      const from = t.validFrom.toISOString().slice(0, 10), to = t.validTo.toISOString().slice(0, 10)
+      if (!c || to < today) continue
+      if (c.versionId && c.versionId !== t.publishedVersionId) continue
+      if (c.versionId && (c.from !== from || c.until !== to)) continue
+      out[t.id] = c
+    }
+    return out
   }
 
-  /** Marca (ou desmarca) a tabela como conferida: quem, quando, até quando e a observação. */
-  async setCheckedTable(user: AuthUser, d: { key: string; label: string; until?: string | null; note?: string | null; remove?: boolean }, ctx: RequestCtx) {
+  /** Marca (ou desmarca) a tabela como conferida e liberada conforme o contrato, para a vigência e a versão publicada atuais. */
+  async setCheckedTable(user: AuthUser, d: { tableId: string; note?: string | null; remove?: boolean }, ctx: RequestCtx) {
     assertCan(user, 'fretes_tabelas', 'edit')
-    const key = d.key.trim().slice(0, 200)
-    if (!key) throw new BadRequestException('Tabela inválida.')
+    const t = await this.prisma.freightTable.findFirst({ where: { id: d.tableId, tenantId: user.tenantId }, select: { id: true, name: true, publishedVersionId: true, validFrom: true, validTo: true, carrier: { select: { name: true } } } })
+    if (!t) throw new NotFoundException('Tabela não encontrada.')
     const all = await this.settings.get<Record<string, CheckedTable>>(user.tenantId, CHECKED_KEY, {})
-    if (d.remove) delete all[key]
+    const label = `${t.carrier.name} · ${t.name}`.slice(0, 160)
+    if (d.remove) delete all[t.id]
     else {
-      const until = d.until && /^\d{4}-\d{2}-\d{2}$/.test(d.until) ? d.until : `${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(0, 4)}-12-31`
-      all[key] = { label: d.label.trim().slice(0, 160), by: user.name.slice(0, 120), at: new Date().toISOString(), until, note: d.note?.trim().slice(0, 300) || null }
+      if (!t.publishedVersionId) throw new BadRequestException('Publique uma versão da tabela antes de marcar como conferida.')
+      all[t.id] = { label, by: user.name.slice(0, 120), at: new Date().toISOString(), from: t.validFrom.toISOString().slice(0, 10), until: t.validTo.toISOString().slice(0, 10), versionId: t.publishedVersionId, note: d.note?.trim().slice(0, 300) || null }
     }
-    // Limpa as vencidas há mais de um ano.
-    const old = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10)
-    for (const [k, v] of Object.entries(all)) if (v.until && v.until < old) delete all[k]
+    // Só ficam as chaves de tabelas (as antigas, da cotação online, saem).
+    for (const k of Object.keys(all)) if (!/^[0-9a-f-]{36}$/i.test(k)) delete all[k]
     await this.settings.set(user.tenantId, CHECKED_KEY, all)
-    await this.audit.byUser(user, ctx, d.remove ? 'frete.tabela_conferida_removida' : 'frete.tabela_conferida', 'settings', CHECKED_KEY, { tabela: d.label, ate: all[key]?.until ?? null })
+    await this.audit.byUser(user, ctx, d.remove ? 'frete.tabela_conferida_removida' : 'frete.tabela_conferida', 'freight_table', t.id, { tabela: label, vigencia: d.remove ? null : `${t.validFrom.toISOString().slice(0, 10)} a ${t.validTo.toISOString().slice(0, 10)}` })
     return this.checkedTables(user)
   }
 
