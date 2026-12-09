@@ -513,7 +513,7 @@ interface Tracking {
 }
 
 /** Rastreamento pela chave da NF-e (transportadoras do sistema SSW, como a TW Transportes). */
-function TrackingPanel({ id, onDelivered }: { id: string; onDelivered: () => void }) {
+export function TrackingPanel({ id, onDelivered }: { id: string; onDelivered: () => void }) {
   const [all, setAll] = useState(false)
   const q = useQuery({
     queryKey: ['fretes', 'rastreio', id],
@@ -546,7 +546,7 @@ function TrackingPanel({ id, onDelivered }: { id: string; onDelivered: () => voi
         <p className="text-destructive">{errorMessage(q.error)}</p>
       ) : !r?.found ? (
         <p className="text-muted-foreground">
-          {r?.message || 'Nada encontrado.'} O rastreamento automático funciona com a TW Transportes e as transportadoras que usam o sistema SSW; nas outras, use o código de rastreio.
+          {r?.message || 'Nada encontrado.'} O rastreamento automático funciona com as transportadoras do sistema SSW (TW, Fabris...) e, com a integração ligada, Alfa, Jadlog, Braspress e Rodonaves; nas outras, use o código de rastreio.
         </p>
       ) : (
         <>

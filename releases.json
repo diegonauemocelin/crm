@@ -2,6 +2,37 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.23",
+      "date": "2026-12-09",
+      "title": "Rastreamento de pedidos, conversa no atendimento e Azul corporativa",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Logística e Fretes › Rastreamento: os pedidos com nota fiscal e o que a transportadora informa (última ocorrência, previsão e entrega), com busca por NF, chave, pedido, nome ou CNPJ/CPF do cliente, cidade ou ocorrência, e filtros de situação (a caminho, atrasados, com ocorrência, entregues, sem rastreio), transportadora, estado, filial e período. Clique no pedido para ver o histórico completo."
+        },
+        {
+          "type": "novo",
+          "text": "Rastreamento pela API da Jadlog, da Braspress e da Rodonaves (pela NF, com as credenciais já cadastradas na cotação), além do SSW e da Alfa. A entrega é marcada sozinha."
+        },
+        {
+          "type": "novo",
+          "text": "Pré e pós-venda: aba Conversa na ficha do atendimento, com a conversa do WhatsApp com o cliente só para leitura (todos os números, áudios com a transcrição), para o gestor ver o que foi conversado sem ir ao chat nem à base de leads."
+        },
+        {
+          "type": "novo",
+          "text": "Motivo de perda \"Lead desqualificado\" e filtro de motivo de perda com todos, um ou vários."
+        },
+        {
+          "type": "correcao",
+          "text": "Cotação da Azul Cargo: os serviços da tabela corporativa (ECOMM_CORP e outros) passam a aparecer; o CRM pede à parte cada serviço marcado que não vem na consulta geral."
+        },
+        {
+          "type": "correcao",
+          "text": "Etiqueta da Azul: cotação com volumes sem peso dava erro (\"weight\"); agora o peso total da cotação, ou da nota, é dividido entre os volumes."
+        }
+      ]
+    },
+    {
       "version": "3.1.22",
       "date": "2026-12-09",
       "title": "Integração da Alfa, filtro por vendedor no CT-e e despacho na cotação online",

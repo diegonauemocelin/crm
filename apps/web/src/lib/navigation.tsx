@@ -65,6 +65,7 @@ import {
   FileTextIcon,
   FileCheck2Icon,
   ReceiptIcon,
+  RouteIcon,
   BellIcon,
   PieChartIcon,
   TicketPercentIcon, SparklesIcon, StethoscopeIcon, ScaleIcon } from 'lucide-react'
@@ -214,6 +215,7 @@ export const NAVIGATION: NavGroup[] = [
       { title: 'Cotação de frete', to: '/fretes/cotacao', icon: CalculatorIcon, module: 'fretes_cotacao', action: 'create' },
       { title: 'Histórico de cotações', to: '/fretes/cotacoes', icon: HistoryIcon, module: 'fretes_cotacao' },
       { title: 'Pedidos e expedição', to: '/fretes/pedidos', icon: PackageIcon, module: 'fretes_pedidos' },
+      { title: 'Rastreamento', to: '/fretes/rastreamento', icon: RouteIcon, module: 'fretes_pedidos' },
       { title: 'CT-e', to: '/fretes/ctes', icon: FileTextIcon, module: 'fretes_cte' },
       { title: 'Conciliação', to: '/fretes/conciliacao', icon: FileCheck2Icon, module: 'fretes_cte' },
       { title: 'Diagnóstico das tabelas', to: '/fretes/diagnostico', icon: StethoscopeIcon, module: 'fretes_cte' },

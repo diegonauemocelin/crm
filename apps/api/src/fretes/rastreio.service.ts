@@ -4,7 +4,10 @@ import { PrismaService } from '../prisma/prisma.service'
 import { PedidosService } from './pedidos.service'
 import { IntegracoesService } from './integracoes.service'
 import { nfFromKey, parseAlfaTracking, parseSswTracking, SSW_TRACKING_URL, type TrackingResult, trackingLine } from './rastreio'
-import { assertCan } from './acesso'
+import { allowedUnits, assertCan } from './acesso'
+import type { Prisma } from '../generated/prisma/client'
+import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
+import { todayUtc } from './tabelas.service'
 
 /** Pedidos que ainda podem mudar com o rastreamento (já saíram ou vão sair, e não foram entregues). */
 const OPEN_STATUSES = ['APROVADO', 'AGUARDANDO_COLETA', 'DESPACHADO', 'EM_TRANSITO', 'COM_OCORRENCIA']
@@ -50,19 +53,23 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   /**
-   * Rastreio do pedido: na Alfa (pelo número da NF, com a chave da filial) quando a transportadora do pedido é a Alfa e
-   * a integração está ligada; nos outros, no SSW pela chave da NF-e.
+   * Rastreio do pedido: pela API da transportadora quando ela tem integração ligada (Alfa, Jadlog, Braspress, Rodonaves,
+   * pelo número da NF); nas outras, no SSW pela chave da NF-e.
    */
   private async fetchFor(s: { tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null }): Promise<TrackingResult> {
     if (s.carrierId) {
       const c = await this.prisma.freightCarrier.findFirst({ where: { id: s.carrierId, tenantId: s.tenantId }, select: { name: true } })
+      const nf = nfFromKey(s.invoiceKey)
+      const number = nf?.number ?? s.invoiceNumber?.replace(/\D/g, '') ?? ''
       if (c && /\balfa\b/i.test(c.name)) {
-        const nf = nfFromKey(s.invoiceKey)
-        const number = nf?.number ?? s.invoiceNumber?.replace(/\D/g, '') ?? ''
         if (number) {
           const body = await this.integrations.alfaTracking(s.tenantId, s.unitId, number, nf?.cnpj ?? null)
           if (body) return parseAlfaTracking(body)
         }
+      } else if (c && nf) {
+        // Jadlog, Braspress e Rodonaves: pela API delas (credenciais da cotação); sem integração, segue pelo SSW.
+        const r = await this.integrations.carrierTracking(s.tenantId, s.unitId, c.name, { number: nf.number, cnpj: nf.cnpj, key: s.invoiceKey })
+        if (r) return r
       }
     }
     if (!s.invoiceKey) return { found: false, message: 'Informe a chave da NF-e no pedido para rastrear.', carrier: null, events: [], deliveredAt: null }
@@ -88,6 +95,79 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     const r = await this.fetchFor(s).catch((e: unknown) => ({ found: false, message: `Rastreamento fora do ar: ${(e as Error).message}`.slice(0, 200), carrier: null, events: [], deliveredAt: null }) satisfies TrackingResult)
     const delivered = await this.apply(s, r).catch(() => false)
     return { available: true as const, ...r, markedDelivered: delivered }
+  }
+
+  /**
+   * Tela de rastreamento: pedidos com NF (os que dá para rastrear), com a última ocorrência, a previsão e a entrega.
+   * Busca por NF, chave, pedido, nome ou CPF/CNPJ do cliente, cidade ou ocorrência; filtros de situação, transportadora,
+   * estado, filial e período (data do pedido).
+   */
+  async list(user: AuthUser, f: { search?: string; carrierId?: string; situation?: string; uf?: string; unitId?: string; from?: string; to?: string; page?: number }) {
+    assertCan(user, 'fretes_pedidos', 'view')
+    f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
+    const units = allowedUnits(user, 'fretes_pedidos')
+    const base: Prisma.FreightShipmentWhereInput[] = [{ tenantId: user.tenantId }, { status: { notIn: ['CANCELADO', 'AGUARDANDO_COTACAO', 'COTADO', 'AGUARDANDO_APROVACAO'] } }, { OR: [{ invoiceKey: { not: null } }, { invoiceNumber: { not: null } }, { trackingCode: { not: null } }] }]
+    if (units) base.push({ unitId: { in: units } })
+    if (f.unitId) base.push({ unitId: f.unitId })
+    if (carrierIdsOf(f.carrierId).length) base.push({ carrierId: { in: carrierIdsOf(f.carrierId) } })
+    if (f.uf) base.push({ destUf: f.uf.toUpperCase().slice(0, 2) })
+    if (f.from) base.push({ createdAt: { gte: new Date(`${f.from}T00:00:00-03:00`) } })
+    if (f.to) base.push({ createdAt: { lt: new Date(new Date(`${f.to}T00:00:00-03:00`).getTime() + 86_400_000) } })
+    const term = f.search?.trim()
+    if (term) {
+      const digits = term.replace(/\D/g, '')
+      base.push({
+        OR: [
+          { invoiceNumber: { contains: term, mode: 'insensitive' } },
+          { orderNumber: { contains: term, mode: 'insensitive' } },
+          { customerName: { contains: term, mode: 'insensitive' } },
+          { destCity: { contains: term, mode: 'insensitive' } },
+          { trackingCode: { contains: term, mode: 'insensitive' } },
+          { trackingLast: { contains: term, mode: 'insensitive' } },
+          ...(digits.length >= 5 ? [{ customerDoc: { contains: digits } }] : []),
+          ...(digits.length === 44 ? [{ invoiceKey: digits }] : []),
+          ...(/^\d{1,9}$/.test(term) ? [{ code: Number(term) }] : []),
+        ],
+      })
+    }
+    const late: Prisma.FreightShipmentWhereInput = { status: { in: ['AGUARDANDO_COLETA', 'DESPACHADO', 'EM_TRANSITO', 'COM_OCORRENCIA'] }, expectedDeliveryAt: { lt: todayUtc() } }
+    const SITUATIONS: Record<string, Prisma.FreightShipmentWhereInput> = {
+      TRANSITO: { status: { in: OPEN_STATUSES } },
+      ATRASADO: late,
+      OCORRENCIA: { status: 'COM_OCORRENCIA' },
+      ENTREGUE: { OR: [{ deliveredAt: { not: null } }, { status: 'ENTREGUE' }] },
+      SEM_RASTREIO: { trackingLast: null, deliveredAt: null },
+    }
+    const sit = f.situation && SITUATIONS[f.situation] ? SITUATIONS[f.situation]! : null
+    const where = { AND: sit ? [...base, sit] : base }
+    const page = Math.max(1, f.page ?? 1)
+    const PAGE = 50
+    const [total, rows, ...counts] = await Promise.all([
+      this.prisma.freightShipment.count({ where }),
+      this.prisma.freightShipment.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }],
+        skip: (page - 1) * PAGE,
+        take: PAGE,
+        select: { id: true, code: true, unitId: true, orderNumber: true, invoiceNumber: true, invoiceKey: true, customerName: true, customerDoc: true, destCity: true, destUf: true, carrierId: true, status: true, shippedAt: true, expectedDeliveryAt: true, deliveredAt: true, trackingCode: true, trackingAt: true, trackingLast: true, trackingCarrier: true, createdAt: true },
+      }),
+      this.prisma.freightShipment.count({ where: { AND: base } }),
+      ...Object.values(SITUATIONS).map((w) => this.prisma.freightShipment.count({ where: { AND: [...base, w] } })),
+    ])
+    const carriers = await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } })
+    const unitsList = await this.prisma.unit.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(rows.map((r) => r.unitId))] } }, select: { id: true, name: true } })
+    const keys = Object.keys(SITUATIONS)
+    return {
+      total,
+      pageSize: PAGE,
+      counts: { TODOS: counts[0] ?? 0, ...Object.fromEntries(keys.map((k, i) => [k, counts[i + 1] ?? 0])) },
+      items: rows.map((r) => ({
+        ...r,
+        carrierName: carriers.find((c) => c.id === r.carrierId)?.name ?? null,
+        unitName: unitsList.find((u) => u.id === r.unitId)?.name ?? null,
+        late: !r.deliveredAt && !!r.expectedDeliveryAt && r.expectedDeliveryAt < todayUtc() && ['AGUARDANDO_COLETA', 'DESPACHADO', 'EM_TRANSITO', 'COM_OCORRENCIA'].includes(r.status),
+      })),
+    }
   }
 
   private async tick() {

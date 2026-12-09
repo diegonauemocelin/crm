@@ -557,7 +557,7 @@ export function parseAzulToken(body: unknown): string | null {
  * Pedido de cotação (POST /api/Cotacao/Enviar): peso em kg e medidas em cm (a soma altura + largura + comprimento não
  * pode ser menor que 45 cm). Entrega no domicílio; coleta conforme a configuração.
  */
-export function azulBody(d: { token: string; from: string; to: string }, p: PackageInput, c: Pick<AzulConfig, 'pickup' | 'cubageFactor'>) {
+export function azulBody(d: { token: string; from: string; to: string; service?: string }, p: PackageInput, c: Pick<AzulConfig, 'pickup' | 'cubageFactor'>) {
   const weight = Math.round(p.weightKg * 1000) / 1000
   let { heightCm: h, widthCm: w, lengthCm: l } = p
   if (h + w + l < 45) l = 45 - h - w
@@ -574,7 +574,8 @@ export function azulBody(d: { token: string; from: string; to: string }, p: Pack
     Volume: 1,
     ValorTotal: Math.round(p.value * 100) / 100,
     Pedido: '',
-    SiglaServico: '',
+    // Vazio = todos os serviços padrão; os corporativos (ECOMM_CORP...) só vêm pedidos pelo nome.
+    SiglaServico: d.service ?? '',
     TaxaColeta: c.pickup,
     TipoEntrega: 'DOMICILIO',
     Coleta: c.pickup,
@@ -586,9 +587,10 @@ export function azulBody(d: { token: string; from: string; to: string }, p: Pack
 export function parseAzulQuote(body: unknown, services: string[] = []): OnlineQuote[] {
   const b = (body ?? {}) as Record<string, unknown>
   const list = Array.isArray(b.Value) ? (b.Value as Record<string, unknown>[]) : []
-  const want = services.map((x) => x.toUpperCase())
+  const key = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const want = services.map(key)
   return list
-    .filter((s) => !want.length || want.includes(String(s.NomeServico ?? '').trim().toUpperCase()))
+    .filter((s) => !want.length || want.includes(key(String(s.NomeServico ?? ''))))
     .map((s) => {
       const name = String(s.NomeServico ?? '').trim().slice(0, 60) || 'Azul'
       const price = money(s.Total)

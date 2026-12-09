@@ -78,6 +78,11 @@ import {
   DEFAULT_ALFA,
   parseAlfaQuote,
 } from './integracoes'
+import { parseBraspressTracking, parseJadlogTracking, parseRodonavesTracking, type TrackingResult } from './rastreio'
+
+const JADLOG_TRACKING_URL = 'https://prd-traffic.jadlogtech.com.br/embarcador/api/tracking/consultar'
+const BRASPRESS_TRACKING_BASE = 'https://api.braspress.com/v3/tracking/byNf'
+const RODONAVES_TRACKING_BASE = 'https://tracking-apigateway.rte.com.br'
 
 export interface IntegrationsInput {
   melhorEnvio?: { enabled?: boolean; token?: string | null; email?: string; sandbox?: boolean; services?: number[] }
@@ -416,6 +421,39 @@ export class IntegracoesService {
     return [{ ...base, price: r.price, deadlineDays: r.deadlineDays, error: r.error ? `${r.error}${keyHint}`.slice(0, 260) : null, warning: r.warning ?? null }]
   }
 
+  /**
+   * Rastreamento pela API da transportadora (Jadlog, Braspress, Rodonaves), pelo número da NF e o CNPJ do emitente, com
+   * as credenciais da cotação. Transportadora sem integração ligada: null (o rastreio segue pelo SSW).
+   */
+  async carrierTracking(tenantId: string, unitId: string | null, carrierName: string, nf: { number: string; cnpj: string; key: string | null }): Promise<TrackingResult | null> {
+    const c = await this.config(tenantId)
+    const name = carrierName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    if (/jadlog/.test(name) && c.jadlog?.enabled && c.jadlog.tokenEnc) {
+      const res = await fetch(JADLOG_TRACKING_URL, { method: 'POST', headers: { Authorization: jadlogAuth(decrypt(c.jadlog.tokenEnc)), 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ consulta: [{ df: { nf: nf.number, cnpjRemetente: nf.cnpj, tpDocumento: 2 } }] }), signal: AbortSignal.timeout(15_000) })
+      const body = await res.json().catch(() => null)
+      if (!body) throw new Error(`O rastreamento da Jadlog respondeu HTTP ${res.status}.`)
+      return parseJadlogTracking(body)
+    }
+    if (/braspress/.test(name) && c.braspress?.enabled) {
+      const login = braspressLoginFor(c.braspress, unitId)
+      if (!login.user || !login.passwordEnc) return null
+      const basic = Buffer.from(`${login.user}:${decrypt(login.passwordEnc)}`).toString('base64')
+      const res = await fetch(`${BRASPRESS_TRACKING_BASE}/${nf.cnpj}/${nf.number}/json`, { headers: { Authorization: `Basic ${basic}`, Accept: 'application/json' }, signal: AbortSignal.timeout(15_000) })
+      const body = await res.json().catch(() => null)
+      if (!body) throw new Error(`O rastreamento da Braspress respondeu HTTP ${res.status}.`)
+      return parseBraspressTracking(body)
+    }
+    if (/rodonaves|\brte\b/.test(name) && c.rodonaves?.enabled && c.rodonaves.passwordEnc) {
+      const rt = { ...DEFAULT_RODONAVES, ...c.rodonaves }
+      const q: Record<string, string> = nf.key ? { InvoiceKey: nf.key } : { TaxIdRegistration: nf.cnpj, InvoiceNumber: nf.number }
+      const res = await this.rodonavesFetch(tenantId, rt, RODONAVES_TRACKING_BASE, `/api/v1/tracking?${new URLSearchParams(q)}`)
+      const body = await res.json().catch(() => null)
+      if (!body) throw new Error(`O rastreamento da Rodonaves respondeu HTTP ${res.status}.`)
+      return parseRodonavesTracking(body)
+    }
+    return null
+  }
+
   /** Rastreamento na Alfa pelo número da NF (chave da filial de origem ou a geral). Sem chave, devolve null. */
   async alfaTracking(tenantId: string, unitId: string | null, nf: string, senderCnpj: string | null): Promise<unknown> {
     const c = await this.config(tenantId)
@@ -506,26 +544,43 @@ export class IntegracoesService {
   private async azul(tenantId: string, c: AzulConfig, d: { from: string; to: string }, p: PackageInput): Promise<OnlineQuote[]> {
     const base = c.sandbox ? AZUL_BASE.sandbox : AZUL_BASE.prod
     const fail = (error: string): OnlineQuote[] => [{ source: 'AZUL', serviceId: '', carrier: 'Azul Cargo', service: '', price: null, deadlineDays: null, error }]
-    let res: Response | null = null
-    let body: unknown = null
-    for (const fresh of [false, true]) {
-      const token = await this.azulToken(tenantId, c, fresh)
-      res = await fetch(`${base}/api/Cotacao/Enviar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(azulBody({ token, from: d.from, to: d.to }, p, c)),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      })
-      body = await res.json().catch(() => null)
-      if (res.status !== 401) break
+    const call = async (service?: string) => {
+      let res: Response | null = null
+      let body: unknown = null
+      for (const fresh of [false, true]) {
+        const token = await this.azulToken(tenantId, c, fresh)
+        res = await fetch(`${base}/api/Cotacao/Enviar`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(azulBody({ token, from: d.from, to: d.to, service }, p, c)),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        })
+        body = await res.json().catch(() => null)
+        if (res.status !== 401) break
+      }
+      return { res, body }
     }
+    const { res, body } = await call()
     if (!res) return fail('A Azul não respondeu.')
     if (res.status === 401 || res.status === 403) return fail('A Azul recusou o acesso à cotação (confira o e-mail e a senha da API e se o recurso Cotação está ativo no Integração Fácil).')
-    if (res.status === 201 || res.status === 204) return fail('A Azul não tem serviço para este trecho.')
-    if (!res.ok) return fail(azulError(body) ?? `HTTP ${res.status}`)
-    if ((body as { HasErrors?: boolean } | null)?.HasErrors) return fail(azulError(body) ?? 'A Azul devolveu um erro.')
-    const list = parseAzulQuote(body, c.services)
-    return list.length ? list : fail(c.services.length ? 'A Azul não devolveu os serviços escolhidos para este trecho.' : 'A Azul não tem serviço para este trecho.')
+    const ok = res.ok && res.status !== 201 && res.status !== 204 && !(body as { HasErrors?: boolean } | null)?.HasErrors
+    const list = ok ? parseAzulQuote(body, c.services) : []
+    // Serviços escolhidos que não vieram (ex.: ECOMM_CORP, da tabela corporativa): pede cada um pelo nome.
+    const norm = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const missing = c.services.filter((sv) => !list.some((q) => norm(q.serviceId) === norm(sv))).slice(0, AZUL_SERVICES.length)
+    const extra = await Promise.all(
+      missing.map(async (sv) => {
+        const r = await call(sv).catch(() => null)
+        if (!r?.res || !r.res.ok || r.res.status === 201 || r.res.status === 204 || (r.body as { HasErrors?: boolean } | null)?.HasErrors) return null
+        const got = parseAzulQuote(r.body, [])[0]
+        // O nome do serviço fica como a Azul chama (ECOMM_CORP): é o que vai na emissão da etiqueta.
+        return got ? { ...got, serviceId: sv, service: sv } : null
+      }),
+    )
+    const all = [...list, ...extra.filter((x): x is OnlineQuote => !!x)]
+    if (all.length) return all
+    if (!ok) return fail(res.status === 201 || res.status === 204 ? 'A Azul não tem serviço para este trecho.' : (azulError(body) ?? `HTTP ${res.status}`))
+    return fail(c.services.length ? `A Azul não devolveu os serviços escolhidos (${c.services.join(', ')}) para este trecho.` : 'A Azul não tem serviço para este trecho.')
   }
 
   /** Token de uma API da Rodonaves (cada base tem o seu), guardado até perto de vencer. */

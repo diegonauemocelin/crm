@@ -216,7 +216,7 @@ export class ServiceRecordsService {
     if (f.unitId) and.push({ unitId: f.unitId === 'none' ? null : f.unitId })
     if (f.originId) and.push({ originId: f.originId === 'none' ? null : f.originId })
     if (f.customerTypeId) and.push({ customerTypeId: f.customerTypeId === 'none' ? null : f.customerTypeId })
-    if (f.lostReasonId) and.push({ lostReasonId: f.lostReasonId })
+    if (f.lostReasonId) and.push({ lostReasonId: { in: f.lostReasonId.split(',').filter(Boolean) } })
     if (f.state) and.push(f.state === 'EX' ? { country: { not: 'BR' } } : { state: f.state })
     if (f.region) and.push({ state: { in: UF_LIST.filter((uf) => UFS[uf].region === f.region) } })
     if (f.brandId) and.push({ brandIds: { has: f.brandId } })
@@ -369,6 +369,37 @@ export class ServiceRecordsService {
     this.assertCan(user, r.kind, 'view')
     const rows = await this.prisma.serviceRecordHistory.findMany({ where: { recordId: id }, orderBy: { createdAt: 'desc' }, take: 200 })
     return rows.map((h) => ({ ...h, labels: FIELD_LABELS }))
+  }
+
+  /**
+   * Conversa do WhatsApp com o cliente do atendimento, só para leitura (o gestor vê o que foi conversado sem ir ao chat
+   * nem à base de leads): as conversas ligadas ao atendimento, ao lead ou ao mesmo telefone, em todos os números da
+   * empresa. Sem notas internas; áudio aparece com a transcrição, quando há. As últimas 800 mensagens.
+   */
+  async conversation(user: AuthUser, id: string) {
+    const r = await this.load(user, id)
+    this.assertCan(user, r.kind, 'view')
+    const digits = (r.phone ?? '').replace(/\D/g, '')
+    const tail = digits.length >= 10 ? digits.slice(-10) : null
+    const convs = await this.prisma.whatsappConversation.findMany({
+      where: { tenantId: user.tenantId, jid: { not: { endsWith: '@g.us' } }, OR: [{ recordId: r.id }, ...(r.leadId ? [{ leadId: r.leadId }] : []), ...(tail ? [{ phone: { endsWith: tail } }] : [])] },
+      select: { id: true, numberId: true, name: true, phone: true },
+      take: 20,
+    })
+    if (!convs.length) return { conversations: [], messages: [], truncated: false }
+    const numbers = await this.prisma.whatsappNumber.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(convs.map((c) => c.numberId))] } }, select: { id: true, name: true } })
+    const LIMIT = 800
+    const rows = await this.prisma.whatsappMessage.findMany({
+      where: { tenantId: user.tenantId, conversationId: { in: convs.map((c) => c.id) }, internal: false, deletedAt: null },
+      orderBy: { sentAt: 'desc' },
+      take: LIMIT + 1,
+      select: { id: true, conversationId: true, fromMe: true, type: true, text: true, transcript: true, fileName: true, sentByName: true, sentAt: true, quotedText: true },
+    })
+    return {
+      conversations: convs.map((c) => ({ id: c.id, numberName: numbers.find((n) => n.id === c.numberId)?.name ?? null, contactName: c.name })),
+      messages: rows.slice(0, LIMIT).reverse(),
+      truncated: rows.length > LIMIT,
+    }
   }
 
   /** Confere se os ids de listas e vendedor pertencem ao tenant (evita IDOR por id de outra empresa). */
