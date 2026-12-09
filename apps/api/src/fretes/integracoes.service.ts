@@ -544,26 +544,43 @@ export class IntegracoesService {
   private async azul(tenantId: string, c: AzulConfig, d: { from: string; to: string }, p: PackageInput): Promise<OnlineQuote[]> {
     const base = c.sandbox ? AZUL_BASE.sandbox : AZUL_BASE.prod
     const fail = (error: string): OnlineQuote[] => [{ source: 'AZUL', serviceId: '', carrier: 'Azul Cargo', service: '', price: null, deadlineDays: null, error }]
-    let res: Response | null = null
-    let body: unknown = null
-    for (const fresh of [false, true]) {
-      const token = await this.azulToken(tenantId, c, fresh)
-      res = await fetch(`${base}/api/Cotacao/Enviar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(azulBody({ token, from: d.from, to: d.to }, p, c)),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      })
-      body = await res.json().catch(() => null)
-      if (res.status !== 401) break
+    const call = async (service?: string) => {
+      let res: Response | null = null
+      let body: unknown = null
+      for (const fresh of [false, true]) {
+        const token = await this.azulToken(tenantId, c, fresh)
+        res = await fetch(`${base}/api/Cotacao/Enviar`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(azulBody({ token, from: d.from, to: d.to, service }, p, c)),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        })
+        body = await res.json().catch(() => null)
+        if (res.status !== 401) break
+      }
+      return { res, body }
     }
+    const { res, body } = await call()
     if (!res) return fail('A Azul não respondeu.')
     if (res.status === 401 || res.status === 403) return fail('A Azul recusou o acesso à cotação (confira o e-mail e a senha da API e se o recurso Cotação está ativo no Integração Fácil).')
-    if (res.status === 201 || res.status === 204) return fail('A Azul não tem serviço para este trecho.')
-    if (!res.ok) return fail(azulError(body) ?? `HTTP ${res.status}`)
-    if ((body as { HasErrors?: boolean } | null)?.HasErrors) return fail(azulError(body) ?? 'A Azul devolveu um erro.')
-    const list = parseAzulQuote(body, c.services)
-    return list.length ? list : fail(c.services.length ? 'A Azul não devolveu os serviços escolhidos para este trecho.' : 'A Azul não tem serviço para este trecho.')
+    const ok = res.ok && res.status !== 201 && res.status !== 204 && !(body as { HasErrors?: boolean } | null)?.HasErrors
+    const list = ok ? parseAzulQuote(body, c.services) : []
+    // Serviços escolhidos que não vieram (ex.: ECOMM_CORP, da tabela corporativa): pede cada um pelo nome.
+    const norm = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const missing = c.services.filter((sv) => !list.some((q) => norm(q.serviceId) === norm(sv))).slice(0, 4)
+    const extra = await Promise.all(
+      missing.map(async (sv) => {
+        const r = await call(sv).catch(() => null)
+        if (!r?.res || !r.res.ok || r.res.status === 201 || r.res.status === 204 || (r.body as { HasErrors?: boolean } | null)?.HasErrors) return null
+        const got = parseAzulQuote(r.body, [])[0]
+        // O nome do serviço fica como a Azul chama (ECOMM_CORP): é o que vai na emissão da etiqueta.
+        return got ? { ...got, serviceId: sv, service: sv } : null
+      }),
+    )
+    const all = [...list, ...extra.filter((x): x is OnlineQuote => !!x)]
+    if (all.length) return all
+    if (!ok) return fail(res.status === 201 || res.status === 204 ? 'A Azul não tem serviço para este trecho.' : (azulError(body) ?? `HTTP ${res.status}`))
+    return fail(c.services.length ? `A Azul não devolveu os serviços escolhidos (${c.services.join(', ')}) para este trecho.` : 'A Azul não tem serviço para este trecho.')
   }
 
   /** Token de uma API da Rodonaves (cada base tem o seu), guardado até perto de vencer. */
