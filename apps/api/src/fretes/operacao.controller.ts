@@ -69,6 +69,17 @@ class ShipmentListDto {
   @IsOptional() @bool @IsBoolean() atrasados?: boolean
 }
 
+class TrackingListDto {
+  @IsOptional() @IsUUID() filial?: string
+  @IsOptional() @IsIn(['TRANSITO', 'ATRASADO', 'OCORRENCIA', 'ENTREGUE', 'SEM_RASTREIO']) situacao?: string
+  @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
+  @IsOptional() @Matches(/^[A-Za-z]{2}$/) uf?: string
+  @IsOptional() @Matches(DATE) de?: string
+  @IsOptional() @Matches(DATE) ate?: string
+  @IsOptional() @IsString() @MaxLength(100) busca?: string
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) pagina?: number
+}
+
 class PedidosListDto extends ShipmentListDto {
   /** Frete da nota (CIF) × CT-e: NOTA_MAIOR, NOTA_MENOR ou NOTA_MENOR_ESPERADO (abaixo do CT-e ou do cotado). */
   @IsOptional() @IsIn(FREIGHT_FILTERS) freteNota?: FreightFilter
@@ -299,6 +310,12 @@ export class FretesOperacaoController {
   @Get('pedidos/vendedores')
   shipmentSellers(@CurrentUser() user: AuthUser) {
     return this.shipments.sellers(user)
+  }
+
+  /** Tela de rastreamento: pedidos com NF, última ocorrência, previsão e entrega. */
+  @Get('rastreamento')
+  trackingList(@CurrentUser() user: AuthUser, @Query() q: TrackingListDto) {
+    return this.tracking.list(user, { search: q.busca, carrierId: q.transportadora, situation: q.situacao, uf: q.uf, unitId: q.filial, from: q.de, to: q.ate, page: q.pagina })
   }
 
   @Get('pedidos/:id/rastreio')
