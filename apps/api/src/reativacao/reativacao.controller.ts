@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
+import type { Response } from 'express'
 import { ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator'
@@ -97,6 +98,15 @@ export class ReativacaoController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 64 * 1024 * 1024 } }))
   uploadAttachment(@CurrentUser() user: AuthUser, @UploadedFile() file: Express.Multer.File | undefined) {
     return this.svc.uploadAttachment(user, file)
+  }
+
+  @Get('listas/:id/exportar')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async exportList(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @ReqContext() ctx: RequestCtx, @Res() res: Response) {
+    const f = await this.svc.exportList(user, id, ctx)
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="${f.fileName}"`)
+    res.send(f.content)
   }
 
   @Post('listas/:id/envios')

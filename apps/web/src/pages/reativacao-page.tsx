@@ -2,7 +2,7 @@
 // cada cliente, fluxos de marketing e o funil de quem recebeu, respondeu, entrou em atendimento e comprou.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BotIcon, FileUpIcon, Loader2Icon, PaperclipIcon, PauseIcon, PlayIcon, SearchIcon, SendIcon, SquareIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
+import { BotIcon, DownloadIcon, FileUpIcon, Loader2Icon, PaperclipIcon, PauseIcon, PlayIcon, SearchIcon, SendIcon, SquareIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -179,6 +179,14 @@ function FunnelTiles({ f }: { f: Funnel }) {
 function ListCard({ l, creatable, onSend, onFlow, onImport, onOpen }: { l: ListRow; creatable: boolean; onSend: () => void; onFlow: () => void; onImport: () => void; onOpen: () => void }) {
   const qc = useQueryClient()
   const { can } = useAuth()
+  const [downloading, setDownloading] = useState(false)
+  const download = () => {
+    setDownloading(true)
+    api
+      .download(`/reativacao/listas/${l.id}/exportar`, `reativacao-${l.name}.csv`)
+      .catch((e: unknown) => toast.error(errorMessage(e)))
+      .finally(() => setDownloading(false))
+  }
   const del = useMutation({
     mutationFn: () => api.delete(`/reativacao/listas/${l.id}`),
     onSuccess: () => (toast.success('Lista apagada.'), void qc.invalidateQueries({ queryKey: ['reativacao'] })),
@@ -223,24 +231,29 @@ function ListCard({ l, creatable, onSend, onFlow, onImport, onOpen }: { l: ListR
         {l.vendido > 0 && <p className="text-right text-xs font-medium text-[#006300] dark:text-[#0ca30c]">{brl(l.vendido)} vendidos</p>}
       </div>
       {l.sending && <p className="rounded-md bg-muted px-2 py-1 text-xs">{l.sending.paused ? 'Envio pausado' : 'Enviando'}: {l.sending.left} mensagem(ns) na fila. Veja na aba Envios.</p>}
-      {creatable && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={onSend} disabled={!!l.sending}>
-            <SendIcon aria-hidden /> Enviar mensagem
-          </Button>
-          <Button size="sm" variant="outline" onClick={onFlow}>
-            <BotIcon aria-hidden /> Colocar em fluxo
-          </Button>
-          <Button size="sm" variant="outline" onClick={onImport}>
-            <FileUpIcon aria-hidden /> Atualizar pela planilha
-          </Button>
-          {can('reativacao', 'delete') && (
+      <div className="flex flex-wrap gap-2">
+        {creatable && (
+          <>
+            <Button size="sm" onClick={onSend} disabled={!!l.sending}>
+              <SendIcon aria-hidden /> Enviar mensagem
+            </Button>
+            <Button size="sm" variant="outline" onClick={onFlow}>
+              <BotIcon aria-hidden /> Colocar em fluxo
+            </Button>
+            <Button size="sm" variant="outline" onClick={onImport}>
+              <FileUpIcon aria-hidden /> Atualizar pela planilha
+            </Button>
+          </>
+        )}
+        <Button size="sm" variant="outline" disabled={downloading} onClick={download}>
+          {downloading ? <Loader2Icon className="animate-spin" aria-hidden /> : <DownloadIcon aria-hidden />} Baixar lista
+        </Button>
+        {creatable && can('reativacao', 'delete') && (
             <Button size="sm" variant="ghost" className="text-destructive" disabled={del.isPending} onClick={() => confirm(`Apagar a lista "${l.name}"? Os leads e as pré-vendas continuam no CRM.`) && del.mutate()}>
               <Trash2Icon aria-hidden />
             </Button>
           )}
-        </div>
-      )}
+      </div>
     </div>
   )
 }

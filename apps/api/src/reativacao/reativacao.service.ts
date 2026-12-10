@@ -11,7 +11,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { ChatService } from '../whatsapp/chat.service'
 import { detectOutgoing, safeFileName, uploadName } from '../whatsapp/envio'
 import { INLINE_MEDIA_MAX_BYTES, MEDIA_MAX_BYTES } from '../whatsapp/mensagens'
-import { daysSince, fillText, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
+import { daysSince, fillText, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, membersCsv, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
 
 const TICK_MS = 30_000
 const SYNC_MS = 10 * 60_000
@@ -137,6 +137,16 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     }
     await this.audit.byUser(user, ctx, 'reativacao.importada', 'reactivation_list', list.id, { lista: list.name, arquivo: file.originalname?.slice(0, 120), clientes: s.total, novos: s.novos, atualizados: s.atualizados, comWhatsapp: s.comWhatsapp })
     return { listId: list.id, listName: list.name, ...s, vendedoresNaoEncontrados: [...s.vendedoresNaoEncontrados] }
+  }
+
+  /** Lista em CSV (Excel) com a situação de cada cliente; fica no registro de auditoria. */
+  async exportList(user: AuthUser, listId: string, ctx: RequestCtx) {
+    this.assertCan(user, 'view')
+    const l = await this.list(user, listId)
+    const rows = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId }, orderBy: [{ revenue360: { sort: 'desc', nulls: 'last' } }, { name: 'asc' }] }))
+    await this.audit.byUser(user, ctx, 'reativacao.lista_exportada', 'reactivation_list', l.id, { lista: l.name, clientes: rows.length })
+    const name = l.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'lista'
+    return { fileName: `reativacao-${name}-${new Date().toISOString().slice(0, 10)}.csv`, content: membersCsv(rows) }
   }
 
   async renameList(user: AuthUser, id: string, d: { name?: string; kind?: string }) {

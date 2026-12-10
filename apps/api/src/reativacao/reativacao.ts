@@ -214,3 +214,54 @@ export function fillText(text: string, v: { name: string | null; seller: string 
     .replace(/\{vendedor\}/gi, first(v.seller ? cap(v.seller) : null) || 'a equipe')
     .trim()
 }
+
+/** Célula do CSV (ponto e vírgula, para o Excel em português); texto que começa com = + - @ não vira fórmula. */
+function csvCell(v: unknown) {
+  const s = v === null || v === undefined ? '' : String(v)
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+  return /[;"\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
+}
+
+export interface ExportMember {
+  code: string
+  name: string
+  sellerName: string | null
+  state: string | null
+  branch: string | null
+  phone: string | null
+  landline: boolean
+  registeredAt: Date | null
+  lastSaleAt: Date | null
+  daysWithoutPurchase: number | null
+  revenue360: number | null
+  status: MemberStatus
+  firstSentAt: Date | null
+  lastSentAt: Date | null
+  sentCount: number
+  respondedAt: Date | null
+  recordCode: number | null
+  saleValue: number | null
+}
+
+/** Lista da reativação em CSV (abre no Excel), com a situação de cada cliente. */
+export function membersCsv(rows: ExportMember[]): string {
+  const day = (d: Date | null) => (d ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(d) : '')
+  const at = (d: Date | null) => (d ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(d) : '')
+  const money = (v: number | null) => (v === null ? '' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+  // "55 11 98765-4321": o Excel lê como texto (sem "+" no começo).
+  const phone = (p: string | null) => {
+    if (!p) return ''
+    const br = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(p)
+    return br ? `55 ${br[1]} ${br[2]}-${br[3]}` : p.replace(/\D/g, '')
+  }
+  const header = ['Código', 'Cliente', 'Vendedor', 'Estado', 'Filial', 'Telefone', 'Tipo de telefone', 'Cadastro', 'Última compra', 'Dias sem comprar', 'Comprou nos 12 meses antes de parar (R$)', 'Situação', 'Primeiro envio', 'Último envio', 'Mensagens enviadas', 'Respondeu em', 'Atendimento', 'Valor vendido (R$)']
+  const lines = rows.map((m) =>
+    [
+      m.code, m.name, m.sellerName, m.state, m.branch, phone(m.phone), m.phone ? (m.landline ? 'Fixo' : 'Celular') : '', day(m.registeredAt), day(m.lastSaleAt), m.daysWithoutPurchase ?? '',
+      money(m.revenue360), MEMBER_STATUS[m.status], at(m.firstSentAt), at(m.lastSentAt), m.sentCount, at(m.respondedAt), m.recordCode ?? '', money(m.saleValue),
+    ]
+      .map(csvCell)
+      .join(';'),
+  )
+  return '﻿' + [header.join(';'), ...lines].join('\r\n')
+}
