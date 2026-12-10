@@ -655,7 +655,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
           <DialogTitle>Enviar mensagem · {list.name}</DialogTitle>
           <DialogDescription>As mensagens saem uma por vez em cada número, com o intervalo das automações, de segunda a sexta, das 8h às 18h. A resposta do cliente cai no número que enviou.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           <div className="space-y-1.5">
             <Label htmlFor="rs-number">Número que envia</Label>
             <select id="rs-number" className="h-9 w-full rounded-md border bg-transparent px-2 text-sm" value={numberId} onChange={(e) => setNumberId(e.target.value)}>
@@ -688,10 +688,10 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
           <div className="space-y-1.5">
             <p className="text-sm font-medium">{file ? 'Anexo' : 'Ou anexe um arquivo do computador'}</p>
             {file ? (
-              <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+              <div className="flex min-w-0 items-center gap-2 rounded-md border px-3 py-2 text-sm">
                 <PaperclipIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{file.fileName}</span>
-                <span className="text-xs text-muted-foreground">
+                <span className="shrink-0 text-xs text-muted-foreground">
                   {ATTACH_LABEL[file.kind]} · {(file.size / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => setFile(null)}>
@@ -715,6 +715,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
                 />
               </label>
             )}
+            {file && file.kind !== 'document' && file.size > 16 * 1024 * 1024 && <p className="text-xs text-amber-600 dark:text-amber-400">Acima de 16 MB, o WhatsApp não mostra {file.kind === 'video' ? 'o vídeo' : 'a foto'} na conversa: chega como arquivo para baixar. Para tocar direto no chat, use um {file.kind === 'video' ? 'vídeo' : 'arquivo'} de até 16 MB.</p>}
             <p className="text-xs text-muted-foreground">Até 64 MB. Foto e vídeo MP4 de até 16 MB aparecem na conversa com a mensagem como legenda; PDF, documentos e arquivos maiores chegam como documento.</p>
           </div>
         </div>
