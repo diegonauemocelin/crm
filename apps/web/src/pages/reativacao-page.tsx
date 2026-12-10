@@ -49,7 +49,7 @@ interface ListRow extends Funnel {
   kind: keyof typeof KINDS
   kindLabel: string
   createdAt: string
-  sending: { left: number; paused: boolean } | null
+  sending: { left: number; paused: boolean; startAt: string | null } | null
 }
 interface Overview {
   total: Funnel
@@ -230,7 +230,7 @@ function ListCard({ l, creatable, onSend, onFlow, onImport, onOpen }: { l: ListR
         ))}
         {l.vendido > 0 && <p className="text-right text-xs font-medium text-[#006300] dark:text-[#0ca30c]">{brl(l.vendido)} vendidos</p>}
       </div>
-      {l.sending && <p className="rounded-md bg-muted px-2 py-1 text-xs">{l.sending.paused ? 'Envio pausado' : 'Enviando'}: {l.sending.left} mensagem(ns) na fila. Veja na aba Envios.</p>}
+      {l.sending && <p className="rounded-md bg-muted px-2 py-1 text-xs">{l.sending.paused ? 'Envio pausado' : l.sending.startAt ? `Programado para ${dateTime(l.sending.startAt)}` : 'Enviando'}: {l.sending.left} mensagem(ns) na fila. Veja na aba Envios.</p>}
       <div className="flex flex-wrap gap-2">
         {creatable && (
           <>
@@ -442,6 +442,7 @@ interface SendRow {
   createdByName: string
   createdAt: string
   finishedAt: string | null
+  startAt: string | null
   counts: Record<string, number>
 }
 const SEND_STATUS: Record<string, string> = { FILA: 'Enviando', PAUSADO: 'Pausado', CONCLUIDO: 'Concluído', CANCELADO: 'Cancelado' }
@@ -472,7 +473,7 @@ function Sends({ lists }: { lists: ListRow[] }) {
           <div key={s.id} className="space-y-2 rounded-lg border p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p>
-                <Badge variant="outline">{SEND_STATUS[s.status] ?? s.status}</Badge> <span className="text-muted-foreground">por {s.createdByName} em {dateTime(s.createdAt)}</span>
+                <Badge variant="outline">{s.status === 'FILA' && s.startAt && new Date(s.startAt) > new Date() ? `Programado para ${dateTime(s.startAt)}` : (SEND_STATUS[s.status] ?? s.status)}</Badge> <span className="text-muted-foreground">por {s.createdByName} em {dateTime(s.createdAt)}</span>
               </p>
               {can('reativacao', 'edit') && ['FILA', 'PAUSADO'].includes(s.status) && (
                 <div className="flex gap-1">
@@ -642,6 +643,7 @@ type Attachment = { id: string; fileName: string; kind: keyof typeof ATTACH_LABE
 function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNullable<Overview['numbers']>; onClose: () => void }) {
   const qc = useQueryClient()
   const [numberId, setNumberId] = useState('')
+  const [startAt, setStartAt] = useState('')
   const [file, setFile] = useState<Attachment | null>(null)
   const upload = useMutation({
     mutationFn: (f: File) => {
@@ -656,8 +658,8 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
   const [imageId, setImageId] = useState<string | null>(null)
   const [statuses, setStatuses] = useState<Status[]>(['NAO_ENVIADO'])
   const send = useMutation({
-    mutationFn: () => api.post<{ total: number }>(`/reativacao/listas/${list.id}/envios`, { text, imageId: file?.id ?? imageId, fileName: file?.fileName ?? null, numberId: numberId || null, statuses }),
-    onSuccess: (r) => (toast.success(`${r.total} mensagem(ns) na fila. Saem ${numberId ? 'pelo número escolhido' : 'pelo WhatsApp de cada vendedor'}, com intervalo entre elas.`), void qc.invalidateQueries({ queryKey: ['reativacao'] }), onClose()),
+    mutationFn: () => api.post<{ total: number }>(`/reativacao/listas/${list.id}/envios`, { text, imageId: file?.id ?? imageId, fileName: file?.fileName ?? null, numberId: numberId || null, startAt: startAt ? new Date(startAt).toISOString() : null, statuses }),
+    onSuccess: (r) => (toast.success(`${r.total} mensagem(ns) na fila${startAt ? `, começando em ${dateTime(new Date(startAt).toISOString())}` : ''}. Saem ${numberId ? 'pelo número escolhido' : 'pelo WhatsApp de cada vendedor'}, com intervalo entre elas.`), void qc.invalidateQueries({ queryKey: ['reativacao'] }), onClose()),
     onError: (e) => toast.error(errorMessage(e)),
   })
   const toggle = (s: Status) => setStatuses((v) => (v.includes(s) ? v.filter((x) => x !== s) : [...v, s]))
@@ -691,6 +693,18 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
               ))}
             </div>
             <p className="text-xs text-muted-foreground">{numberId ? 'Só clientes com WhatsApp recebem.' : 'Só clientes com WhatsApp e com vendedor que tem número no CRM recebem.'}</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="rs-start">Início dos envios</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input id="rs-start" type="datetime-local" className="w-auto" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
+              {startAt && (
+                <Button size="sm" variant="ghost" onClick={() => setStartAt('')}>
+                  Começar já
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">{startAt ? 'A fila espera até esta data e hora; depois segue o horário comercial (segunda a sexta, 8h às 18h).' : 'Em branco: começa já (dentro do horário comercial).'}</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="rs-text">Mensagem</Label>
@@ -736,7 +750,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
           <Button variant="outline" onClick={onClose}>
             Cancelar
           </Button>
-          <Button disabled={!text.trim() || !statuses.length || send.isPending || upload.isPending} onClick={() => send.mutate()}>
+          <Button disabled={!text.trim() || !statuses.length || send.isPending || upload.isPending || (!!startAt && new Date(startAt) <= new Date())} onClick={() => send.mutate()}>
             {send.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <SendIcon aria-hidden />} Colocar na fila
           </Button>
         </DialogFooter>

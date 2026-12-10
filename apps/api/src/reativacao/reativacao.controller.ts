@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express'
 import type { Response } from 'express'
 import { ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator'
+import { ArrayMaxSize, IsArray, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator'
 import { CurrentUser, ReqContext, type RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
 import { ReativacaoService } from './reativacao.service'
@@ -38,6 +38,7 @@ class SendDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() imageId?: string | null
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(120) fileName?: string | null
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() numberId?: string | null
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsISO8601() startAt?: string | null
   @IsOptional() @IsArray() @ArrayMaxSize(6) @IsIn(STATUSES, { each: true }) statuses?: string[]
   @IsOptional() @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) memberIds?: string[]
 }

@@ -202,7 +202,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     this.assertCan(user, 'view')
     const lists = await this.prisma.reactivationList.findMany({ where: { tenantId: user.tenantId }, orderBy: { createdAt: 'desc' } })
     const members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { tenantId: user.tenantId } }))
-    const sends = await this.prisma.reactivationSend.findMany({ where: { tenantId: user.tenantId, status: { in: ['FILA', 'PAUSADO'] } }, select: { id: true, listId: true, status: true, total: true } })
+    const sends = await this.prisma.reactivationSend.findMany({ where: { tenantId: user.tenantId, status: { in: ['FILA', 'PAUSADO'] } }, select: { id: true, listId: true, status: true, total: true, startAt: true } })
     const pending = sends.length ? await this.prisma.reactivationSendItem.groupBy({ by: ['sendId', 'status'], where: { sendId: { in: sends.map((x) => x.id) } }, _count: { _all: true } }) : []
     const funnel = (ms: typeof members) => {
       const reached = ms.filter((m) => m.firstSentAt)
@@ -231,7 +231,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         const ms = members.filter((m) => m.listId === l.id)
         const active = sends.filter((x) => x.listId === l.id)
         const left = pending.filter((p) => active.some((a) => a.id === p.sendId) && p.status === 'PENDENTE').reduce((t, p) => t + p._count._all, 0)
-        return { ...l, kindLabel: LIST_KINDS[l.kind as ListKind] ?? l.kind, ...funnel(ms), sending: active.length ? { left, paused: active.every((a) => a.status === 'PAUSADO') } : null }
+        return { ...l, kindLabel: LIST_KINDS[l.kind as ListKind] ?? l.kind, ...funnel(ms), sending: active.length ? { left, paused: active.every((a) => a.status === 'PAUSADO'), startAt: active.find((a) => a.startAt && a.startAt.getTime() > Date.now())?.startAt?.toISOString() ?? null } : null }
       }),
       sellers: [...bySeller.entries()].map(([seller, ms]) => ({ seller, ...funnel(ms) })).sort((a, b) => b.total - a.total),
       statusLabels: MEMBER_STATUS,
@@ -279,7 +279,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     return { id: asset.id, fileName: safeFileName(uploadName(file.originalname), kind.ext), kind: kind.kind, size: file.size }
   }
 
-  async createSend(user: AuthUser, listId: string, d: { text: string; imageId?: string | null; fileName?: string | null; numberId?: string | null; statuses?: string[]; memberIds?: string[] }, ctx: RequestCtx) {
+  async createSend(user: AuthUser, listId: string, d: { text: string; imageId?: string | null; fileName?: string | null; numberId?: string | null; startAt?: string | null; statuses?: string[]; memberIds?: string[] }, ctx: RequestCtx) {
     this.assertCan(user, 'create')
     const l = await this.list(user, listId)
     const text = d.text.replace(/\r\n/g, '\n').trim()
@@ -287,15 +287,18 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     if (text.length > 1000) throw new BadRequestException('Mensagem longa demais (máximo 1.000 caracteres).')
     if (d.imageId && !(await this.prisma.fileAsset.count({ where: { id: d.imageId, tenantId: user.tenantId, kind: { in: ['email-image', ATTACHMENT_KIND] } } }))) throw new BadRequestException('Anexo não encontrado. Escolha o arquivo de novo.')
     if (d.numberId && !(await this.prisma.whatsappNumber.count({ where: { id: d.numberId, tenantId: user.tenantId, deletedAt: null, NOT: { purpose: 'MONITORAMENTO' } } }))) throw new BadRequestException('Número de WhatsApp não encontrado.')
+    const startAt = d.startAt ? new Date(d.startAt) : null
+    if (startAt && (Number.isNaN(startAt.getTime()) || startAt.getTime() < Date.now() - 5 * 60_000)) throw new BadRequestException('A data de início já passou. Escolha uma data futura ou deixe em branco para começar já.')
+    if (startAt && startAt.getTime() > Date.now() + 90 * 86_400_000) throw new BadRequestException('Programe o início para até 90 dias.')
     const open = await this.prisma.reactivationSend.count({ where: { listId, status: { in: ['FILA', 'PAUSADO'] } } })
     if (open) throw new BadRequestException('Esta lista já tem um envio em andamento. Espere terminar ou cancele.')
     let members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId, ...(d.memberIds?.length ? { id: { in: d.memberIds } } : {}) } }))
     members = members.filter((m) => m.phone && m.status !== 'SEM_TELEFONE')
     if (d.statuses?.length) members = members.filter((m) => d.statuses!.includes(m.status))
     if (!members.length) throw new BadRequestException('Nenhum cliente com WhatsApp nesta escolha.')
-    const send = await this.prisma.reactivationSend.create({ data: { tenantId: user.tenantId, listId, text, imageId: d.imageId ?? null, fileName: d.imageId ? (d.fileName?.trim().slice(0, 120) || null) : null, numberId: d.numberId ?? null, total: members.length, createdByName: user.name.slice(0, 120) } })
+    const send = await this.prisma.reactivationSend.create({ data: { tenantId: user.tenantId, listId, text, imageId: d.imageId ?? null, fileName: d.imageId ? (d.fileName?.trim().slice(0, 120) || null) : null, numberId: d.numberId ?? null, startAt, total: members.length, createdByName: user.name.slice(0, 120) } })
     await this.prisma.reactivationSendItem.createMany({ data: members.map((m) => ({ tenantId: user.tenantId, sendId: send.id, memberId: m.id })) })
-    await this.audit.byUser(user, ctx, 'reativacao.envio_criado', 'reactivation_send', send.id, { lista: l.name, clientes: members.length, anexo: d.imageId ? (d.fileName ?? 'imagem') : undefined, numero: d.numberId ?? 'do vendedor' })
+    await this.audit.byUser(user, ctx, 'reativacao.envio_criado', 'reactivation_send', send.id, { lista: l.name, clientes: members.length, anexo: d.imageId ? (d.fileName ?? 'imagem') : undefined, numero: d.numberId ?? 'do vendedor', inicio: startAt?.toISOString() })
     void this.tick()
     return { id: send.id, total: members.length }
   }
@@ -372,7 +375,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
 
   /** Uma mensagem por número livre a cada volta (o intervalo de cada número é o mesmo das automações). */
   private async sendBatch() {
-    const sends = await this.prisma.reactivationSend.findMany({ where: { status: 'FILA' }, orderBy: { createdAt: 'asc' } })
+    const sends = await this.prisma.reactivationSend.findMany({ where: { status: 'FILA', OR: [{ startAt: null }, { startAt: { lte: new Date() } }] }, orderBy: { createdAt: 'asc' } })
     const used = new Set<string>()
     for (const send of sends) {
       const items = await this.prisma.reactivationSendItem.findMany({ where: { sendId: send.id, status: 'PENDENTE' }, take: 300 })
