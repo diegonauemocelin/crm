@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allSteps, branchStart, cleanSteps, cleanTrigger, compile, eventMatches, fillMessage, type Step, waitMs } from '../src/automacoes/fluxo'
+import { allSteps, branchStart, cleanSteps, cleanTrigger, compile, emailOnly, eventMatches, fillMessage, type Step, waitMs } from '../src/automacoes/fluxo'
 
 const T = '11111111-1111-4111-8111-111111111111'
 
@@ -163,5 +163,14 @@ describe('nome do produto repetido no endereço da loja', () => {
     expect(dedupeName('Kit filtro ar caterpillar 416e 2277448 2277449 usafilter kit filtro ar caterpillar 416e 2277448 2277449 usafilter')).toBe('Kit filtro ar caterpillar 416e 2277448 2277449 usafilter')
     expect(dedupeName('Filtro de óleo Perkins')).toBe('Filtro de óleo Perkins')
     expect(fillWhatsapp('Vi {produto}.', { name: null, product: 'Bomba d agua bomba d agua' })).toBe('Vi Bomba d agua.')
+  })
+})
+
+describe('emailOnly', () => {
+  it('fluxo só de e-mail (mesmo dentro de condição) e fluxo com WhatsApp', () => {
+    const mail = { id: 'm', type: 'enviar_email', templateId: 't' } as const
+    expect(emailOnly([{ id: 'w', type: 'esperar', amount: 1, unit: 'dias' }, { id: 'c', type: 'condicao', match: 'todas', rules: [], yes: [mail], no: [] }])).toBe(true)
+    expect(emailOnly([mail, { id: 'z', type: 'enviar_whatsapp', numberId: null, text: 'oi', openRecord: false }])).toBe(false)
+    expect(emailOnly([{ id: 't', type: 'adicionar_tag', tags: ['x'] }])).toBe(false)
   })
 })
