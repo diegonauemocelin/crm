@@ -2,6 +2,45 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.27",
+      "date": "2026-12-10",
+      "title": "Reativação programada e lista para baixar, e-mails incorretos e descadastros nos leads",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Reativação de clientes › Enviar mensagem: programe a data e a hora de início dos envios (depois segue o horário comercial)."
+        },
+        {
+          "type": "novo",
+          "text": "Reativação de clientes: botão Baixar lista em cada lista (planilha CSV para o Excel com a situação de cada cliente)."
+        },
+        {
+          "type": "melhoria",
+          "text": "Reativação de clientes: o lead do cliente fica com as etiquetas \"reativação\" e o nome da lista (ex.: revenda rs) e com o vendedor do cliente; a conversa mostra o código e o vendedor. Vale também para as listas já importadas."
+        },
+        {
+          "type": "correcao",
+          "text": "Reativação de clientes: o {nome} pula números e documentos no começo do nome (\"51.985.651 ROBSON\" vira Robson)."
+        },
+        {
+          "type": "correcao",
+          "text": "Reativação de clientes: a janela de envio não estoura mais com nome de arquivo longo e avisa quando foto ou vídeo passa de 16 MB (chega como arquivo para baixar)."
+        },
+        {
+          "type": "novo",
+          "text": "Leads: mostra \"E-mail incorreto\" e \"Descadastrou do e-mail marketing\" na lista e na ficha, e o filtro E-mail ganhou a opção Descadastrou."
+        },
+        {
+          "type": "melhoria",
+          "text": "Automações: quem tem o e-mail devolvido, incorreto ou descadastrado sai sozinho dos fluxos só de e-mail."
+        },
+        {
+          "type": "melhoria",
+          "text": "E-mail marketing: na campanha, a recusa temporária do servidor (ex.: 452) aparece como \"Servidor recusou na hora (e-mail certo; use Tentar de novo)\", separada dos e-mails não entregues."
+        }
+      ]
+    },
+    {
       "version": "3.1.26",
       "date": "2026-12-10",
       "title": "Anexos e número na reativação, rastreio da Azul e ICMS do tomador",
