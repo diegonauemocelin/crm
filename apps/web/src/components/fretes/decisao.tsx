@@ -27,7 +27,7 @@ interface Decision {
   venda: Totals
   compra: Totals
   outro: Totals
-  icms: { total: number; pagoPelaEmpresa: number; ctesComIcms: number; pctFrete: number | null; grupos: { grupo: string; ctes: number; icms: number; frete: number }[] }
+  icms: { total: number; pagoPelaEmpresa: number; ctesComIcms: number; pctFrete: number | null; credito?: number; ctesCredito?: number; ctesTomador?: number; freteTomador?: number; pctCredito?: number | null; semCredito?: number; ctesSemCredito?: number; grupos: { grupo: string; ctes: number; icms: number; frete: number }[] }
   economia: { recuperado: number; recuperadoCtes: number; pagoPeloCotado: number; pagoPeloCotadoCtes: number; realizada: number; emContestacao: number; emContestacaoCtes: number; acimaPendente: number; acimaPendenteCtes: number; acimaPago: number }
   ufVenda: UfRow[]
   ufCompra: UfRow[]
@@ -104,8 +104,8 @@ function UfTable({ title, desc, rows }: { title: string; desc: string; rows: UfR
 }
 
 /** Painel de decisão: frete de vendas e compras, ICMS, economia, estados, transportadoras e meses (CT-es do período). */
-export function DecisionPanel({ from, to, unitId, carrierIds = [] }: { from: string; to: string; unitId: string | null; carrierIds?: string[] }) {
-  const qs = new URLSearchParams({ de: from, ate: to, ...(unitId ? { filial: unitId } : {}), ...(carrierIds.length ? { transportadora: carrierIds.join(',') } : {}) })
+export function DecisionPanel({ from, to, unitId, carrierIds = [], pays = '' }: { from: string; to: string; unitId: string | null; carrierIds?: string[]; pays?: '' | 'CIF' | 'FOB' }) {
+  const qs = new URLSearchParams({ de: from, ate: to, ...(unitId ? { filial: unitId } : {}), ...(carrierIds.length ? { transportadora: carrierIds.join(',') } : {}), ...(pays ? { frete: pays } : {}) })
   const d = useQuery({ queryKey: ['fretes', 'painel', 'decisao', qs.toString()], queryFn: () => api.get<Decision>(`/fretes/painel/decisao?${qs}`) })
   if (d.isLoading) return <TableSkeleton />
   if (d.error || !d.data) return <ErrorState error={d.error} onRetry={() => d.refetch()} />
@@ -139,17 +139,17 @@ export function DecisionPanel({ from, to, unitId, carrierIds = [] }: { from: str
         <Card>
           <CardHeader>
             <CardTitle className="text-base">ICMS nos CT-es</CardTitle>
-            <CardDescription>Imposto destacado pelas transportadoras dentro do frete. Se vira crédito na apuração depende do regime e das regras fiscais: confirme com a contabilidade.</CardDescription>
+            <CardDescription>A empresa se credita só do ICMS dos CT-es em que ela é a tomadora do serviço (paga o frete). O destacado nos CT-es pagos por outros (cliente, fornecedor) não gera crédito. Confirme as regras com a contabilidade.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <Big label="ICMS destacado" value={money(x.icms.total)} hint={`${num(x.icms.ctesComIcms)} CT-e(s) · ${pctTxt(x.icms.pctFrete)} do frete`} />
-              <Big label="Nos CT-es que a empresa paga" value={money(x.icms.pagoPelaEmpresa)} hint="Empresa como tomadora do serviço" />
+              <Big label="ICMS a creditar (empresa tomadora)" tone="good" value={money(x.icms.credito ?? x.icms.pagoPelaEmpresa)} hint={`${num(x.icms.ctesCredito ?? 0)} CT-e(s) com ICMS · ${pctTxt(x.icms.pctCredito ?? null)} do frete que a empresa pagou (${money(x.icms.freteTomador ?? 0)})`} />
+              <Big label="Destacado nos CT-es pagos por outros" value={money(x.icms.semCredito ?? x.icms.total - x.icms.pagoPelaEmpresa)} hint={`${num(x.icms.ctesSemCredito ?? 0)} CT-e(s) · sem crédito para a empresa`} />
             </div>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Tributação</TableHead>
+                  <TableHead>Tributação (só CT-es em que a empresa é tomadora)</TableHead>
                   <TableHead className="text-right">CT-es</TableHead>
                   <TableHead className="text-right">Frete</TableHead>
                   <TableHead className="text-right">ICMS</TableHead>

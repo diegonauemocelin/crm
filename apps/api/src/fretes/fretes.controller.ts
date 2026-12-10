@@ -464,6 +464,8 @@ class DashboardDto {
   @IsOptional() @Matches(DATE) ate?: string
   @IsOptional() @IsUUID() filial?: string
   @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
+  /** CIF: a empresa é a tomadora do frete; FOB: outro é o tomador. */
+  @IsOptional() @IsIn(['CIF', 'FOB']) frete?: 'CIF' | 'FOB'
 }
 
 function sendFile(res: Response, fileName: string, mime: string, content: Buffer | string) {
@@ -531,7 +533,7 @@ export class FretesController {
 
   @Get('painel/decisao')
   decision(@CurrentUser() user: AuthUser, @Query() q: DashboardDto) {
-    return this.painel.decision(user, { from: q.de, to: q.ate, unitId: q.filial, carrierId: q.transportadora })
+    return this.painel.decision(user, { from: q.de, to: q.ate, unitId: q.filial, carrierId: q.transportadora, pays: q.frete })
   }
 
   @Patch('filiais/:id')

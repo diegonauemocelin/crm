@@ -97,7 +97,7 @@ export function decisionPanel(facts: DecisionFact[]) {
   const ufCompra = new Map<string, Acc>()
   const months = new Map<string, Record<CteKind, number>>()
   const carriers = new Map<string, Acc & { divergentes: number; acima: number }>()
-  const icms = { total: 0, base: 0, pagoPelaEmpresa: 0, ctesComIcms: 0, grupos: {} as Record<string, { ctes: number; icms: number; frete: number }> }
+  const icms = { total: 0, base: 0, pagoPelaEmpresa: 0, ctesComIcms: 0, ctesCredito: 0, freteTomador: 0, ctesTomador: 0, outros: 0, ctesOutros: 0, grupos: {} as Record<string, { ctes: number; icms: number; frete: number }> }
   const econ = { recuperado: 0, recuperadoCtes: 0, pagoPeloCotado: 0, pagoPeloCotadoCtes: 0, emContestacao: 0, emContestacaoCtes: 0, acimaPendente: 0, acimaPendenteCtes: 0, acimaPago: 0 }
 
   for (const f of facts) {
@@ -120,18 +120,30 @@ export function decisionPanel(facts: DecisionFact[]) {
     if (f.difference !== null && f.difference > 0) c.acima += f.difference
     carriers.set(f.carrier, c)
 
-    // ICMS destacado no CT-e: com a empresa tomadora, é imposto que ela paga dentro do frete.
-    const g = icmsGroup(f.icmsCst)
-    const gi = icms.grupos[g] ?? { ctes: 0, icms: 0, frete: 0 }
-    gi.ctes++
-    gi.frete += f.total
+    // ICMS destacado no CT-e: a empresa só se credita do ICMS dos CT-es em que ela é a tomadora (paga o frete). A
+    // tabela por tributação mostra só esses; o destacado nos CT-es pagos por outros fica à parte, sem crédito.
+    const tomador = f.roles.includes('TOMADOR')
     if (f.icmsValue && f.icmsValue > 0) {
-      gi.icms += f.icmsValue
       icms.total += f.icmsValue
       icms.ctesComIcms++
-      if (f.roles.includes('TOMADOR')) icms.pagoPelaEmpresa += f.icmsValue
+      if (tomador) {
+        icms.pagoPelaEmpresa += f.icmsValue
+        icms.ctesCredito++
+      } else {
+        icms.outros += f.icmsValue
+        icms.ctesOutros++
+      }
     }
-    icms.grupos[g] = gi
+    if (tomador) {
+      icms.freteTomador += f.total
+      icms.ctesTomador++
+      const g = icmsGroup(f.icmsCst)
+      const gi = icms.grupos[g] ?? { ctes: 0, icms: 0, frete: 0 }
+      gi.ctes++
+      gi.frete += f.total
+      if (f.icmsValue && f.icmsValue > 0) gi.icms += f.icmsValue
+      icms.grupos[g] = gi
+    }
 
     // Economia realizada e dinheiro em jogo.
     if (f.contest === 'ACEITA' && f.credit && f.credit > 0) {
@@ -169,6 +181,15 @@ export function decisionPanel(facts: DecisionFact[]) {
       ctesComIcms: icms.ctesComIcms,
       /** ICMS sobre o frete total (%). */
       pctFrete: pct(icms.total, totalFrete),
+      /** Crédito: ICMS dos CT-es em que a empresa é a tomadora, quantos e o frete deles. */
+      credito: r2(icms.pagoPelaEmpresa),
+      ctesCredito: icms.ctesCredito,
+      ctesTomador: icms.ctesTomador,
+      freteTomador: r2(icms.freteTomador),
+      pctCredito: pct(icms.pagoPelaEmpresa, icms.freteTomador),
+      /** ICMS destacado em CT-es pagos por outros (cliente, fornecedor): sem crédito para a empresa. */
+      semCredito: r2(icms.outros),
+      ctesSemCredito: icms.ctesOutros,
       grupos: Object.entries(icms.grupos)
         .map(([grupo, x]) => ({ grupo, ctes: x.ctes, icms: r2(x.icms), frete: r2(x.frete) }))
         .sort((a, b) => b.frete - a.frete),
