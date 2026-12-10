@@ -2,6 +2,53 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.26",
+      "date": "2026-12-10",
+      "title": "Anexos e número na reativação, rastreio da Azul e ICMS do tomador",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Reativação de clientes › Enviar mensagem: anexe foto, vídeo MP4, PDF ou documento do computador (até 64 MB), além das imagens da biblioteca do marketing."
+        },
+        {
+          "type": "novo",
+          "text": "Reativação de clientes › Enviar mensagem: escolha o número que envia — o do vendedor de cada cliente (padrão) ou um número fixo para todos."
+        },
+        {
+          "type": "novo",
+          "text": "Fretes › Rastreamento: pedidos enviados pela Azul Cargo são rastreados pela API da Azul, pela chave da NF-e, com o mesmo acesso da cotação (o recurso Rastreio precisa estar ligado no Integração Fácil)."
+        },
+        {
+          "type": "melhoria",
+          "text": "Fretes: a Azul Cargo fica só com cotação e rastreio. Saíram o botão Gerar etiqueta, a tela Etiquetas Azul e a configuração de emissão."
+        },
+        {
+          "type": "novo",
+          "text": "Fretes › CT-e e Painel: filtro por tomador (empresa é a tomadora, CIF, ou outro é o tomador, FOB)."
+        },
+        {
+          "type": "correcao",
+          "text": "Fretes › Painel: o ICMS a creditar conta só os CT-es em que a empresa é a tomadora do frete; o ICMS dos CT-es pagos por outros aparece à parte."
+        },
+        {
+          "type": "melhoria",
+          "text": "Fretes › Cotação: selo verde \"Cotação online\" nas cotações que vieram da API ou do SSW da transportadora."
+        },
+        {
+          "type": "melhoria",
+          "text": "Automações: no máximo 1 WhatsApp automático por cliente a cada 24 horas, somando todos os fluxos (ajustável em Intervalo do WhatsApp; 0 desliga)."
+        },
+        {
+          "type": "correcao",
+          "text": "Automações: o nome do produto não sai mais repetido na mensagem (ex.: \"Filtro X Filtro X\")."
+        },
+        {
+          "type": "melhoria",
+          "text": "Reativação de clientes: planilha .xls salva como \"Página da Web\" (só a capa, sem os dados) mostra um aviso claro pedindo para salvar como .xlsx."
+        }
+      ]
+    },
+    {
       "version": "3.1.25",
       "date": "2026-12-10",
       "title": "Reativação de clientes adormecidos",
