@@ -7,6 +7,7 @@ import { can } from '../common/permissions'
 import type { AuthUser } from '../common/types'
 import { FilesService } from '../files/files.service'
 import type { Prisma } from '../generated/prisma/client'
+import { normalizeTags } from '../leads/mapeamento'
 import { PrismaService } from '../prisma/prisma.service'
 import { ChatService } from '../whatsapp/chat.service'
 import { detectOutgoing, safeFileName, uploadName } from '../whatsapp/envio'
@@ -23,6 +24,18 @@ const RECORD_GRACE_MS = 15 * 60_000
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 type Member = Prisma.ReactivationMemberGetPayload<object>
+
+/** Etiquetas do lead na reativação: "reativação" e o nome da lista (ex.: "revenda rs"). */
+function leadTags(listName: string) {
+  return normalizeTags(['reativação', listName.replace(/[,;|]/g, ' ')])
+}
+
+/** Etiquetas do lead com as da reativação (tira a antiga "Reativação · lista"); null = nada muda. */
+function mergeTags(current: string[], add: string[]) {
+  const kept = current.filter((t) => !/^reativação · /i.test(t))
+  const out = [...new Set([...kept, ...add])]
+  return out.length === current.length && out.every((t) => current.includes(t)) ? null : out
+}
 
 /** Tipo dos anexos enviados do computador para o envio da reativação. */
 const ATTACHMENT_KIND = 'reativacao-anexo'
@@ -90,24 +103,33 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
       ? await this.list(user, d.listId)
       : await this.prisma.reactivationList.create({ data: { tenantId: user.tenantId, name: (d.name?.trim() || `${LIST_KINDS[kind]} ${new Date().toLocaleDateString('pt-BR')}`).slice(0, 80), kind, createdByName: user.name.slice(0, 120) } })
     const sellers = await this.prisma.seller.findMany({ where: { tenantId: user.tenantId }, select: { id: true, name: true, unitId: true } })
-    const tag = `Reativação · ${list.name}`.slice(0, 60)
+    const tags = leadTags(list.name)
     const s = { total: parsed.rows.length, novos: 0, atualizados: 0, leadsCriados: 0, comWhatsapp: 0, semTelefone: 0, telefonesFixos: [] as string[], telefonesInvalidos: [] as string[], vendedoresNaoEncontrados: new Set<string>() }
     for (const r of parsed.rows) {
       const seller = matchSeller(sellers, r.seller)
       if (r.seller && !seller) s.vendedoresNaoEncontrados.add(r.seller)
       if (r.badPhone) s.telefonesInvalidos.push(`${r.name}: ${r.badPhone}`)
       const codes = [...new Set([r.code, r.code.replace(/^0+/, ''), r.code.replace(/\D/g, '')].filter(Boolean))]
-      let lead = await this.prisma.lead.findFirst({ where: { tenantId: user.tenantId, deletedAt: null, customerCode: { in: codes } }, select: { id: true, phone: true, ownerId: true, tags: true } })
+      let lead = await this.prisma.lead.findFirst({ where: { tenantId: user.tenantId, deletedAt: null, customerCode: { in: codes } }, select: { id: true, phone: true, ownerId: true, clientSellerId: true, tags: true, lastSaleAt: true, state: true } })
+      const lastSale = r.lastSaleAt ? new Date(`${r.lastSaleAt}T12:00:00Z`) : null
       if (!lead) {
+        // Lead novo já com o que a planilha tem: código, vendedor do cliente (carteira), estado, última compra e as etiquetas.
         lead = await this.prisma.lead.create({
-          data: { tenantId: user.tenantId, name: r.name, company: r.name, customerCode: r.code, state: r.state, phone: r.phone, ownerId: seller?.id ?? null, unitId: seller?.unitId ?? null, stage: 'CLIENTE', tags: [tag], lastSaleAt: r.lastSaleAt ? new Date(`${r.lastSaleAt}T12:00:00Z`) : null },
-          select: { id: true, phone: true, ownerId: true, tags: true },
+          data: { tenantId: user.tenantId, name: r.name, company: r.name, customerCode: r.code, state: r.state, phone: r.phone, ownerId: seller?.id ?? null, clientSellerId: seller?.id ?? null, unitId: seller?.unitId ?? null, stage: 'CLIENTE', tags, lastSaleAt: lastSale },
+          select: { id: true, phone: true, ownerId: true, clientSellerId: true, tags: true, lastSaleAt: true, state: true },
         })
         s.leadsCriados++
       } else {
         await this.prisma.lead.update({
           where: { id: lead.id },
-          data: { ...(r.phone && !lead.phone ? { phone: r.phone } : {}), ...(seller && !lead.ownerId ? { ownerId: seller.id } : {}), ...(lead.tags.includes(tag) ? {} : { tags: { push: tag } }) },
+          data: {
+            ...(r.phone && !lead.phone ? { phone: r.phone } : {}),
+            ...(seller && !lead.ownerId ? { ownerId: seller.id } : {}),
+            ...(seller && !lead.clientSellerId ? { clientSellerId: seller.id } : {}),
+            ...(r.state && !lead.state ? { state: r.state } : {}),
+            ...(lastSale && (!lead.lastSaleAt || lead.lastSaleAt < lastSale) ? { lastSaleAt: lastSale } : {}),
+            ...(mergeTags(lead.tags, tags) ? { tags: mergeTags(lead.tags, tags)! } : {}),
+          },
         })
       }
       const phone = r.phone ?? lead.phone ?? null
@@ -437,6 +459,22 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     }
   }
 
+  /** Leads das listas já importadas: vendedor do cliente (para o chat mostrar) e as etiquetas da reativação. */
+  private async fixLeads(members: Member[]) {
+    const lists = new Map((await this.prisma.reactivationList.findMany({ where: { id: { in: [...new Set(members.map((m) => m.listId))] } }, select: { id: true, name: true } })).map((l) => [l.id, l.name]))
+    const leads = await this.prisma.lead.findMany({ where: { id: { in: members.map((m) => m.leadId!) } }, select: { id: true, clientSellerId: true, tags: true } })
+    for (const m of members) {
+      const l = leads.find((x) => x.id === m.leadId)
+      if (!l) continue
+      const tags = mergeTags(l.tags, leadTags(lists.get(m.listId) ?? ''))
+      const seller = m.sellerId && !l.clientSellerId ? m.sellerId : null
+      if (!tags && !seller) continue
+      await this.prisma.lead.update({ where: { id: l.id }, data: { ...(tags ? { tags } : {}), ...(seller ? { clientSellerId: seller } : {}) } })
+      if (tags) l.tags = tags
+      if (seller) l.clientSellerId = seller
+    }
+  }
+
   /** Anexo do envio: foto e vídeo até 16 MB vão como mídia; maiores e os outros arquivos, como documento. */
   private async attachment(tenantId: string, id: string, fileName: string | null) {
     const f = await this.files.read(id).catch(() => null)
@@ -453,6 +491,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
    */
   async sync() {
     const members = await this.prisma.reactivationMember.findMany({ where: { leadId: { not: null } } })
+    await this.fixLeads(members)
     const origins = new Map<string, string>()
     for (const m of members) {
       const convs = await this.prisma.whatsappConversation.findMany({ where: { tenantId: m.tenantId, leadId: m.leadId! }, select: { id: true } })
