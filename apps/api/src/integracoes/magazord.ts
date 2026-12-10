@@ -1,3 +1,4 @@
+import { dedupeName } from '../automacoes/fluxo'
 /**
  * Regras puras da integração com a loja virtual Magazord (testadas em test/magazord.spec.ts):
  * situação dos pedidos, leitura de clientes e carrinhos e mensagem de recuperação.
@@ -111,7 +112,8 @@ export function nameFromUrl(url: string | null | undefined, code: string) {
   try {
     const slug = new URL(url).pathname.split('/').filter(Boolean).pop() ?? ''
     const text = decodeURIComponent(slug).replace(/[-_]+/g, ' ').trim()
-    return text ? text.charAt(0).toUpperCase() + text.slice(1) : code
+    const clean = dedupeName(text) ?? ''
+    return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : code
   } catch {
     return code
   }

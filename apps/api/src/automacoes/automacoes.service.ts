@@ -328,10 +328,12 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
   private readonly waNext = new Map<string, number>()
 
   async waGap(tenantId: string) {
-    const c = await this.settings.get<{ min?: number; max?: number }>(tenantId, WA_GAP_KEY, {})
+    const c = await this.settings.get<{ min?: number; max?: number; porCliente?: number }>(tenantId, WA_GAP_KEY, {})
     const min = Number.isFinite(c.min) ? Math.min(60, Math.max(1, c.min!)) : 2
     const max = Number.isFinite(c.max) ? Math.min(120, Math.max(min, c.max!)) : Math.max(min, 10)
-    return { min, max }
+    // Um WhatsApp automático por cliente a cada X horas, somando os fluxos (padrão 24 h; 0 = sem limite).
+    const porCliente = Number.isFinite(c.porCliente) ? Math.min(720, Math.max(0, Math.round(c.porCliente!))) : 24
+    return { min, max, porCliente }
   }
 
   /** Quando o número fica livre para a próxima mensagem automática (automações e reativação usam a mesma vez). */
@@ -362,13 +364,14 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     return this.waGap(user.tenantId)
   }
 
-  async saveGap(user: AuthUser, d: { min: number; max: number }, ctx: RequestCtx) {
+  async saveGap(user: AuthUser, d: { min: number; max: number; porCliente?: number }, ctx: RequestCtx) {
     this.assertCan(user, 'edit')
     const min = Math.min(60, Math.max(1, Math.round(d.min)))
     const max = Math.min(120, Math.max(min, Math.round(d.max)))
-    await this.settings.set(user.tenantId, WA_GAP_KEY, { min, max })
-    await this.audit.byUser(user, ctx, 'automacoes.intervalo_whatsapp', 'tenant_setting', WA_GAP_KEY, { min, max })
-    return { min, max }
+    const porCliente = d.porCliente === undefined ? (await this.waGap(user.tenantId)).porCliente : Math.min(720, Math.max(0, Math.round(d.porCliente)))
+    await this.settings.set(user.tenantId, WA_GAP_KEY, { min, max, porCliente })
+    await this.audit.byUser(user, ctx, 'automacoes.intervalo_whatsapp', 'tenant_setting', WA_GAP_KEY, { min, max, porCliente })
+    return { min, max, porCliente }
   }
 
   async options(user: AuthUser) {
@@ -805,6 +808,25 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       }
       return void (await this.log(run, s.id, 'erro', 'WhatsApp desconectado por mais de 1 hora: mensagem não enviada.')), 'ok'
     }
+    // Um WhatsApp automático por cliente a cada X horas, somando todos os fluxos e a reativação: espera a vez dele.
+    const limit = (await this.waGap(run.tenantId)).porCliente
+    if (limit > 0) {
+      const last = await this.prisma.whatsappMessage.findFirst({
+        where: { tenantId: run.tenantId, fromMe: true, sentAt: { gte: new Date(Date.now() - limit * 3_600_000) }, conversation: { leadId: run.leadId }, OR: [{ sentByName: { startsWith: 'Automação' } }, { sentByName: { startsWith: 'Reativação' } }] },
+        orderBy: { sentAt: 'desc' },
+        select: { sentAt: true },
+      })
+      if (last) {
+        const at = new Date(last.sentAt.getTime() + limit * 3_600_000)
+        if (ctx.waHeldLogged !== s.id) {
+          ctx.waHeldLogged = s.id
+          await this.log(run, s.id, 'aviso', `O cliente recebeu outro WhatsApp automático há menos de ${limit} h: esta mensagem sai em ${at.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`)
+        }
+        await this.prisma.automationRun.update({ where: { id: run.id }, data: { nextRunAt: at, context: ctx as Prisma.InputJsonValue } })
+        return { waitUntil: at }
+      }
+    }
+    delete ctx.waHeldLogged
     // Intervalo entre as mensagens automáticas do mesmo número (como nas outras campanhas): espera a vez.
     const free = this.waNext.get(number.id) ?? 0
     if (free > Date.now()) {

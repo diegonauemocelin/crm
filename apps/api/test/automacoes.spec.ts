@@ -156,3 +156,12 @@ describe('automação com WhatsApp e produtos vistos', () => {
     expect(JSON.stringify(p.steps)).toContain('da Usaparts')
   })
 })
+
+describe('nome do produto repetido no endereço da loja', () => {
+  it('fica uma vez só', async () => {
+    const { dedupeName, fillWhatsapp } = await import('../src/automacoes/fluxo')
+    expect(dedupeName('Kit filtro ar caterpillar 416e 2277448 2277449 usafilter kit filtro ar caterpillar 416e 2277448 2277449 usafilter')).toBe('Kit filtro ar caterpillar 416e 2277448 2277449 usafilter')
+    expect(dedupeName('Filtro de óleo Perkins')).toBe('Filtro de óleo Perkins')
+    expect(fillWhatsapp('Vi {produto}.', { name: null, product: 'Bomba d agua bomba d agua' })).toBe('Vi Bomba d agua.')
+  })
+})
