@@ -118,7 +118,9 @@ export class AzulEtiquetaService {
     if (!awb) {
       const why = azulError(r.body) ?? `HTTP ${r.status}`
       await this.audit.byUser(user, ctx, 'frete.azul.minuta_recusada', 'freight_azul_awb', nfe.key, { nfe: nfe.number, motivo: why, homologacao: c.sandbox })
-      throw new BadRequestException(`A Azul recusou a minuta: ${why}`)
+      // Recurso de emissão não liberado na conta (o da cotação é outro): explica o que pedir à Azul.
+      const hint = /funcionalidade requisitada|ativar recurso/i.test(why) ? ' Peça à Azul para liberar a Emissão de AWB (minuta) pela API no Integração Fácil (Toolkit) para este CNPJ, com cobrança em conta corrente (e-mail api.toolkit@voeazul.com.br). Depois de liberado, emita de novo.' : ''
+      throw new BadRequestException(`A Azul recusou a minuta: ${why}${hint}`)
     }
     const now = new Date()
     const labels = azulLabels({
