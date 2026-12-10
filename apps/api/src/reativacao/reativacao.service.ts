@@ -372,7 +372,10 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     if (this.busy) return
     this.busy = true
     try {
-      if (!nextBusinessTime()) await this.sendBatch()
+      if (!nextBusinessTime()) {
+        await this.flows.restoreWaGaps()
+        await this.sendBatch()
+      }
       if (Date.now() - this.lastSync > SYNC_MS) {
         this.lastSync = Date.now()
         await this.sync()
