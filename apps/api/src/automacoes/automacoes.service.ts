@@ -1,3 +1,4 @@
+import { FilesService } from '../files/files.service'
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import { leadRegion } from '../atendimento/br'
 import { AuditService } from '../audit/audit.service'
@@ -35,6 +36,7 @@ import {
   type Rule,
   type Step,
   type Trigger,
+  SELLER_NUMBER,
   waitMs,
 } from './fluxo'
 
@@ -88,6 +90,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     private readonly mail: MailService,
     private readonly audit: AuditService,
     private readonly magazord: MagazordService,
+    private readonly files: FilesService,
     private readonly chat?: ChatService,
   ) {}
 
@@ -762,13 +765,19 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     const lead = await this.prisma.lead.findUnique({ where: { id: run.leadId }, select: { name: true, phone: true, anonymizedAt: true, deletedAt: true } })
     const phone = lead?.phone && /^\+\d{10,15}$/.test(lead.phone) ? lead.phone : null
     if (!lead || lead.deletedAt || lead.anonymizedAt || !phone) return void (await this.log(run, s.id, 'pulado', 'Lead sem telefone: WhatsApp não enviado.')), 'ok'
-    const numbers = await this.prisma.whatsappNumber.findMany({ where: { tenantId: run.tenantId, deletedAt: null, status: 'CONECTADO' }, orderBy: { createdAt: 'asc' } })
-    const number = (s.numberId ? numbers.find((n) => n.id === s.numberId) : numbers[0]) ?? null
+    const numbers = await this.prisma.whatsappNumber.findMany({ where: { tenantId: run.tenantId, deletedAt: null, status: 'CONECTADO', NOT: { purpose: 'MONITORAMENTO' } }, orderBy: { createdAt: 'asc' } })
+    let number = (s.numberId && s.numberId !== SELLER_NUMBER ? numbers.find((n) => n.id === s.numberId) : s.numberId ? null : numbers[0]) ?? null
+    if (s.numberId === SELLER_NUMBER) {
+      // Número do vendedor do cliente: a resposta cai direto no WhatsApp dele.
+      const mine = await this.sellerNumbersOf(run)
+      if (mine === null) return void (await this.log(run, s.id, 'pulado', 'Cliente sem vendedor responsável, ou o vendedor não tem número de WhatsApp: mensagem não enviada.')), 'ok'
+      number = numbers.find((n) => mine.includes(n.id)) ?? null
+    }
     const tries = (ctx.waTries ?? 0) + 1
     if (!number) {
       if (tries <= 12) {
         ctx.waTries = tries
-        await this.log(run, s.id, 'aviso', `${s.numberId ? 'O número escolhido' : 'Nenhum número de WhatsApp'} está desconectado. Nova tentativa em 5 minutos.`)
+        await this.log(run, s.id, 'aviso', `${s.numberId === SELLER_NUMBER ? 'O número do vendedor' : s.numberId ? 'O número escolhido' : 'Nenhum número de WhatsApp'} está desconectado. Nova tentativa em 5 minutos.`)
         return 'tentar_depois'
       }
       return void (await this.log(run, s.id, 'erro', 'WhatsApp desconectado por mais de 1 hora: mensagem não enviada.')), 'ok'
@@ -783,7 +792,9 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     const text = fillWhatsapp(s.text, { name: lead.name, product, seller: await this.sellerName(run, ctx), reason: typeof ctx.motivo === 'string' ? ctx.motivo : null })
     const recordId = s.openRecord ? await this.preVendas(run, a, null, `Automação "${a.name}": mensagem de WhatsApp enviada pelo número ${number.name}.`) : null
     try {
-      const sent = await this.chat.sendAutomatic(number, phone, text, `Automação: ${a.name}`.slice(0, 120), { leadId: run.leadId, recordId, name: lead.name })
+      const image = s.imageId ? await this.imageOf(run.tenantId, s.imageId) : null
+      if (s.imageId && !image) await this.log(run, s.id, 'aviso', 'A imagem escolhida foi apagada da biblioteca: enviado só o texto.')
+      const sent = await this.chat.sendAutomatic(number, phone, text, `Automação: ${a.name}`.slice(0, 120), { leadId: run.leadId, recordId, name: lead.name }, image ?? undefined)
       if (!sent) return 'tentar_depois'
       const gap = await this.waGap(run.tenantId)
       this.waNext.set(number.id, Date.now() + Math.round((gap.min + Math.random() * (gap.max - gap.min)) * 60_000))
@@ -794,6 +805,29 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     await this.markCart(run, a, ctx, 'WhatsApp')
     await this.log(run, s.id, 'whatsapp', `WhatsApp enviado pelo número ${number.name}${recordId ? ' e pré-venda aberta' : s.openRecord ? ' (já havia pré-venda aberta nas últimas 24 h)' : ''}.`)
     return 'ok'
+  }
+
+  /** Imagem da biblioteca do marketing (e-mail) para mandar no WhatsApp; null se não existe mais. */
+  private async imageOf(tenantId: string, id: string) {
+    const f = await this.files.read(id).catch(() => null)
+    if (!f || f.asset.tenantId !== tenantId || f.asset.kind !== 'email-image') return null
+    const ext = f.asset.mime.split('/')[1] ?? 'jpg'
+    return { content: f.content, fileName: `imagem.${ext}`, mime: f.asset.mime, image: true }
+  }
+
+  /**
+   * Números de WhatsApp do vendedor do cliente (o responsável no lead; sem ele, o do último atendimento): vendedor do
+   * número, usuário do número ou atendente padrão. null = sem vendedor ou o vendedor não tem número.
+   */
+  private async sellerNumbersOf(run: AutomationRun): Promise<string[] | null> {
+    const lead = await this.prisma.lead.findUnique({ where: { id: run.leadId }, select: { ownerId: true } })
+    const sellerId = lead?.ownerId ?? (await this.prisma.serviceRecord.findFirst({ where: { tenantId: run.tenantId, leadId: run.leadId, deletedAt: null, sellerId: { not: null } }, orderBy: { leadAt: 'desc' }, select: { sellerId: true } }))?.sellerId ?? null
+    if (!sellerId) return null
+    const seller = await this.prisma.seller.findFirst({ where: { id: sellerId, tenantId: run.tenantId }, select: { id: true, userId: true } })
+    if (!seller) return null
+    const nums = await this.prisma.whatsappNumber.findMany({ where: { tenantId: run.tenantId, deletedAt: null, NOT: { purpose: 'MONITORAMENTO' } }, select: { id: true, sellerIds: true, userIds: true, defaultUserId: true } })
+    const mine = nums.filter((n) => n.sellerIds.includes(seller.id) || (!!seller.userId && (n.userIds.includes(seller.userId) || n.defaultUserId === seller.userId))).map((n) => n.id)
+    return mine.length ? mine : null
   }
 
   /** {vendedor}: quem atendeu (o vendedor do atendimento que disparou o fluxo) ou o vendedor do lead. */

@@ -75,7 +75,8 @@ export type Step =
   | { id: string; type: 'alterar_etapa'; stage: string }
   | { id: string; type: 'criar_atendimento'; ownerId: string | null; note: string }
   | { id: string; type: 'notificar'; userIds: string[]; message: string }
-  | { id: string; type: 'enviar_whatsapp'; numberId: string | null; text: string; openRecord: boolean }
+  /** numberId: um número, 'VENDEDOR' (o número do vendedor do cliente) ou null (o primeiro conectado). imageId: imagem da biblioteca. */
+  | { id: string; type: 'enviar_whatsapp'; numberId: string | null; text: string; openRecord: boolean; imageId?: string | null }
   | { id: string; type: 'encerrar' }
 
 export type StepType = Step['type']
@@ -188,7 +189,7 @@ export const STEP_INFO: Record<StepType, { label: string; help: string; group: '
   esperar: { label: 'Esperar', help: 'Aguarda minutos, horas ou dias antes do próximo passo.', group: 'Tempo e decisão' },
   condicao: { label: 'Condição (Sim / Não)', help: 'Divide o caminho: se atender às regras segue por "Sim", senão por "Não".', group: 'Tempo e decisão' },
   enviar_email: { label: 'Enviar e-mail', help: 'Envia um modelo de e-mail (só para quem autorizou).', group: 'Ações' },
-  enviar_whatsapp: { label: 'Enviar WhatsApp', help: 'Manda uma mensagem de WhatsApp para o lead pelo número escolhido; pode abrir pré-venda junto.', group: 'Ações' },
+  enviar_whatsapp: { label: 'Enviar WhatsApp', help: 'Manda uma mensagem de WhatsApp (com imagem, se quiser) para o lead pelo número escolhido ou pelo número do vendedor dele; pode abrir pré-venda junto.', group: 'Ações' },
   adicionar_tag: { label: 'Adicionar tag', help: 'Coloca uma ou mais tags no lead.', group: 'Ações' },
   remover_tag: { label: 'Remover tag', help: 'Tira tags do lead.', group: 'Ações' },
   alterar_vendedor: { label: 'Trocar vendedor', help: 'Passa o lead para um vendedor.', group: 'Ações' },
