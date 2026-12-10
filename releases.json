@@ -2,6 +2,29 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.25",
+      "date": "2026-12-10",
+      "title": "Reativação de clientes adormecidos",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Marketing › Reativação de clientes: importe a planilha de clientes sem comprar do ERP (consumidor final e revenda em listas separadas; o celular pode vir depois, atualizando a mesma lista). Cada cliente é ligado ao cadastro pelo código, com o vendedor dele."
+        },
+        {
+          "type": "novo",
+          "text": "Envio pela lista: a mensagem (com {nome}, {vendedor} e imagem) sai pelo WhatsApp do vendedor de cada cliente, uma por vez em cada número, com intervalo entre as mensagens e só de segunda a sexta, das 8h às 18h. Dá para pausar, retomar e cancelar e ver quem não recebeu e por quê."
+        },
+        {
+          "type": "novo",
+          "text": "Painel da reativação: quantos têm WhatsApp, receberam, responderam (com a taxa), estão em atendimento e voltaram a comprar, por lista e por vendedor. Quem responde entra na Pré-Vendas com a origem \"Reativação de clientes\" e o vendedor da planilha."
+        },
+        {
+          "type": "melhoria",
+          "text": "Automações: o passo Enviar WhatsApp pode sair pelo número do vendedor do cliente e levar uma imagem da biblioteca do marketing. Uma lista da reativação pode ser colocada num fluxo."
+        }
+      ]
+    },
+    {
       "version": "3.1.24",
       "date": "2026-12-09",
       "title": "Poupança de frete em três cores e notas abaixo do CT-e",

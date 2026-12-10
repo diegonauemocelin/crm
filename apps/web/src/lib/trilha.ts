@@ -1290,6 +1290,47 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'reativacao',
+    title: 'Reativação de clientes',
+    module: 'reativacao',
+    routes: ['/reativacao'],
+    purpose: 'Trazer de volta os clientes que pararam de comprar, pelo WhatsApp do vendedor de cada um.',
+    howItWorks: 'Você importa a lista de clientes sem comprar do ERP (consumidor final e revenda em listas separadas). Cada cliente é ligado ao cadastro pelo código, com o vendedor dele. As mensagens saem pelo WhatsApp do vendedor, uma por vez em cada número, com intervalo e só em horário comercial. Quem responde entra na Pré-Vendas com a origem "Reativação de clientes", e o painel mostra quem recebeu, respondeu, está em atendimento e voltou a comprar.',
+    lessons: [
+      {
+        id: 'reativacao.importar',
+        title: 'Importar a lista do ERP',
+        steps: [
+          'Abra Marketing → Reativação de clientes → Importar planilha.',
+          'Escolha "Nova lista", dê um nome (ex.: Consumidor final +90 dias) e o público (consumidor final ou revenda).',
+          'Envie a planilha do ERP (.xls, .xlsx ou .csv) com o código e o nome do cliente; o vendedor, a última venda, o faturamento e o celular, quando vierem.',
+          'Sem celular na planilha? Importe de novo a mesma lista ("Atualizar pela planilha") quando tiver, ou digite o WhatsApp na lista de clientes.',
+        ],
+        tip: 'O resumo da importação mostra quem ficou sem WhatsApp e os vendedores que não foram achados no CRM (esses clientes não recebem até o vendedor ter número).',
+      },
+      {
+        id: 'reativacao.enviar',
+        title: 'Enviar mensagem para a lista',
+        steps: [
+          'No cartão da lista, clique em Enviar mensagem.',
+          'Escolha para quem (ex.: Não enviado), escreva a mensagem com {nome} e {vendedor} e, se quiser, uma imagem da biblioteca do marketing.',
+          'Coloque na fila: as mensagens saem pelo WhatsApp de cada vendedor, com intervalo entre elas, de segunda a sexta, das 8h às 18h.',
+          'Acompanhe na aba Envios (pausar, retomar ou cancelar) e veja quem não recebeu e por quê.',
+        ],
+        tip: 'Mensagem curta e pessoal tem mais resposta. Mande para consumidor final e revenda em envios separados, cada um com o seu texto.',
+      },
+      {
+        id: 'reativacao.fluxo',
+        title: 'Sequência automática com os fluxos',
+        steps: [
+          'Em Marketing → Automações, crie um fluxo com o gatilho Manual.',
+          'Use o passo Enviar WhatsApp com "O número do vendedor do cliente", espere alguns dias e, com a condição "Respondeu no WhatsApp", mande a segunda mensagem só para quem não respondeu (ex.: a oferta do mês, com imagem).',
+          'Ligue o fluxo e, na Reativação, clique em Colocar em fluxo no cartão da lista.',
+        ],
+      },
+    ],
+  },
+  {
     key: 'analise',
     title: 'Dashboards e relatórios',
     module: 'relatorios',

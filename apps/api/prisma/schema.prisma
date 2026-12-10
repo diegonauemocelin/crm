@@ -4775,3 +4775,81 @@ model MarketplacePriceWatch {
   @@index([tenantId, active])
   @@map("marketplace_price_watches")
 }
+
+/// Reativação de clientes adormecidos: uma lista importada da planilha do ERP (consumidor final, revenda...).
+model ReactivationList {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  name          String
+  /// CONSUMIDOR | REVENDA | OUTRO (mensagens diferentes para cada público)
+  kind          String   @default("CONSUMIDOR")
+  createdByName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("reactivation_lists")
+}
+
+/// Cliente da lista: dados da planilha, o lead ligado e o que aconteceu (envio, resposta, pré-venda, venda).
+model ReactivationMember {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  listId       String    @db.Uuid
+  leadId       String?   @db.Uuid
+  code         String
+  name         String
+  sellerName   String?
+  sellerId     String?   @db.Uuid
+  state        String?
+  branch       String?
+  registeredAt DateTime? @db.Date
+  lastSaleAt   DateTime? @db.Date
+  revenue360   Decimal?  @db.Decimal(14, 2)
+  phone        String?
+  /// Primeira e última mensagem de reativação (envio manual ou fluxo) e quantas.
+  firstSentAt  DateTime?
+  lastSentAt   DateTime?
+  sentCount    Int       @default(0)
+  respondedAt  DateTime?
+  recordId     String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([listId, code])
+  @@index([tenantId, leadId])
+  @@map("reactivation_members")
+}
+
+/// Envio manual para uma lista (fila com intervalo entre as mensagens de cada número).
+model ReactivationSend {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  listId        String    @db.Uuid
+  text          String
+  imageId       String?   @db.Uuid
+  /// FILA | PAUSADO | CONCLUIDO | CANCELADO
+  status        String    @default("FILA")
+  total         Int       @default(0)
+  createdByName String
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
+
+  @@index([tenantId, status])
+  @@map("reactivation_sends")
+}
+
+model ReactivationSendItem {
+  id       String    @id @default(uuid()) @db.Uuid
+  tenantId String    @db.Uuid
+  sendId   String    @db.Uuid
+  memberId String    @db.Uuid
+  /// PENDENTE | ENVIADO | ERRO | PULADO
+  status   String    @default("PENDENTE")
+  numberId String?   @db.Uuid
+  sentAt   DateTime?
+  error    String?
+
+  @@index([sendId, status])
+  @@map("reactivation_send_items")
+}
