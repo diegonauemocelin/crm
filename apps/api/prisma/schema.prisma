@@ -4827,7 +4827,12 @@ model ReactivationSend {
   tenantId      String    @db.Uuid
   listId        String    @db.Uuid
   text          String
+  /// Anexo: imagem da biblioteca do marketing (email-image) ou arquivo enviado aqui (reativacao-anexo).
   imageId       String?   @db.Uuid
+  /// Nome do arquivo anexado (o cliente vê no PDF/documento).
+  fileName      String?
+  /// Número fixo que envia; vazio = o número do vendedor de cada cliente.
+  numberId      String?   @db.Uuid
   /// FILA | PAUSADO | CONCLUIDO | CANCELADO
   status        String    @default("FILA")
   total         Int       @default(0)
