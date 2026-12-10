@@ -7,11 +7,12 @@ import { can } from '../common/permissions'
 import type { AuthUser } from '../common/types'
 import { FilesService } from '../files/files.service'
 import type { Prisma } from '../generated/prisma/client'
+import { normalizeTags } from '../leads/mapeamento'
 import { PrismaService } from '../prisma/prisma.service'
 import { ChatService } from '../whatsapp/chat.service'
 import { detectOutgoing, safeFileName, uploadName } from '../whatsapp/envio'
 import { INLINE_MEDIA_MAX_BYTES, MEDIA_MAX_BYTES } from '../whatsapp/mensagens'
-import { daysSince, fillText, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
+import { daysSince, fillText, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, membersCsv, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
 
 const TICK_MS = 30_000
 const SYNC_MS = 10 * 60_000
@@ -23,6 +24,18 @@ const RECORD_GRACE_MS = 15 * 60_000
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 type Member = Prisma.ReactivationMemberGetPayload<object>
+
+/** Etiquetas do lead na reativação: "reativação" e o nome da lista (ex.: "revenda rs"). */
+function leadTags(listName: string) {
+  return normalizeTags(['reativação', listName.replace(/[,;|]/g, ' ')])
+}
+
+/** Etiquetas do lead com as da reativação (tira a antiga "Reativação · lista"); null = nada muda. */
+function mergeTags(current: string[], add: string[]) {
+  const kept = current.filter((t) => !/^reativação · /i.test(t))
+  const out = [...new Set([...kept, ...add])]
+  return out.length === current.length && out.every((t) => current.includes(t)) ? null : out
+}
 
 /** Tipo dos anexos enviados do computador para o envio da reativação. */
 const ATTACHMENT_KIND = 'reativacao-anexo'
@@ -90,24 +103,33 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
       ? await this.list(user, d.listId)
       : await this.prisma.reactivationList.create({ data: { tenantId: user.tenantId, name: (d.name?.trim() || `${LIST_KINDS[kind]} ${new Date().toLocaleDateString('pt-BR')}`).slice(0, 80), kind, createdByName: user.name.slice(0, 120) } })
     const sellers = await this.prisma.seller.findMany({ where: { tenantId: user.tenantId }, select: { id: true, name: true, unitId: true } })
-    const tag = `Reativação · ${list.name}`.slice(0, 60)
+    const tags = leadTags(list.name)
     const s = { total: parsed.rows.length, novos: 0, atualizados: 0, leadsCriados: 0, comWhatsapp: 0, semTelefone: 0, telefonesFixos: [] as string[], telefonesInvalidos: [] as string[], vendedoresNaoEncontrados: new Set<string>() }
     for (const r of parsed.rows) {
       const seller = matchSeller(sellers, r.seller)
       if (r.seller && !seller) s.vendedoresNaoEncontrados.add(r.seller)
       if (r.badPhone) s.telefonesInvalidos.push(`${r.name}: ${r.badPhone}`)
       const codes = [...new Set([r.code, r.code.replace(/^0+/, ''), r.code.replace(/\D/g, '')].filter(Boolean))]
-      let lead = await this.prisma.lead.findFirst({ where: { tenantId: user.tenantId, deletedAt: null, customerCode: { in: codes } }, select: { id: true, phone: true, ownerId: true, tags: true } })
+      let lead = await this.prisma.lead.findFirst({ where: { tenantId: user.tenantId, deletedAt: null, customerCode: { in: codes } }, select: { id: true, phone: true, ownerId: true, clientSellerId: true, tags: true, lastSaleAt: true, state: true } })
+      const lastSale = r.lastSaleAt ? new Date(`${r.lastSaleAt}T12:00:00Z`) : null
       if (!lead) {
+        // Lead novo já com o que a planilha tem: código, vendedor do cliente (carteira), estado, última compra e as etiquetas.
         lead = await this.prisma.lead.create({
-          data: { tenantId: user.tenantId, name: r.name, company: r.name, customerCode: r.code, state: r.state, phone: r.phone, ownerId: seller?.id ?? null, unitId: seller?.unitId ?? null, stage: 'CLIENTE', tags: [tag], lastSaleAt: r.lastSaleAt ? new Date(`${r.lastSaleAt}T12:00:00Z`) : null },
-          select: { id: true, phone: true, ownerId: true, tags: true },
+          data: { tenantId: user.tenantId, name: r.name, company: r.name, customerCode: r.code, state: r.state, phone: r.phone, ownerId: seller?.id ?? null, clientSellerId: seller?.id ?? null, unitId: seller?.unitId ?? null, stage: 'CLIENTE', tags, lastSaleAt: lastSale },
+          select: { id: true, phone: true, ownerId: true, clientSellerId: true, tags: true, lastSaleAt: true, state: true },
         })
         s.leadsCriados++
       } else {
         await this.prisma.lead.update({
           where: { id: lead.id },
-          data: { ...(r.phone && !lead.phone ? { phone: r.phone } : {}), ...(seller && !lead.ownerId ? { ownerId: seller.id } : {}), ...(lead.tags.includes(tag) ? {} : { tags: { push: tag } }) },
+          data: {
+            ...(r.phone && !lead.phone ? { phone: r.phone } : {}),
+            ...(seller && !lead.ownerId ? { ownerId: seller.id } : {}),
+            ...(seller && !lead.clientSellerId ? { clientSellerId: seller.id } : {}),
+            ...(r.state && !lead.state ? { state: r.state } : {}),
+            ...(lastSale && (!lead.lastSaleAt || lead.lastSaleAt < lastSale) ? { lastSaleAt: lastSale } : {}),
+            ...(mergeTags(lead.tags, tags) ? { tags: mergeTags(lead.tags, tags)! } : {}),
+          },
         })
       }
       const phone = r.phone ?? lead.phone ?? null
@@ -137,6 +159,16 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     }
     await this.audit.byUser(user, ctx, 'reativacao.importada', 'reactivation_list', list.id, { lista: list.name, arquivo: file.originalname?.slice(0, 120), clientes: s.total, novos: s.novos, atualizados: s.atualizados, comWhatsapp: s.comWhatsapp })
     return { listId: list.id, listName: list.name, ...s, vendedoresNaoEncontrados: [...s.vendedoresNaoEncontrados] }
+  }
+
+  /** Lista em CSV (Excel) com a situação de cada cliente; fica no registro de auditoria. */
+  async exportList(user: AuthUser, listId: string, ctx: RequestCtx) {
+    this.assertCan(user, 'view')
+    const l = await this.list(user, listId)
+    const rows = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId }, orderBy: [{ revenue360: { sort: 'desc', nulls: 'last' } }, { name: 'asc' }] }))
+    await this.audit.byUser(user, ctx, 'reativacao.lista_exportada', 'reactivation_list', l.id, { lista: l.name, clientes: rows.length })
+    const name = l.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') || 'lista'
+    return { fileName: `reativacao-${name}-${new Date().toISOString().slice(0, 10)}.csv`, content: membersCsv(rows) }
   }
 
   async renameList(user: AuthUser, id: string, d: { name?: string; kind?: string }) {
@@ -192,7 +224,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     this.assertCan(user, 'view')
     const lists = await this.prisma.reactivationList.findMany({ where: { tenantId: user.tenantId }, orderBy: { createdAt: 'desc' } })
     const members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { tenantId: user.tenantId } }))
-    const sends = await this.prisma.reactivationSend.findMany({ where: { tenantId: user.tenantId, status: { in: ['FILA', 'PAUSADO'] } }, select: { id: true, listId: true, status: true, total: true } })
+    const sends = await this.prisma.reactivationSend.findMany({ where: { tenantId: user.tenantId, status: { in: ['FILA', 'PAUSADO'] } }, select: { id: true, listId: true, status: true, total: true, startAt: true } })
     const pending = sends.length ? await this.prisma.reactivationSendItem.groupBy({ by: ['sendId', 'status'], where: { sendId: { in: sends.map((x) => x.id) } }, _count: { _all: true } }) : []
     const funnel = (ms: typeof members) => {
       const reached = ms.filter((m) => m.firstSentAt)
@@ -221,7 +253,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         const ms = members.filter((m) => m.listId === l.id)
         const active = sends.filter((x) => x.listId === l.id)
         const left = pending.filter((p) => active.some((a) => a.id === p.sendId) && p.status === 'PENDENTE').reduce((t, p) => t + p._count._all, 0)
-        return { ...l, kindLabel: LIST_KINDS[l.kind as ListKind] ?? l.kind, ...funnel(ms), sending: active.length ? { left, paused: active.every((a) => a.status === 'PAUSADO') } : null }
+        return { ...l, kindLabel: LIST_KINDS[l.kind as ListKind] ?? l.kind, ...funnel(ms), sending: active.length ? { left, paused: active.every((a) => a.status === 'PAUSADO'), startAt: active.find((a) => a.startAt && a.startAt.getTime() > Date.now())?.startAt?.toISOString() ?? null } : null }
       }),
       sellers: [...bySeller.entries()].map(([seller, ms]) => ({ seller, ...funnel(ms) })).sort((a, b) => b.total - a.total),
       statusLabels: MEMBER_STATUS,
@@ -269,7 +301,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     return { id: asset.id, fileName: safeFileName(uploadName(file.originalname), kind.ext), kind: kind.kind, size: file.size }
   }
 
-  async createSend(user: AuthUser, listId: string, d: { text: string; imageId?: string | null; fileName?: string | null; numberId?: string | null; statuses?: string[]; memberIds?: string[] }, ctx: RequestCtx) {
+  async createSend(user: AuthUser, listId: string, d: { text: string; imageId?: string | null; fileName?: string | null; numberId?: string | null; startAt?: string | null; statuses?: string[]; memberIds?: string[] }, ctx: RequestCtx) {
     this.assertCan(user, 'create')
     const l = await this.list(user, listId)
     const text = d.text.replace(/\r\n/g, '\n').trim()
@@ -277,15 +309,18 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     if (text.length > 1000) throw new BadRequestException('Mensagem longa demais (máximo 1.000 caracteres).')
     if (d.imageId && !(await this.prisma.fileAsset.count({ where: { id: d.imageId, tenantId: user.tenantId, kind: { in: ['email-image', ATTACHMENT_KIND] } } }))) throw new BadRequestException('Anexo não encontrado. Escolha o arquivo de novo.')
     if (d.numberId && !(await this.prisma.whatsappNumber.count({ where: { id: d.numberId, tenantId: user.tenantId, deletedAt: null, NOT: { purpose: 'MONITORAMENTO' } } }))) throw new BadRequestException('Número de WhatsApp não encontrado.')
+    const startAt = d.startAt ? new Date(d.startAt) : null
+    if (startAt && (Number.isNaN(startAt.getTime()) || startAt.getTime() < Date.now() - 5 * 60_000)) throw new BadRequestException('A data de início já passou. Escolha uma data futura ou deixe em branco para começar já.')
+    if (startAt && startAt.getTime() > Date.now() + 90 * 86_400_000) throw new BadRequestException('Programe o início para até 90 dias.')
     const open = await this.prisma.reactivationSend.count({ where: { listId, status: { in: ['FILA', 'PAUSADO'] } } })
     if (open) throw new BadRequestException('Esta lista já tem um envio em andamento. Espere terminar ou cancele.')
     let members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId, ...(d.memberIds?.length ? { id: { in: d.memberIds } } : {}) } }))
     members = members.filter((m) => m.phone && m.status !== 'SEM_TELEFONE')
     if (d.statuses?.length) members = members.filter((m) => d.statuses!.includes(m.status))
     if (!members.length) throw new BadRequestException('Nenhum cliente com WhatsApp nesta escolha.')
-    const send = await this.prisma.reactivationSend.create({ data: { tenantId: user.tenantId, listId, text, imageId: d.imageId ?? null, fileName: d.imageId ? (d.fileName?.trim().slice(0, 120) || null) : null, numberId: d.numberId ?? null, total: members.length, createdByName: user.name.slice(0, 120) } })
+    const send = await this.prisma.reactivationSend.create({ data: { tenantId: user.tenantId, listId, text, imageId: d.imageId ?? null, fileName: d.imageId ? (d.fileName?.trim().slice(0, 120) || null) : null, numberId: d.numberId ?? null, startAt, total: members.length, createdByName: user.name.slice(0, 120) } })
     await this.prisma.reactivationSendItem.createMany({ data: members.map((m) => ({ tenantId: user.tenantId, sendId: send.id, memberId: m.id })) })
-    await this.audit.byUser(user, ctx, 'reativacao.envio_criado', 'reactivation_send', send.id, { lista: l.name, clientes: members.length, anexo: d.imageId ? (d.fileName ?? 'imagem') : undefined, numero: d.numberId ?? 'do vendedor' })
+    await this.audit.byUser(user, ctx, 'reativacao.envio_criado', 'reactivation_send', send.id, { lista: l.name, clientes: members.length, anexo: d.imageId ? (d.fileName ?? 'imagem') : undefined, numero: d.numberId ?? 'do vendedor', inicio: startAt?.toISOString() })
     void this.tick()
     return { id: send.id, total: members.length }
   }
@@ -362,7 +397,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
 
   /** Uma mensagem por número livre a cada volta (o intervalo de cada número é o mesmo das automações). */
   private async sendBatch() {
-    const sends = await this.prisma.reactivationSend.findMany({ where: { status: 'FILA' }, orderBy: { createdAt: 'asc' } })
+    const sends = await this.prisma.reactivationSend.findMany({ where: { status: 'FILA', OR: [{ startAt: null }, { startAt: { lte: new Date() } }] }, orderBy: { createdAt: 'asc' } })
     const used = new Set<string>()
     for (const send of sends) {
       const items = await this.prisma.reactivationSendItem.findMany({ where: { sendId: send.id, status: 'PENDENTE' }, take: 300 })
@@ -424,6 +459,22 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     }
   }
 
+  /** Leads das listas já importadas: vendedor do cliente (para o chat mostrar) e as etiquetas da reativação. */
+  private async fixLeads(members: Member[]) {
+    const lists = new Map((await this.prisma.reactivationList.findMany({ where: { id: { in: [...new Set(members.map((m) => m.listId))] } }, select: { id: true, name: true } })).map((l) => [l.id, l.name]))
+    const leads = await this.prisma.lead.findMany({ where: { id: { in: members.map((m) => m.leadId!) } }, select: { id: true, clientSellerId: true, tags: true } })
+    for (const m of members) {
+      const l = leads.find((x) => x.id === m.leadId)
+      if (!l) continue
+      const tags = mergeTags(l.tags, leadTags(lists.get(m.listId) ?? ''))
+      const seller = m.sellerId && !l.clientSellerId ? m.sellerId : null
+      if (!tags && !seller) continue
+      await this.prisma.lead.update({ where: { id: l.id }, data: { ...(tags ? { tags } : {}), ...(seller ? { clientSellerId: seller } : {}) } })
+      if (tags) l.tags = tags
+      if (seller) l.clientSellerId = seller
+    }
+  }
+
   /** Anexo do envio: foto e vídeo até 16 MB vão como mídia; maiores e os outros arquivos, como documento. */
   private async attachment(tenantId: string, id: string, fileName: string | null) {
     const f = await this.files.read(id).catch(() => null)
@@ -440,6 +491,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
    */
   async sync() {
     const members = await this.prisma.reactivationMember.findMany({ where: { leadId: { not: null } } })
+    await this.fixLeads(members)
     const origins = new Map<string, string>()
     for (const m of members) {
       const convs = await this.prisma.whatsappConversation.findMany({ where: { tenantId: m.tenantId, leadId: m.leadId! }, select: { id: true } })

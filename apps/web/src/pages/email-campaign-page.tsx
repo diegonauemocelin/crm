@@ -255,7 +255,7 @@ function Report({ campaign: c }: { campaign: Campaign }) {
                       </Link>
                     </TableCell>
                     <TableCell className="pr-4 text-sm">
-                      {x.status === 'ERRO' ? /^(Descadastrou|Sem consentimento)/.test(x.error ?? '') ? <span className="text-muted-foreground">Fora do envio: {x.error}</span> : <span className="text-destructive">Não entregue: {x.error}</span> : x.unsubscribedAt ? 'Descadastrou (saiu de todos os envios e fluxos)' : `Clicou ${x.clicks}x`}
+                      {x.status === 'ERRO' ? /^(Descadastrou|Sem consentimento)/.test(x.error ?? '') ? <span className="text-muted-foreground">Fora do envio: {x.error}</span> : /^4\d\d\b/.test((x.error ?? '').trim()) ? <span className="text-amber-700 dark:text-amber-300" title={x.error ?? ''}>Servidor recusou na hora (e-mail certo; use Tentar de novo)</span> : <span className="text-destructive" title={x.error ?? ''}>Não entregue: {x.error}</span> : x.unsubscribedAt ? 'Descadastrou (saiu de todos os envios e fluxos)' : `Clicou ${x.clicks}x`}
                     </TableCell>
                   </TableRow>
                 ))}

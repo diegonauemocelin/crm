@@ -231,7 +231,7 @@ function LeadsContent() {
         <Filter label="Unidade" value={params.get('unitId')} onChange={(v) => setFilter('unitId', v)} items={o?.units ?? []} withNone />
         <Filter label="Origem" value={params.get('originId')} onChange={(v) => setFilter('originId', v)} items={o?.origins ?? []} withNone />
         <Filter label="E-mail marketing" value={params.get('emailOptIn')} onChange={(v) => setFilter('emailOptIn', v)} items={[{ id: 'true', name: 'Aceita receber' }, { id: 'false', name: 'Não aceita' }]} />
-        <Filter label="E-mail" value={params.get('emailStatus')} onChange={(v) => setFilter('emailStatus', v)} items={[{ id: 'valido', name: 'Válido' }, { id: 'invalido', name: 'Inválido' }, { id: 'devolvido', name: 'Devolvido no envio' }, { id: 'pendente', name: 'Ainda não conferido' }]} />
+        <Filter label="E-mail" value={params.get('emailStatus')} onChange={(v) => setFilter('emailStatus', v)} items={[{ id: 'valido', name: 'Válido' }, { id: 'invalido', name: 'Inválido' }, { id: 'devolvido', name: 'Devolvido no envio' }, { id: 'descadastrado', name: 'Descadastrou' }, { id: 'pendente', name: 'Ainda não conferido' }]} />
         <Filter label="Telefone" value={params.get('hasPhone')} onChange={(v) => setFilter('hasPhone', v)} items={[{ id: 'true', name: 'Com telefone' }, { id: 'false', name: 'Sem telefone' }]} />
         <Filter label="Código do cliente" value={params.get('hasCode')} onChange={(v) => setFilter('hasCode', v)} items={[{ id: 'true', name: 'Com código do cliente' }, { id: 'false', name: 'Sem código do cliente' }]} />
         <Filter label="Atendimento" value={params.get('serviceResult')} onChange={(v) => setFilter('serviceResult', v)} items={[{ id: 'SIM', name: 'Venda realizada' }, { id: 'NAO', name: 'Sem venda' }, { id: 'NEGOCIACAO', name: 'Em negociação' }]} />
@@ -353,6 +353,11 @@ function LeadsContent() {
                     <TableCell className="max-w-72">
                       <p className="truncate font-medium">{l.anonymizedAt ? 'Dados removidos (LGPD)' : (l.name ?? l.email ?? formatPhone(l.phone))}</p>
                       <p className="truncate text-xs text-muted-foreground">{[l.customerCode && `Cód. ${l.customerCode}`, l.email, formatPhone(l.phone)].filter(Boolean).join(' · ') || '—'}</p>
+                      {l.email && !l.anonymizedAt && (l.emailBouncedAt || l.emailInvalidAt || (l.emailOptOutAt && !l.emailOptIn)) && (
+                        <p className={cn('truncate text-xs', l.emailBouncedAt || l.emailInvalidAt ? 'text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-300')}>
+                          {l.emailBouncedAt ? 'E-mail incorreto (devolvido no envio)' : l.emailInvalidAt ? 'E-mail incorreto' : 'Descadastrou do e-mail marketing'}
+                        </p>
+                      )}
                       {l.adsLabel && (
                         <p className="truncate text-xs text-sky-700 dark:text-sky-300" title={`Google Ads: ${l.adsLabel}`}>
                           Google Ads · {l.adsLabel}

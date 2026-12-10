@@ -4833,6 +4833,8 @@ model ReactivationSend {
   fileName      String?
   /// Número fixo que envia; vazio = o número do vendedor de cada cliente.
   numberId      String?   @db.Uuid
+  /// Início programado (vazio = começa já).
+  startAt       DateTime?
   /// FILA | PAUSADO | CONCLUIDO | CANCELADO
   status        String    @default("FILA")
   total         Int       @default(0)

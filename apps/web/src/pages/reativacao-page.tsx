@@ -2,7 +2,7 @@
 // cada cliente, fluxos de marketing e o funil de quem recebeu, respondeu, entrou em atendimento e comprou.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BotIcon, FileUpIcon, Loader2Icon, PaperclipIcon, PauseIcon, PlayIcon, SearchIcon, SendIcon, SquareIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
+import { BotIcon, DownloadIcon, FileUpIcon, Loader2Icon, PaperclipIcon, PauseIcon, PlayIcon, SearchIcon, SendIcon, SquareIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -49,7 +49,7 @@ interface ListRow extends Funnel {
   kind: keyof typeof KINDS
   kindLabel: string
   createdAt: string
-  sending: { left: number; paused: boolean } | null
+  sending: { left: number; paused: boolean; startAt: string | null } | null
 }
 interface Overview {
   total: Funnel
@@ -179,6 +179,14 @@ function FunnelTiles({ f }: { f: Funnel }) {
 function ListCard({ l, creatable, onSend, onFlow, onImport, onOpen }: { l: ListRow; creatable: boolean; onSend: () => void; onFlow: () => void; onImport: () => void; onOpen: () => void }) {
   const qc = useQueryClient()
   const { can } = useAuth()
+  const [downloading, setDownloading] = useState(false)
+  const download = () => {
+    setDownloading(true)
+    api
+      .download(`/reativacao/listas/${l.id}/exportar`, `reativacao-${l.name}.csv`)
+      .catch((e: unknown) => toast.error(errorMessage(e)))
+      .finally(() => setDownloading(false))
+  }
   const del = useMutation({
     mutationFn: () => api.delete(`/reativacao/listas/${l.id}`),
     onSuccess: () => (toast.success('Lista apagada.'), void qc.invalidateQueries({ queryKey: ['reativacao'] })),
@@ -222,25 +230,30 @@ function ListCard({ l, creatable, onSend, onFlow, onImport, onOpen }: { l: ListR
         ))}
         {l.vendido > 0 && <p className="text-right text-xs font-medium text-[#006300] dark:text-[#0ca30c]">{brl(l.vendido)} vendidos</p>}
       </div>
-      {l.sending && <p className="rounded-md bg-muted px-2 py-1 text-xs">{l.sending.paused ? 'Envio pausado' : 'Enviando'}: {l.sending.left} mensagem(ns) na fila. Veja na aba Envios.</p>}
-      {creatable && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={onSend} disabled={!!l.sending}>
-            <SendIcon aria-hidden /> Enviar mensagem
-          </Button>
-          <Button size="sm" variant="outline" onClick={onFlow}>
-            <BotIcon aria-hidden /> Colocar em fluxo
-          </Button>
-          <Button size="sm" variant="outline" onClick={onImport}>
-            <FileUpIcon aria-hidden /> Atualizar pela planilha
-          </Button>
-          {can('reativacao', 'delete') && (
+      {l.sending && <p className="rounded-md bg-muted px-2 py-1 text-xs">{l.sending.paused ? 'Envio pausado' : l.sending.startAt ? `Programado para ${dateTime(l.sending.startAt)}` : 'Enviando'}: {l.sending.left} mensagem(ns) na fila. Veja na aba Envios.</p>}
+      <div className="flex flex-wrap gap-2">
+        {creatable && (
+          <>
+            <Button size="sm" onClick={onSend} disabled={!!l.sending}>
+              <SendIcon aria-hidden /> Enviar mensagem
+            </Button>
+            <Button size="sm" variant="outline" onClick={onFlow}>
+              <BotIcon aria-hidden /> Colocar em fluxo
+            </Button>
+            <Button size="sm" variant="outline" onClick={onImport}>
+              <FileUpIcon aria-hidden /> Atualizar pela planilha
+            </Button>
+          </>
+        )}
+        <Button size="sm" variant="outline" disabled={downloading} onClick={download}>
+          {downloading ? <Loader2Icon className="animate-spin" aria-hidden /> : <DownloadIcon aria-hidden />} Baixar lista
+        </Button>
+        {creatable && can('reativacao', 'delete') && (
             <Button size="sm" variant="ghost" className="text-destructive" disabled={del.isPending} onClick={() => confirm(`Apagar a lista "${l.name}"? Os leads e as pré-vendas continuam no CRM.`) && del.mutate()}>
               <Trash2Icon aria-hidden />
             </Button>
           )}
-        </div>
-      )}
+      </div>
     </div>
   )
 }
@@ -429,6 +442,7 @@ interface SendRow {
   createdByName: string
   createdAt: string
   finishedAt: string | null
+  startAt: string | null
   counts: Record<string, number>
 }
 const SEND_STATUS: Record<string, string> = { FILA: 'Enviando', PAUSADO: 'Pausado', CONCLUIDO: 'Concluído', CANCELADO: 'Cancelado' }
@@ -459,7 +473,7 @@ function Sends({ lists }: { lists: ListRow[] }) {
           <div key={s.id} className="space-y-2 rounded-lg border p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p>
-                <Badge variant="outline">{SEND_STATUS[s.status] ?? s.status}</Badge> <span className="text-muted-foreground">por {s.createdByName} em {dateTime(s.createdAt)}</span>
+                <Badge variant="outline">{s.status === 'FILA' && s.startAt && new Date(s.startAt) > new Date() ? `Programado para ${dateTime(s.startAt)}` : (SEND_STATUS[s.status] ?? s.status)}</Badge> <span className="text-muted-foreground">por {s.createdByName} em {dateTime(s.createdAt)}</span>
               </p>
               {can('reativacao', 'edit') && ['FILA', 'PAUSADO'].includes(s.status) && (
                 <div className="flex gap-1">
@@ -629,6 +643,7 @@ type Attachment = { id: string; fileName: string; kind: keyof typeof ATTACH_LABE
 function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNullable<Overview['numbers']>; onClose: () => void }) {
   const qc = useQueryClient()
   const [numberId, setNumberId] = useState('')
+  const [startAt, setStartAt] = useState('')
   const [file, setFile] = useState<Attachment | null>(null)
   const upload = useMutation({
     mutationFn: (f: File) => {
@@ -643,8 +658,8 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
   const [imageId, setImageId] = useState<string | null>(null)
   const [statuses, setStatuses] = useState<Status[]>(['NAO_ENVIADO'])
   const send = useMutation({
-    mutationFn: () => api.post<{ total: number }>(`/reativacao/listas/${list.id}/envios`, { text, imageId: file?.id ?? imageId, fileName: file?.fileName ?? null, numberId: numberId || null, statuses }),
-    onSuccess: (r) => (toast.success(`${r.total} mensagem(ns) na fila. Saem ${numberId ? 'pelo número escolhido' : 'pelo WhatsApp de cada vendedor'}, com intervalo entre elas.`), void qc.invalidateQueries({ queryKey: ['reativacao'] }), onClose()),
+    mutationFn: () => api.post<{ total: number }>(`/reativacao/listas/${list.id}/envios`, { text, imageId: file?.id ?? imageId, fileName: file?.fileName ?? null, numberId: numberId || null, startAt: startAt ? new Date(startAt).toISOString() : null, statuses }),
+    onSuccess: (r) => (toast.success(`${r.total} mensagem(ns) na fila${startAt ? `, começando em ${dateTime(new Date(startAt).toISOString())}` : ''}. Saem ${numberId ? 'pelo número escolhido' : 'pelo WhatsApp de cada vendedor'}, com intervalo entre elas.`), void qc.invalidateQueries({ queryKey: ['reativacao'] }), onClose()),
     onError: (e) => toast.error(errorMessage(e)),
   })
   const toggle = (s: Status) => setStatuses((v) => (v.includes(s) ? v.filter((x) => x !== s) : [...v, s]))
@@ -655,7 +670,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
           <DialogTitle>Enviar mensagem · {list.name}</DialogTitle>
           <DialogDescription>As mensagens saem uma por vez em cada número, com o intervalo das automações, de segunda a sexta, das 8h às 18h. A resposta do cliente cai no número que enviou.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           <div className="space-y-1.5">
             <Label htmlFor="rs-number">Número que envia</Label>
             <select id="rs-number" className="h-9 w-full rounded-md border bg-transparent px-2 text-sm" value={numberId} onChange={(e) => setNumberId(e.target.value)}>
@@ -680,6 +695,18 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
             <p className="text-xs text-muted-foreground">{numberId ? 'Só clientes com WhatsApp recebem.' : 'Só clientes com WhatsApp e com vendedor que tem número no CRM recebem.'}</p>
           </div>
           <div className="space-y-1.5">
+            <Label htmlFor="rs-start">Início dos envios</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input id="rs-start" type="datetime-local" className="w-auto" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
+              {startAt && (
+                <Button size="sm" variant="ghost" onClick={() => setStartAt('')}>
+                  Começar já
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">{startAt ? 'A fila espera até esta data e hora; depois segue o horário comercial (segunda a sexta, 8h às 18h).' : 'Em branco: começa já (dentro do horário comercial).'}</p>
+          </div>
+          <div className="space-y-1.5">
             <Label htmlFor="rs-text">Mensagem</Label>
             <Textarea id="rs-text" rows={6} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
             <p className="text-xs text-muted-foreground">Variáveis: {'{nome}'} (primeiro nome do cliente) e {'{vendedor}'} (primeiro nome do vendedor). Mensagem curta e pessoal tem mais resposta; evite muitos links.</p>
@@ -688,10 +715,10 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
           <div className="space-y-1.5">
             <p className="text-sm font-medium">{file ? 'Anexo' : 'Ou anexe um arquivo do computador'}</p>
             {file ? (
-              <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+              <div className="flex min-w-0 items-center gap-2 rounded-md border px-3 py-2 text-sm">
                 <PaperclipIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{file.fileName}</span>
-                <span className="text-xs text-muted-foreground">
+                <span className="shrink-0 text-xs text-muted-foreground">
                   {ATTACH_LABEL[file.kind]} · {(file.size / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => setFile(null)}>
@@ -715,6 +742,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
                 />
               </label>
             )}
+            {file && file.kind !== 'document' && file.size > 16 * 1024 * 1024 && <p className="text-xs text-amber-600 dark:text-amber-400">Acima de 16 MB, o WhatsApp não mostra {file.kind === 'video' ? 'o vídeo' : 'a foto'} na conversa: chega como arquivo para baixar. Para tocar direto no chat, use um {file.kind === 'video' ? 'vídeo' : 'arquivo'} de até 16 MB.</p>}
             <p className="text-xs text-muted-foreground">Até 64 MB. Foto e vídeo MP4 de até 16 MB aparecem na conversa com a mensagem como legenda; PDF, documentos e arquivos maiores chegam como documento.</p>
           </div>
         </div>
@@ -722,7 +750,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
           <Button variant="outline" onClick={onClose}>
             Cancelar
           </Button>
-          <Button disabled={!text.trim() || !statuses.length || send.isPending || upload.isPending} onClick={() => send.mutate()}>
+          <Button disabled={!text.trim() || !statuses.length || send.isPending || upload.isPending || (!!startAt && new Date(startAt) <= new Date())} onClick={() => send.mutate()}>
             {send.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <SendIcon aria-hidden />} Colocar na fila
           </Button>
         </DialogFooter>

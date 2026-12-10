@@ -331,6 +331,15 @@ export function allSteps(steps: Step[]): Step[] {
   return steps.flatMap((s) => (s.type === 'condicao' ? [s, ...allSteps(s.yes), ...allSteps(s.no)] : [s]))
 }
 
+/**
+ * Fluxo só de e-mail: manda e-mail e não manda WhatsApp, não abre atendimento nem avisa ninguém. Quem tem o e-mail
+ * devolvido, incorreto ou descadastrado sai dele (não há mais nada para receber).
+ */
+export function emailOnly(steps: Step[]) {
+  const all = allSteps(steps)
+  return all.some((s) => s.type === 'enviar_email') && !all.some((s) => s.type === 'enviar_whatsapp' || s.type === 'criar_atendimento' || s.type === 'notificar')
+}
+
 export interface EventInfo {
   type: string
   title: string
