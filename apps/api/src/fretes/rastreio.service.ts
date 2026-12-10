@@ -54,7 +54,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
 
   /**
    * Rastreio do pedido: pela API da transportadora quando ela tem integração ligada (Alfa, Jadlog, Braspress, Rodonaves,
-   * pelo número da NF); nas outras, no SSW pela chave da NF-e.
+   * Azul, pela NF); nas outras, no SSW pela chave da NF-e.
    */
   private async fetchFor(s: { tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null }): Promise<TrackingResult> {
     if (s.carrierId) {
@@ -67,7 +67,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
           if (body) return parseAlfaTracking(body)
         }
       } else if (c && nf) {
-        // Jadlog, Braspress e Rodonaves: pela API delas (credenciais da cotação); sem integração, segue pelo SSW.
+        // Jadlog, Braspress, Rodonaves e Azul: pela API delas (credenciais da cotação); sem integração, segue pelo SSW.
         const r = await this.integrations.carrierTracking(s.tenantId, s.unitId, c.name, { number: nf.number, cnpj: nf.cnpj, key: s.invoiceKey })
         if (r) return r
       }

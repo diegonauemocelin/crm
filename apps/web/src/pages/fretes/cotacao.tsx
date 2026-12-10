@@ -1,7 +1,6 @@
 import { CheckedTableBadge, useCheckedTables } from '@/components/fretes/tabela-conferida'
-import { AzulLabelButton, azulServiceOf } from '@/components/fretes/azul-etiqueta'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalculatorIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, RefreshCwIcon, MessageSquareTextIcon, SearchIcon, SparklesIcon, Trash2Icon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
+import { CalculatorIcon, CheckCircle2Icon, GlobeIcon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, RefreshCwIcon, MessageSquareTextIcon, SearchIcon, SparklesIcon, Trash2Icon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
 import { type FormEvent, Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -1833,6 +1832,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-1">
+                      {r.online && <OnlineBadge />}
                       {r.status === 'OK' && <CheckedTableBadge tableId={r.tableId} map={checked.data} />}
                       {selected && (
                         <Badge className="bg-[#006300] text-white hover:bg-[#006300]">
@@ -1903,11 +1903,6 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                         </button>
                       )}
                     </div>
-                    {r.online === 'AZUL' && r.status === 'OK' && quote.status !== 'CANCELADA' && (
-                      <Can module="fretes_cotacao" action="create">
-                        <AzulLabelButton quote={quote} service={azulServiceOf(r.quoteName)} deadlineDays={r.deadlineDays} />
-                      </Can>
-                    )}
                     {r.status === 'OK' && r.tableId && quote.status !== 'CANCELADA' && !selected && (
                       <Can module="fretes_cotacao" action="edit">
                         <Button size="sm" variant={isCheapest ? 'default' : 'outline'} onClick={() => setChoosing(r)}>
@@ -1961,7 +1956,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                       </TableCell>
                       <TableCell>
                         <p className="font-medium">
-                          {r.quoteName} {selected && <CheckCircle2Icon className="inline size-4 text-[#006300]" aria-label="Escolhida" />} {r.status === 'OK' && <CheckedTableBadge tableId={r.tableId} map={checked.data} />}
+                          {r.quoteName} {selected && <CheckCircle2Icon className="inline size-4 text-[#006300]" aria-label="Escolhida" />} {r.online && <OnlineBadge />} {r.status === 'OK' && <CheckedTableBadge tableId={r.tableId} map={checked.data} />}
                         </p>
                         {r.pickupMode && (
                           <p className={cn('text-[11px] font-medium', r.pickupMode === 'DESPACHO' ? 'text-amber-800 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300')}>
@@ -2008,11 +2003,6 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                         {r.warnings.length > 0 && <span className="block text-[11px] text-amber-700 dark:text-amber-300">{r.warnings.length} aviso(s)</span>}
                       </TableCell>
                       <TableCell className="text-right print:hidden">
-                        {r.online === 'AZUL' && r.status === 'OK' && quote.status !== 'CANCELADA' && (
-                          <Can module="fretes_cotacao" action="create">
-                            <AzulLabelButton quote={quote} service={azulServiceOf(r.quoteName)} deadlineDays={r.deadlineDays} />
-                          </Can>
-                        )}
                         {r.status === 'OK' && r.tableId && quote.status !== 'CANCELADA' && !selected && (
                           <Can module="fretes_cotacao" action="edit">
                             <Button size="sm" variant="outline" onClick={() => setChoosing(r)}>
@@ -2601,5 +2591,14 @@ function BatchQuote({ defaultUnit, onClose }: { defaultUnit: string; onClose: ()
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Selo da cotação online (API da transportadora ou SSW): o valor veio da transportadora na hora, não de tabela do CRM. */
+function OnlineBadge() {
+  return (
+    <Badge className="bg-emerald-600 text-white hover:bg-emerald-600" title="Valor calculado na hora pela transportadora (API ou SSW), não pela tabela do CRM">
+      <GlobeIcon aria-hidden /> Cotação online
+    </Badge>
   )
 }

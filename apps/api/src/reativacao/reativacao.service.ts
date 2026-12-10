@@ -9,6 +9,8 @@ import { FilesService } from '../files/files.service'
 import type { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { ChatService } from '../whatsapp/chat.service'
+import { detectOutgoing, safeFileName, uploadName } from '../whatsapp/envio'
+import { INLINE_MEDIA_MAX_BYTES, MEDIA_MAX_BYTES } from '../whatsapp/mensagens'
 import { daysSince, fillText, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
 
 const TICK_MS = 30_000
@@ -21,6 +23,9 @@ const RECORD_GRACE_MS = 15 * 60_000
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 type Member = Prisma.ReactivationMemberGetPayload<object>
+
+/** Tipo dos anexos enviados do computador para o envio da reativação. */
+const ATTACHMENT_KIND = 'reativacao-anexo'
 
 /**
  * Reativação de clientes adormecidos: listas importadas da planilha do ERP (consumidor final, revenda), envio manual
@@ -220,6 +225,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
       }),
       sellers: [...bySeller.entries()].map(([seller, ms]) => ({ seller, ...funnel(ms) })).sort((a, b) => b.total - a.total),
       statusLabels: MEMBER_STATUS,
+      numbers: await this.prisma.whatsappNumber.findMany({ where: { tenantId: user.tenantId, deletedAt: null, NOT: { purpose: 'MONITORAMENTO' } }, select: { id: true, name: true, status: true }, orderBy: { name: 'asc' } }),
       nextWindow: nextBusinessTime()?.toISOString() ?? null,
     }
   }
@@ -252,22 +258,34 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
    * Envio manual para a lista: uma fila com os clientes escolhidos (por situação), cada um pelo WhatsApp do vendedor
    * dele, com o intervalo entre mensagens de cada número (o mesmo das automações) e só em horário comercial.
    */
-  async createSend(user: AuthUser, listId: string, d: { text: string; imageId?: string | null; statuses?: string[]; memberIds?: string[] }, ctx: RequestCtx) {
+  /** Anexo do computador para o envio (foto, vídeo MP4, PDF, Word, Excel...): guardado até o envio usar. */
+  async uploadAttachment(user: AuthUser, file: Express.Multer.File | undefined) {
+    this.assertCan(user, 'create')
+    if (!file?.buffer?.length) throw new BadRequestException('Escolha um arquivo.')
+    if (file.size > MEDIA_MAX_BYTES) throw new BadRequestException('Arquivo maior que 64 MB. Para arquivos maiores, envie um link (ex.: Google Drive) na mensagem.')
+    const kind = detectOutgoing(file.buffer, file.originalname ?? '')
+    if (!kind || kind.kind === 'audio') throw new BadRequestException('Tipo de arquivo não aceito. Envie foto (JPG, PNG, WEBP), vídeo MP4, PDF, Word, Excel, CSV ou TXT.')
+    const asset = await this.files.saveBuffer(user.tenantId, ATTACHMENT_KIND, file.buffer, kind.mime, kind.ext)
+    return { id: asset.id, fileName: safeFileName(uploadName(file.originalname), kind.ext), kind: kind.kind, size: file.size }
+  }
+
+  async createSend(user: AuthUser, listId: string, d: { text: string; imageId?: string | null; fileName?: string | null; numberId?: string | null; statuses?: string[]; memberIds?: string[] }, ctx: RequestCtx) {
     this.assertCan(user, 'create')
     const l = await this.list(user, listId)
     const text = d.text.replace(/\r\n/g, '\n').trim()
     if (!text) throw new BadRequestException('Escreva a mensagem.')
     if (text.length > 1000) throw new BadRequestException('Mensagem longa demais (máximo 1.000 caracteres).')
-    if (d.imageId && !(await this.prisma.fileAsset.count({ where: { id: d.imageId, tenantId: user.tenantId, kind: 'email-image' } }))) throw new BadRequestException('Imagem não encontrada na biblioteca.')
+    if (d.imageId && !(await this.prisma.fileAsset.count({ where: { id: d.imageId, tenantId: user.tenantId, kind: { in: ['email-image', ATTACHMENT_KIND] } } }))) throw new BadRequestException('Anexo não encontrado. Escolha o arquivo de novo.')
+    if (d.numberId && !(await this.prisma.whatsappNumber.count({ where: { id: d.numberId, tenantId: user.tenantId, deletedAt: null, NOT: { purpose: 'MONITORAMENTO' } } }))) throw new BadRequestException('Número de WhatsApp não encontrado.')
     const open = await this.prisma.reactivationSend.count({ where: { listId, status: { in: ['FILA', 'PAUSADO'] } } })
     if (open) throw new BadRequestException('Esta lista já tem um envio em andamento. Espere terminar ou cancele.')
     let members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId, ...(d.memberIds?.length ? { id: { in: d.memberIds } } : {}) } }))
     members = members.filter((m) => m.phone && m.status !== 'SEM_TELEFONE')
     if (d.statuses?.length) members = members.filter((m) => d.statuses!.includes(m.status))
     if (!members.length) throw new BadRequestException('Nenhum cliente com WhatsApp nesta escolha.')
-    const send = await this.prisma.reactivationSend.create({ data: { tenantId: user.tenantId, listId, text, imageId: d.imageId ?? null, total: members.length, createdByName: user.name.slice(0, 120) } })
+    const send = await this.prisma.reactivationSend.create({ data: { tenantId: user.tenantId, listId, text, imageId: d.imageId ?? null, fileName: d.imageId ? (d.fileName?.trim().slice(0, 120) || null) : null, numberId: d.numberId ?? null, total: members.length, createdByName: user.name.slice(0, 120) } })
     await this.prisma.reactivationSendItem.createMany({ data: members.map((m) => ({ tenantId: user.tenantId, sendId: send.id, memberId: m.id })) })
-    await this.audit.byUser(user, ctx, 'reativacao.envio_criado', 'reactivation_send', send.id, { lista: l.name, clientes: members.length, imagem: !!d.imageId })
+    await this.audit.byUser(user, ctx, 'reativacao.envio_criado', 'reactivation_send', send.id, { lista: l.name, clientes: members.length, anexo: d.imageId ? (d.fileName ?? 'imagem') : undefined, numero: d.numberId ?? 'do vendedor' })
     void this.tick()
     return { id: send.id, total: members.length }
   }
@@ -354,7 +372,8 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
       }
       const [byseller, list] = await Promise.all([this.sellerNumbers(send.tenantId), this.prisma.reactivationList.findUnique({ where: { id: send.listId }, select: { name: true } })])
       const members = await this.prisma.reactivationMember.findMany({ where: { id: { in: items.map((i) => i.memberId) } } })
-      const image = send.imageId ? await this.image(send.tenantId, send.imageId) : null
+      const image = send.imageId ? await this.attachment(send.tenantId, send.imageId, send.fileName) : null
+      const fixed = send.numberId ? await this.prisma.whatsappNumber.findFirst({ where: { id: send.numberId, tenantId: send.tenantId, deletedAt: null } }) : null
       for (const it of items) {
         const m = members.find((x) => x.id === it.memberId)
         const skip = (error: string) => this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: { status: 'PULADO', error } })
@@ -373,7 +392,11 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
           continue
         }
         const sellerId = m.sellerId ?? lead?.ownerId ?? null
-        const nums = sellerId ? (byseller.get(sellerId) ?? []) : []
+        const nums = send.numberId ? (fixed ? [fixed] : []) : sellerId ? (byseller.get(sellerId) ?? []) : []
+        if (send.numberId && !fixed) {
+          await skip('O número escolhido para o envio foi excluído.')
+          continue
+        }
         if (!nums.length) {
           await skip(sellerId ? 'O vendedor não tem número de WhatsApp no CRM.' : 'Cliente sem vendedor.')
           continue
@@ -401,10 +424,14 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     }
   }
 
-  private async image(tenantId: string, id: string) {
+  /** Anexo do envio: foto e vídeo até 16 MB vão como mídia; maiores e os outros arquivos, como documento. */
+  private async attachment(tenantId: string, id: string, fileName: string | null) {
     const f = await this.files.read(id).catch(() => null)
-    if (!f || f.asset.tenantId !== tenantId || f.asset.kind !== 'email-image') return null
-    return { content: f.content, fileName: `imagem.${f.asset.mime.split('/')[1] ?? 'jpg'}`, mime: f.asset.mime, image: true }
+    if (!f || f.asset.tenantId !== tenantId || !['email-image', ATTACHMENT_KIND].includes(f.asset.kind)) return null
+    const ext = f.asset.path.split('.').pop() ?? 'bin'
+    const small = f.content.length <= INLINE_MEDIA_MAX_BYTES
+    const kind: 'image' | 'video' | 'document' = small && f.asset.mime.startsWith('image/') ? 'image' : small && f.asset.mime.startsWith('video/') ? 'video' : 'document'
+    return { content: f.content, fileName: fileName ?? `${kind === 'image' ? 'imagem' : kind === 'video' ? 'video' : 'arquivo'}.${ext}`, mime: f.asset.mime, kind }
   }
 
   /**

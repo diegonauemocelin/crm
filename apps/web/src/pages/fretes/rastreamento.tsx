@@ -1,4 +1,4 @@
-// Rastreamento: os pedidos com NF e o que as transportadoras informam (SSW, Alfa, Jadlog, Braspress e Rodonaves).
+// Rastreamento: os pedidos com NF e o que as transportadoras informam (SSW, Alfa, Jadlog, Braspress, Rodonaves e Azul Cargo).
 
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { RouteIcon, SearchIcon } from 'lucide-react'
@@ -94,7 +94,7 @@ function TrackingList() {
     <div className="space-y-4">
       <PageHeader
         title="Rastreamento"
-        description="Pedidos com nota fiscal e o que a transportadora informa: última ocorrência, previsão e entrega. Consultado sozinho a cada 30 minutos (SSW, Alfa, Jadlog, Braspress e Rodonaves); clique no pedido para ver o histórico completo e consultar na hora."
+        description="Pedidos com nota fiscal e o que a transportadora informa: última ocorrência, previsão e entrega. Consultado sozinho a cada 30 minutos (SSW, Alfa, Jadlog, Braspress, Rodonaves e Azul Cargo); clique no pedido para ver o histórico completo e consultar na hora."
         actions={<FilialSwitch active={active} />}
       />
       <div className="flex flex-wrap gap-1.5">

@@ -28,6 +28,11 @@ describe('painel de decisão dos fretes', () => {
     expect(p.venda.pctCarga).toBe(8.33)
     expect(p.icms.total).toBe(54)
     expect(p.icms.pagoPelaEmpresa).toBe(48)
+    // Crédito só do que a empresa é tomadora; o destacado nos CT-es pagos por outros fica à parte e fora da tabela.
+    expect(p.icms.credito).toBe(48)
+    expect(p.icms.semCredito).toBe(6)
+    expect(p.icms.ctesSemCredito).toBe(1)
+    expect(p.icms.grupos.reduce((t, g) => t + g.ctes, 0)).toBe(4)
     expect(p.economia.recuperado).toBe(30)
     expect(p.economia.pagoPeloCotado).toBe(20)
     expect(p.economia.realizada).toBe(50)

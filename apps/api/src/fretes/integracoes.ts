@@ -1,7 +1,6 @@
 // Cotação online nas APIs do Melhor Envio e dos Correios (contrato). Aqui só o que não depende de banco: montar o
 // pedido e ler a resposta (test/fretes-integracoes.spec.ts). As chamadas de rede ficam no serviço.
 
-import type { AzulEmissionConfig } from './azul-etiqueta'
 
 export const INTEGRATIONS_KEY = 'fretes.integracoes'
 
@@ -528,8 +527,6 @@ export interface AzulConfig {
   services: string[]
   /** Fator de cubagem em kg/m³ informado pela Azul (PesoCubado); 0 = manda o peso real e as medidas. */
   cubageFactor: number
-  /** Emissão da minuta e etiqueta (forma de pagamento, conta corrente, natureza, seguro, base de origem por filial). */
-  emission?: AzulEmissionConfig
 }
 
 export const DEFAULT_AZUL: AzulConfig = { enabled: false, email: '', passwordEnc: null, sandbox: false, pickup: false, services: [], cubageFactor: 0 }
