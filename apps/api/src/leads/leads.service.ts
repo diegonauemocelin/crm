@@ -30,7 +30,7 @@ export interface LeadFilters {
   unitId?: string
   originId?: string
   emailOptIn?: 'true' | 'false'
-  emailStatus?: 'valido' | 'invalido' | 'devolvido' | 'pendente'
+  emailStatus?: 'valido' | 'invalido' | 'devolvido' | 'pendente' | 'descadastrado'
   hasPhone?: 'true' | 'false'
   /** Com ou sem código do cliente. */
   hasCode?: 'true' | 'false'
@@ -140,6 +140,7 @@ export class LeadsService {
     if (f.emailOptIn) and.push({ emailOptIn: f.emailOptIn === 'true' })
     if (f.emailStatus === 'invalido') and.push({ emailInvalidAt: { not: null } })
     else if (f.emailStatus === 'devolvido') and.push({ emailBouncedAt: { not: null } })
+    else if (f.emailStatus === 'descadastrado') and.push({ emailOptOutAt: { not: null }, emailOptIn: false })
     else if (f.emailStatus === 'pendente') and.push({ email: { not: null }, emailCheckedFor: null })
     else if (f.emailStatus === 'valido') and.push({ email: { not: null }, emailCheckedFor: { not: null }, emailInvalidAt: null, emailBouncedAt: null })
     if (f.hasPhone) and.push(f.hasPhone === 'true' ? { phone: { not: null } } : { phone: null })

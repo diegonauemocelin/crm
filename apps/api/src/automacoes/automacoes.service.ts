@@ -25,6 +25,7 @@ import {
   cleanSteps,
   cleanTrigger,
   compile,
+  emailOnly,
   EVENT_TRIGGERS,
   fillWhatsapp,
   eventMatches,
@@ -403,6 +404,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       for (const tenantId of tenants) rates.set(tenantId, (await this.email.config(tenantId)).ratePerMinute || 60)
       this.emailBudget = Math.max(1, Math.ceil(Math.min(...[...rates.values(), 60]) / (60_000 / TICK_MS)))
       await this.exitOnReplies()
+      await this.exitOnEmailBlocked()
       await this.runDue()
     } catch (err) {
       this.logger.error(`Automações: ${(err as Error).message}`)
@@ -587,6 +589,27 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     if (!rows.length) return
     const runs = await this.prisma.automationRun.findMany({ where: { id: { in: rows.map((r) => r.id) }, status: 'ATIVO' } })
     for (const r of runs) await this.finish(r, 'SAIU', 'Respondeu no WhatsApp (alguém já está conversando com ele).')
+  }
+
+  /**
+   * Fluxos só de e-mail: quem teve o e-mail devolvido (não existe), marcado como incorreto ou se descadastrou sai do
+   * fluxo, mesmo no meio de uma espera. Confere uma vez por minuto.
+   */
+  private emailBlockedAt = 0
+  private async exitOnEmailBlocked() {
+    if (Date.now() - this.emailBlockedAt < 60_000) return
+    this.emailBlockedAt = Date.now()
+    const runs = await this.prisma.automationRun.findMany({
+      where: { status: 'ATIVO', lead: { OR: [{ emailBouncedAt: { not: null } }, { emailInvalidAt: { not: null } }, { emailOptIn: false, emailOptOutAt: { not: null } }, { email: null }] } },
+      include: { automation: { select: { steps: true } }, lead: { select: { email: true, emailBouncedAt: true, emailInvalidAt: true } } },
+      take: 2000,
+    })
+    for (const r of runs) {
+      if (!emailOnly(r.automation.steps as unknown as Step[])) continue
+      const why = !r.lead.email ? 'Lead sem e-mail.' : r.lead.emailBouncedAt ? 'E-mail incorreto: devolvido no envio (o endereço não existe).' : r.lead.emailInvalidAt ? 'E-mail incorreto.' : 'Descadastrou do e-mail marketing.'
+      const { automation: _a, lead: _l, ...run } = r
+      await this.finish(run, 'SAIU', why)
+    }
   }
 
   /** O lead mandou mensagem no WhatsApp (texto, áudio, foto...; figurinha não conta) depois de `since`? */

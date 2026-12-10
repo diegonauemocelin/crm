@@ -36,6 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api, errorMessage } from '@/lib/api'
 import { brl, formatPhone, KIND_INFO, type Kind, maskPhone, namesOf, SALE_LABEL, type SaleStatus, UF_LIST, UF_NAMES, useOptions, whatsappLink } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
+import { dateTime } from '@/lib/format'
 import { FidelidadeLeadCard, FidelidadeLeadTab } from '@/components/fidelidade-lead'
 import { usePageTitle } from '@/lib/page-title'
 import { type CustomField, type Lead, type LeadStage, STAGE_LABEL, STAGES, useCustomFields, type LeadOrigin } from '@/lib/leads'
@@ -852,9 +853,14 @@ function Privacy({ lead }: { lead: Lead }) {
             E-mail marketing: {lead.emailOptIn ? 'aceita receber' : 'não aceita'}
           </CardTitle>
           <CardDescription>Só leads com consentimento recebem campanhas. Todo e-mail terá o link de descadastro em 1 clique.</CardDescription>
+          {lead.emailOptOutAt && !lead.emailOptIn && (
+            <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+              Descadastrou do e-mail marketing em {dateTime(lead.emailOptOutAt)}: não recebe campanhas nem e-mails dos fluxos.
+            </p>
+          )}
           {(lead.emailInvalidAt || lead.emailBouncedAt) && (
             <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
-              {lead.emailBouncedAt ? 'E-mail recusado no envio (não existe): não recebe e-mail marketing.' : `E-mail inválido: ${lead.emailInvalidReason ?? 'não recebe e-mail'} Não recebe e-mail marketing até corrigir o e-mail.`}
+              {lead.emailBouncedAt ? 'E-mail incorreto: recusado no envio (o endereço não existe). Não recebe e-mail marketing até corrigir o e-mail.' : `E-mail inválido: ${lead.emailInvalidReason ?? 'não recebe e-mail'} Não recebe e-mail marketing até corrigir o e-mail.`}
             </p>
           )}
         </CardHeader>
