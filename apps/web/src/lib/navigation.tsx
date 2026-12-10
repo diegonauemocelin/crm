@@ -66,6 +66,7 @@ import {
   FileCheck2Icon,
   ReceiptIcon,
   RouteIcon,
+  RefreshCcwDotIcon,
   BellIcon,
   PieChartIcon,
   TicketPercentIcon, SparklesIcon, StethoscopeIcon, ScaleIcon } from 'lucide-react'
@@ -158,6 +159,7 @@ export const NAVIGATION: NavGroup[] = [
       { title: 'Postagens', to: '/postagens', icon: CalendarClockIcon, module: 'postagens' },
       { title: 'Web Push', to: '/web-push', icon: BellRingIcon, module: 'web_push' },
       { title: 'Automações', to: '/automacoes', icon: BotIcon, module: 'automacoes' },
+      { title: 'Reativação de clientes', to: '/reativacao', icon: RefreshCcwDotIcon, module: 'reativacao' },
       { title: 'Controle de brindes', to: '/brindes', icon: GiftIcon, module: 'brindes' },
     ],
   },

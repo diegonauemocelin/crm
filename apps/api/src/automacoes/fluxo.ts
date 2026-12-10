@@ -94,8 +94,13 @@ export type Step =
   | { id: string; type: 'criar_atendimento'; ownerId: string | null; note: string }
   | { id: string; type: 'notificar'; userIds: string[]; message: string }
   /** WhatsApp para o lead: pelo número escolhido (vazio = o primeiro conectado); pode abrir pré-venda junto. */
-  | { id: string; type: 'enviar_whatsapp'; numberId: string | null; text: string; openRecord: boolean }
+  /** numberId: um número, 'VENDEDOR' (o número do vendedor do cliente) ou vazio (o primeiro conectado). imageId: imagem da
+   *  biblioteca de imagens do marketing, enviada com o texto como legenda. */
+  | { id: string; type: 'enviar_whatsapp'; numberId: string | null; text: string; openRecord: boolean; imageId?: string | null }
   | { id: string; type: 'encerrar' }
+
+/** Número do WhatsApp do vendedor do cliente (o responsável no lead), no passo Enviar WhatsApp. */
+export const SELLER_NUMBER = 'VENDEDOR'
 
 export type StepType = Step['type']
 export const STEP_TYPES: StepType[] = ['esperar', 'condicao', 'enviar_email', 'enviar_whatsapp', 'adicionar_tag', 'remover_tag', 'alterar_vendedor', 'alterar_etapa', 'criar_atendimento', 'notificar', 'encerrar']
@@ -270,7 +275,7 @@ function cleanList(raw: unknown, depth: number, seen: Set<string>): Step[] | str
       case 'enviar_whatsapp': {
         const text = str(r.text, 1000)
         if (!text) return 'Escreva a mensagem do passo "Enviar WhatsApp".'
-        out.push({ id, type: 'enviar_whatsapp', numberId: uuidOrNull(r.numberId), text, openRecord: r.openRecord === true })
+        out.push({ id, type: 'enviar_whatsapp', numberId: r.numberId === SELLER_NUMBER ? SELLER_NUMBER : uuidOrNull(r.numberId), text, openRecord: r.openRecord === true, ...(uuidOrNull(r.imageId) ? { imageId: uuidOrNull(r.imageId) } : {}) })
         break
       }
       case 'encerrar':

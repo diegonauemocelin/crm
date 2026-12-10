@@ -50,6 +50,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { api, errorMessage } from '@/lib/api'
+import { WaImagePicker } from '@/components/wa-image-picker'
 import { int, type Options, useOptions } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
 import { money } from '@/lib/format'
@@ -597,7 +598,7 @@ function describeStep(s: Step, ctx: Ctx): { text: string; warn?: boolean } {
     case 'notificar':
       return s.userIds.length ? { text: s.userIds.map((id) => nameOf(ctx.options?.users, id) ?? '—').join(', ') } : { text: 'Escolha quem recebe o aviso', warn: true }
     case 'enviar_whatsapp':
-      return s.text.trim() ? { text: `${s.numberId ? `Pelo número ${nameOf(ctx.options?.numbers, s.numberId) ?? 'escolhido'}` : 'Pelo primeiro número conectado'}${s.openRecord ? ' · abre pré-venda' : ''}` } : { text: 'Escreva a mensagem', warn: true }
+      return s.text.trim() ? { text: `${s.numberId === 'VENDEDOR' ? 'Pelo número do vendedor do cliente' : s.numberId ? `Pelo número ${nameOf(ctx.options?.numbers, s.numberId) ?? 'escolhido'}` : 'Pelo primeiro número conectado'}${s.imageId ? ' · com imagem' : ''}${s.openRecord ? ' · abre pré-venda' : ''}` } : { text: 'Escreva a mensagem', warn: true }
     case 'encerrar':
       return { text: 'O lead sai do fluxo aqui' }
   }
@@ -1018,12 +1019,13 @@ function StepEditor({ step: s, ctx, disabled, onChange }: { step: Step; ctx: Ctx
       return (
         <>
           {head}
-          <Field label="Número que envia" htmlFor="s-number" hint="Vazio = o primeiro número conectado. Desconectado: tenta de novo a cada 5 minutos por 1 hora.">
-            <SimpleSelect id="s-number" value={s.numberId ?? ANY} onChange={(v) => onChange({ ...s, numberId: v === ANY ? null : v })} items={[{ id: ANY, name: 'O primeiro número conectado' }, ...(ctx.options?.numbers ?? []).map((n) => ({ id: n.id, name: n.status === 'CONECTADO' ? n.name : `${n.name} (desconectado)` }))]} disabled={disabled} />
+          <Field label="Número que envia" htmlFor="s-number" hint="Número do vendedor do cliente: sai do WhatsApp do vendedor responsável pelo lead e a resposta cai direto para ele (cliente sem vendedor com número é pulado). Desconectado: tenta de novo a cada 5 minutos por 1 hora.">
+            <SimpleSelect id="s-number" value={s.numberId ?? ANY} onChange={(v) => onChange({ ...s, numberId: v === ANY ? null : v })} items={[{ id: ANY, name: 'O primeiro número conectado' }, { id: 'VENDEDOR', name: 'O número do vendedor do cliente' }, ...(ctx.options?.numbers ?? []).map((n) => ({ id: n.id, name: n.status === 'CONECTADO' ? n.name : `${n.name} (desconectado)` }))]} disabled={disabled} />
           </Field>
           <Field label="Mensagem" htmlFor="s-wa" hint="Variáveis: {nome} (primeiro nome), {vendedor} (primeiro nome de quem atendeu, ou &quot;a equipe&quot;), {motivo} (motivo da perda, no gatilho Resultado do atendimento) e {produto} (produto visto ou primeiro item do carrinho). Lead sem telefone é pulado.">
             <Textarea id="s-wa" rows={4} maxLength={1000} value={s.text} onChange={(e) => onChange({ ...s, text: e.target.value })} disabled={disabled} />
           </Field>
+          <WaImagePicker value={s.imageId ?? null} onChange={(imageId) => onChange({ ...s, imageId })} disabled={disabled} />
           <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
             <Switch checked={s.openRecord} onCheckedChange={(openRecord) => onChange({ ...s, openRecord })} disabled={disabled} className="mt-0.5" aria-label="Abrir pré-venda" />
             <span>
@@ -1210,4 +1212,3 @@ function EnrollDialog({ open, onOpenChange, automationId, segments }: { open: bo
     </Dialog>
   )
 }
-

@@ -1,0 +1,474 @@
+import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
+import { normalizePhone } from '../atendimento/br'
+import { AuditService } from '../audit/audit.service'
+import { AutomacoesService } from '../automacoes/automacoes.service'
+import type { RequestCtx } from '../common/decorators'
+import { can } from '../common/permissions'
+import type { AuthUser } from '../common/types'
+import { FilesService } from '../files/files.service'
+import type { Prisma } from '../generated/prisma/client'
+import { PrismaService } from '../prisma/prisma.service'
+import { ChatService } from '../whatsapp/chat.service'
+import { daysSince, fillText, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
+
+const TICK_MS = 30_000
+const SYNC_MS = 10 * 60_000
+const MAX_BYTES = 10 * 1024 * 1024
+/** Origem da pré-venda de quem respondeu. */
+const ORIGIN = 'Reativação de clientes'
+/** Espera antes de abrir a pré-venda de quem respondeu (o chat pode abrir uma sozinho, sem duplicar). */
+const RECORD_GRACE_MS = 15 * 60_000
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+type Member = Prisma.ReactivationMemberGetPayload<object>
+
+/**
+ * Reativação de clientes adormecidos: listas importadas da planilha do ERP (consumidor final, revenda), envio manual
+ * pelo WhatsApp do vendedor de cada cliente (fila com intervalo entre mensagens, só em horário comercial), fluxos de
+ * marketing e o acompanhamento de quem recebeu, respondeu, virou pré-venda e comprou.
+ */
+@Injectable()
+export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(ReativacaoService.name)
+  private timer: NodeJS.Timeout | null = null
+  private busy = false
+  private lastSync = 0
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly files: FilesService,
+    private readonly flows: AutomacoesService,
+    private readonly chat: ChatService,
+  ) {}
+
+  onApplicationBootstrap() {
+    this.timer = setInterval(() => void this.tick(), TICK_MS)
+    this.timer.unref()
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer)
+  }
+
+  private assertCan(user: AuthUser, action: 'view' | 'create' | 'edit' | 'delete') {
+    if (!can(user.permissions, user.role.isSystem, 'reativacao', action)) throw new BadRequestException('Você não tem permissão para a reativação de clientes.')
+  }
+
+  private async list(user: AuthUser, id: string) {
+    const l = await this.prisma.reactivationList.findFirst({ where: { id, tenantId: user.tenantId } })
+    if (!l) throw new NotFoundException('Lista não encontrada.')
+    return l
+  }
+
+  // ---------- Importação ----------
+
+  /**
+   * Importa a planilha do ERP numa lista (nova ou existente): liga cada cliente ao lead pelo código (cria o lead se não
+   * existe), com o vendedor responsável e o telefone, se vier. Importar de novo a mesma lista atualiza (ex.: com os
+   * telefones) sem perder o que já aconteceu.
+   */
+  async importSheet(user: AuthUser, d: { listId?: string; name?: string; kind?: string }, file: Express.Multer.File | undefined, ctx: RequestCtx) {
+    this.assertCan(user, 'create')
+    if (!file?.buffer?.length) throw new BadRequestException('Envie a planilha.')
+    if (file.size > MAX_BYTES) throw new BadRequestException('Planilha grande demais (limite de 10 MB).')
+    let parsed
+    try {
+      parsed = parseSheet(await sheetRows(file.buffer))
+    } catch (e) {
+      throw new BadRequestException(`Não consegui ler a planilha: ${(e as Error).message}`)
+    }
+    if (parsed.missing.length) throw new BadRequestException(`A planilha não tem as colunas ${parsed.missing.join(' e ')}.`)
+    if (!parsed.rows.length) throw new BadRequestException('Nenhum cliente na planilha.')
+    const kind = (d.kind && d.kind in LIST_KINDS ? d.kind : 'CONSUMIDOR') as ListKind
+    const list = d.listId
+      ? await this.list(user, d.listId)
+      : await this.prisma.reactivationList.create({ data: { tenantId: user.tenantId, name: (d.name?.trim() || `${LIST_KINDS[kind]} ${new Date().toLocaleDateString('pt-BR')}`).slice(0, 80), kind, createdByName: user.name.slice(0, 120) } })
+    const sellers = await this.prisma.seller.findMany({ where: { tenantId: user.tenantId }, select: { id: true, name: true, unitId: true } })
+    const tag = `Reativação · ${list.name}`.slice(0, 60)
+    const s = { total: parsed.rows.length, novos: 0, atualizados: 0, leadsCriados: 0, comWhatsapp: 0, semTelefone: 0, telefonesFixos: [] as string[], telefonesInvalidos: [] as string[], vendedoresNaoEncontrados: new Set<string>() }
+    for (const r of parsed.rows) {
+      const seller = matchSeller(sellers, r.seller)
+      if (r.seller && !seller) s.vendedoresNaoEncontrados.add(r.seller)
+      if (r.badPhone) s.telefonesInvalidos.push(`${r.name}: ${r.badPhone}`)
+      const codes = [...new Set([r.code, r.code.replace(/^0+/, ''), r.code.replace(/\D/g, '')].filter(Boolean))]
+      let lead = await this.prisma.lead.findFirst({ where: { tenantId: user.tenantId, deletedAt: null, customerCode: { in: codes } }, select: { id: true, phone: true, ownerId: true, tags: true } })
+      if (!lead) {
+        lead = await this.prisma.lead.create({
+          data: { tenantId: user.tenantId, name: r.name, company: r.name, customerCode: r.code, state: r.state, phone: r.phone, ownerId: seller?.id ?? null, unitId: seller?.unitId ?? null, stage: 'CLIENTE', tags: [tag], lastSaleAt: r.lastSaleAt ? new Date(`${r.lastSaleAt}T12:00:00Z`) : null },
+          select: { id: true, phone: true, ownerId: true, tags: true },
+        })
+        s.leadsCriados++
+      } else {
+        await this.prisma.lead.update({
+          where: { id: lead.id },
+          data: { ...(r.phone && !lead.phone ? { phone: r.phone } : {}), ...(seller && !lead.ownerId ? { ownerId: seller.id } : {}), ...(lead.tags.includes(tag) ? {} : { tags: { push: tag } }) },
+        })
+      }
+      const phone = r.phone ?? lead.phone ?? null
+      if (phone && isLandline(phone)) s.telefonesFixos.push(r.name)
+      else if (phone) s.comWhatsapp++
+      else s.semTelefone++
+      // Coluna vazia ou que não veio na planilha não apaga o que já está na lista (ex.: a segunda planilha só com telefones).
+      const data = {
+        leadId: lead.id,
+        name: r.name,
+        ...(r.seller ? { sellerName: r.seller, sellerId: seller?.id ?? null } : {}),
+        ...(r.state ? { state: r.state } : {}),
+        ...(r.branch ? { branch: r.branch } : {}),
+        ...(r.registeredAt ? { registeredAt: new Date(r.registeredAt) } : {}),
+        ...(r.lastSaleAt ? { lastSaleAt: new Date(r.lastSaleAt) } : {}),
+        ...(r.revenue360 !== null ? { revenue360: r.revenue360 } : {}),
+        ...(phone ? { phone } : {}),
+      }
+      const prev = await this.prisma.reactivationMember.findUnique({ where: { listId_code: { listId: list.id, code: r.code } }, select: { id: true } })
+      if (prev) {
+        await this.prisma.reactivationMember.update({ where: { id: prev.id }, data })
+        s.atualizados++
+      } else {
+        await this.prisma.reactivationMember.create({ data: { tenantId: user.tenantId, listId: list.id, code: r.code, sellerName: r.seller, sellerId: seller?.id ?? null, ...data, phone } })
+        s.novos++
+      }
+    }
+    await this.audit.byUser(user, ctx, 'reativacao.importada', 'reactivation_list', list.id, { lista: list.name, arquivo: file.originalname?.slice(0, 120), clientes: s.total, novos: s.novos, atualizados: s.atualizados, comWhatsapp: s.comWhatsapp })
+    return { listId: list.id, listName: list.name, ...s, vendedoresNaoEncontrados: [...s.vendedoresNaoEncontrados] }
+  }
+
+  async renameList(user: AuthUser, id: string, d: { name?: string; kind?: string }) {
+    this.assertCan(user, 'edit')
+    await this.list(user, id)
+    return this.prisma.reactivationList.update({ where: { id }, data: { ...(d.name?.trim() ? { name: d.name.trim().slice(0, 80) } : {}), ...(d.kind && d.kind in LIST_KINDS ? { kind: d.kind } : {}) } })
+  }
+
+  async deleteList(user: AuthUser, id: string, ctx: RequestCtx) {
+    this.assertCan(user, 'delete')
+    const l = await this.list(user, id)
+    const sends = await this.prisma.reactivationSend.findMany({ where: { listId: id }, select: { id: true } })
+    await this.prisma.$transaction([
+      this.prisma.reactivationSendItem.deleteMany({ where: { sendId: { in: sends.map((x) => x.id) } } }),
+      this.prisma.reactivationSend.deleteMany({ where: { listId: id } }),
+      this.prisma.reactivationMember.deleteMany({ where: { listId: id } }),
+      this.prisma.reactivationList.delete({ where: { id } }),
+    ])
+    await this.audit.byUser(user, ctx, 'reativacao.lista_apagada', 'reactivation_list', id, { lista: l.name })
+    return { ok: true }
+  }
+
+  // ---------- Painel ----------
+
+  /** Situação de cada cliente (com a venda da pré-venda), para o painel e a lista. */
+  private async enrich(tenantId: string, members: Member[]) {
+    const recordIds = members.map((m) => m.recordId).filter((x): x is string => !!x)
+    const leadIds = members.map((m) => m.leadId).filter((x): x is string => !!x)
+    const [records, leads] = await Promise.all([
+      recordIds.length ? this.prisma.serviceRecord.findMany({ where: { tenantId, id: { in: recordIds } }, select: { id: true, saleStatus: true, saleValue: true, code: true } }) : [],
+      leadIds.length ? this.prisma.lead.findMany({ where: { tenantId, id: { in: leadIds } }, select: { id: true, phone: true } }) : [],
+    ])
+    return members.map((m) => {
+      const rec = records.find((r) => r.id === m.recordId)
+      const sold = rec?.saleStatus === 'SIM'
+      const phone = m.phone ?? leads.find((l) => l.id === m.leadId)?.phone ?? null
+      return {
+        ...m,
+        phone,
+        revenue360: m.revenue360 === null ? null : Number(m.revenue360),
+        daysWithoutPurchase: daysSince(m.lastSaleAt),
+        landline: isLandline(phone),
+        // Telefone fixo conta como sem WhatsApp (não entra no envio).
+        status: memberStatus({ phone: isLandline(phone) ? null : phone, firstSentAt: m.firstSentAt, respondedAt: m.respondedAt, recordId: m.recordId, sold }),
+        recordCode: rec?.code ?? null,
+        saleValue: sold && rec?.saleValue !== null && rec?.saleValue !== undefined ? Number(rec.saleValue) : null,
+      }
+    })
+  }
+
+  /** Painel: cada lista com o funil (importados → com WhatsApp → receberam → responderam → em atendimento → compraram). */
+  async overview(user: AuthUser) {
+    this.assertCan(user, 'view')
+    const lists = await this.prisma.reactivationList.findMany({ where: { tenantId: user.tenantId }, orderBy: { createdAt: 'desc' } })
+    const members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { tenantId: user.tenantId } }))
+    const sends = await this.prisma.reactivationSend.findMany({ where: { tenantId: user.tenantId, status: { in: ['FILA', 'PAUSADO'] } }, select: { id: true, listId: true, status: true, total: true } })
+    const pending = sends.length ? await this.prisma.reactivationSendItem.groupBy({ by: ['sendId', 'status'], where: { sendId: { in: sends.map((x) => x.id) } }, _count: { _all: true } }) : []
+    const funnel = (ms: typeof members) => {
+      const reached = ms.filter((m) => m.firstSentAt)
+      const responded = ms.filter((m) => m.respondedAt)
+      const sold = ms.filter((m) => m.status === 'VENDEU')
+      return {
+        total: ms.length,
+        comWhatsapp: ms.filter((m) => m.status !== 'SEM_TELEFONE').length,
+        receberam: reached.length,
+        responderam: responded.length,
+        emAtendimento: ms.filter((m) => m.recordId).length,
+        compraram: sold.length,
+        vendido: r2(sold.reduce((t, m) => t + (m.saleValue ?? 0), 0)),
+        taxaResposta: reached.length ? r2((responded.length / reached.length) * 100) : null,
+        faturamentoAnterior: r2(ms.reduce((t, m) => t + (m.revenue360 ?? 0), 0)),
+      }
+    }
+    const bySeller = new Map<string, typeof members>()
+    for (const m of members) {
+      const k = m.sellerName ?? 'Sem vendedor'
+      bySeller.set(k, [...(bySeller.get(k) ?? []), m])
+    }
+    return {
+      total: funnel(members),
+      lists: lists.map((l) => {
+        const ms = members.filter((m) => m.listId === l.id)
+        const active = sends.filter((x) => x.listId === l.id)
+        const left = pending.filter((p) => active.some((a) => a.id === p.sendId) && p.status === 'PENDENTE').reduce((t, p) => t + p._count._all, 0)
+        return { ...l, kindLabel: LIST_KINDS[l.kind as ListKind] ?? l.kind, ...funnel(ms), sending: active.length ? { left, paused: active.every((a) => a.status === 'PAUSADO') } : null }
+      }),
+      sellers: [...bySeller.entries()].map(([seller, ms]) => ({ seller, ...funnel(ms) })).sort((a, b) => b.total - a.total),
+      statusLabels: MEMBER_STATUS,
+      nextWindow: nextBusinessTime()?.toISOString() ?? null,
+    }
+  }
+
+  /** Clientes de uma lista (ou de todas), com a situação; os de maior faturamento anterior primeiro. */
+  async members(user: AuthUser, f: { listId?: string; status?: string; seller?: string; search?: string }) {
+    this.assertCan(user, 'view')
+    const where: Prisma.ReactivationMemberWhereInput = { tenantId: user.tenantId, ...(f.listId ? { listId: f.listId } : {}), ...(f.seller ? { sellerName: f.seller === 'Sem vendedor' ? null : f.seller } : {}) }
+    const term = f.search?.trim()
+    if (term) where.OR = [{ name: { contains: term, mode: 'insensitive' } }, { code: { contains: term } }, { phone: { contains: term.replace(/\D/g, '') || term } }]
+    const rows = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where, orderBy: [{ revenue360: { sort: 'desc', nulls: 'last' } }, { name: 'asc' }], take: 5000 }))
+    return f.status && f.status in MEMBER_STATUS ? rows.filter((r) => r.status === f.status) : rows
+  }
+
+  /** Telefone de um cliente (quando a planilha veio sem): grava no cliente e no lead. */
+  async setPhone(user: AuthUser, memberId: string, raw: string) {
+    this.assertCan(user, 'edit')
+    const m = await this.prisma.reactivationMember.findFirst({ where: { id: memberId, tenantId: user.tenantId } })
+    if (!m) throw new NotFoundException('Cliente não encontrado.')
+    const phone = normalizePhone(raw)
+    if (!phone) throw new BadRequestException('Telefone inválido. Use DDD + número (ex.: 49 99999-0000).')
+    await this.prisma.reactivationMember.update({ where: { id: m.id }, data: { phone } })
+    if (m.leadId) await this.prisma.lead.updateMany({ where: { id: m.leadId, tenantId: user.tenantId, phone: null }, data: { phone } })
+    return { phone }
+  }
+
+  // ---------- Envio manual ----------
+
+  /**
+   * Envio manual para a lista: uma fila com os clientes escolhidos (por situação), cada um pelo WhatsApp do vendedor
+   * dele, com o intervalo entre mensagens de cada número (o mesmo das automações) e só em horário comercial.
+   */
+  async createSend(user: AuthUser, listId: string, d: { text: string; imageId?: string | null; statuses?: string[]; memberIds?: string[] }, ctx: RequestCtx) {
+    this.assertCan(user, 'create')
+    const l = await this.list(user, listId)
+    const text = d.text.replace(/\r\n/g, '\n').trim()
+    if (!text) throw new BadRequestException('Escreva a mensagem.')
+    if (text.length > 1000) throw new BadRequestException('Mensagem longa demais (máximo 1.000 caracteres).')
+    if (d.imageId && !(await this.prisma.fileAsset.count({ where: { id: d.imageId, tenantId: user.tenantId, kind: 'email-image' } }))) throw new BadRequestException('Imagem não encontrada na biblioteca.')
+    const open = await this.prisma.reactivationSend.count({ where: { listId, status: { in: ['FILA', 'PAUSADO'] } } })
+    if (open) throw new BadRequestException('Esta lista já tem um envio em andamento. Espere terminar ou cancele.')
+    let members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId, ...(d.memberIds?.length ? { id: { in: d.memberIds } } : {}) } }))
+    members = members.filter((m) => m.phone && m.status !== 'SEM_TELEFONE')
+    if (d.statuses?.length) members = members.filter((m) => d.statuses!.includes(m.status))
+    if (!members.length) throw new BadRequestException('Nenhum cliente com WhatsApp nesta escolha.')
+    const send = await this.prisma.reactivationSend.create({ data: { tenantId: user.tenantId, listId, text, imageId: d.imageId ?? null, total: members.length, createdByName: user.name.slice(0, 120) } })
+    await this.prisma.reactivationSendItem.createMany({ data: members.map((m) => ({ tenantId: user.tenantId, sendId: send.id, memberId: m.id })) })
+    await this.audit.byUser(user, ctx, 'reativacao.envio_criado', 'reactivation_send', send.id, { lista: l.name, clientes: members.length, imagem: !!d.imageId })
+    void this.tick()
+    return { id: send.id, total: members.length }
+  }
+
+  async sends(user: AuthUser, listId: string) {
+    this.assertCan(user, 'view')
+    await this.list(user, listId)
+    const rows = await this.prisma.reactivationSend.findMany({ where: { listId }, orderBy: { createdAt: 'desc' }, take: 50 })
+    const counts = rows.length ? await this.prisma.reactivationSendItem.groupBy({ by: ['sendId', 'status'], where: { sendId: { in: rows.map((r) => r.id) } }, _count: { _all: true } }) : []
+    return rows.map((r) => ({ ...r, counts: Object.fromEntries(counts.filter((c) => c.sendId === r.id).map((c) => [c.status, c._count._all])) }))
+  }
+
+  async sendItems(user: AuthUser, sendId: string) {
+    this.assertCan(user, 'view')
+    const send = await this.prisma.reactivationSend.findFirst({ where: { id: sendId, tenantId: user.tenantId } })
+    if (!send) throw new NotFoundException('Envio não encontrado.')
+    const items = await this.prisma.reactivationSendItem.findMany({ where: { sendId }, take: 5000 })
+    const members = await this.prisma.reactivationMember.findMany({ where: { id: { in: items.map((i) => i.memberId) } }, select: { id: true, name: true, sellerName: true, phone: true } })
+    return items.map((i) => ({ ...i, member: members.find((m) => m.id === i.memberId) ?? null })).sort((a, b) => (b.sentAt?.getTime() ?? 0) - (a.sentAt?.getTime() ?? 0))
+  }
+
+  async setSendStatus(user: AuthUser, sendId: string, status: 'FILA' | 'PAUSADO' | 'CANCELADO', ctx: RequestCtx) {
+    this.assertCan(user, 'edit')
+    const send = await this.prisma.reactivationSend.findFirst({ where: { id: sendId, tenantId: user.tenantId } })
+    if (!send) throw new NotFoundException('Envio não encontrado.')
+    if (!['FILA', 'PAUSADO'].includes(send.status)) throw new BadRequestException('Este envio já terminou.')
+    await this.prisma.reactivationSend.update({ where: { id: sendId }, data: { status, ...(status === 'CANCELADO' ? { finishedAt: new Date() } : {}) } })
+    if (status === 'CANCELADO') await this.prisma.reactivationSendItem.updateMany({ where: { sendId, status: 'PENDENTE' }, data: { status: 'PULADO', error: 'Envio cancelado.' } })
+    await this.audit.byUser(user, ctx, `reativacao.envio_${status.toLowerCase()}`, 'reactivation_send', sendId, {})
+    if (status === 'FILA') void this.tick()
+    return { ok: true }
+  }
+
+  // ---------- Fluxos ----------
+
+  /** Coloca os clientes da lista (com lead) num fluxo de marketing ligado (ex.: sequência de mensagens). */
+  async enrollFlow(user: AuthUser, listId: string, automationId: string, statuses: string[] | undefined, ctx: RequestCtx) {
+    this.assertCan(user, 'create')
+    const l = await this.list(user, listId)
+    let members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId, leadId: { not: null } } }))
+    if (statuses?.length) members = members.filter((m) => statuses.includes(m.status))
+    if (!members.length) throw new BadRequestException('Nenhum cliente nesta escolha.')
+    return this.flows.enrollLeads(user, automationId, members.map((m) => m.leadId!), `reativação "${l.name}"`, ctx)
+  }
+
+  // ---------- Fila e acompanhamento ----------
+
+  async tick() {
+    if (this.busy) return
+    this.busy = true
+    try {
+      if (!nextBusinessTime()) await this.sendBatch()
+      if (Date.now() - this.lastSync > SYNC_MS) {
+        this.lastSync = Date.now()
+        await this.sync()
+      }
+    } catch (e) {
+      this.logger.warn(`Reativação: ${(e as Error).message}`)
+    } finally {
+      this.busy = false
+    }
+  }
+
+  /** Números de WhatsApp de cada vendedor (vendedor do número, usuário do número ou atendente padrão), conectados. */
+  private async sellerNumbers(tenantId: string) {
+    const [sellers, numbers] = await Promise.all([
+      this.prisma.seller.findMany({ where: { tenantId }, select: { id: true, userId: true } }),
+      this.prisma.whatsappNumber.findMany({ where: { tenantId, deletedAt: null, NOT: { purpose: 'MONITORAMENTO' } } }),
+    ])
+    const out = new Map<string, typeof numbers>()
+    for (const s of sellers) out.set(s.id, numbers.filter((n) => n.sellerIds.includes(s.id) || (!!s.userId && (n.userIds.includes(s.userId) || n.defaultUserId === s.userId))))
+    return out
+  }
+
+  /** Uma mensagem por número livre a cada volta (o intervalo de cada número é o mesmo das automações). */
+  private async sendBatch() {
+    const sends = await this.prisma.reactivationSend.findMany({ where: { status: 'FILA' }, orderBy: { createdAt: 'asc' } })
+    const used = new Set<string>()
+    for (const send of sends) {
+      const items = await this.prisma.reactivationSendItem.findMany({ where: { sendId: send.id, status: 'PENDENTE' }, take: 300 })
+      if (!items.length) {
+        await this.prisma.reactivationSend.update({ where: { id: send.id }, data: { status: 'CONCLUIDO', finishedAt: new Date() } })
+        continue
+      }
+      const [byseller, list] = await Promise.all([this.sellerNumbers(send.tenantId), this.prisma.reactivationList.findUnique({ where: { id: send.listId }, select: { name: true } })])
+      const members = await this.prisma.reactivationMember.findMany({ where: { id: { in: items.map((i) => i.memberId) } } })
+      const image = send.imageId ? await this.image(send.tenantId, send.imageId) : null
+      for (const it of items) {
+        const m = members.find((x) => x.id === it.memberId)
+        const skip = (error: string) => this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: { status: 'PULADO', error } })
+        if (!m) {
+          await skip('Cliente removido da lista.')
+          continue
+        }
+        const lead = m.leadId ? await this.prisma.lead.findUnique({ where: { id: m.leadId }, select: { phone: true, ownerId: true, deletedAt: true, anonymizedAt: true } }) : null
+        const phone = m.phone ?? lead?.phone ?? null
+        if (!phone || !/^\+\d{10,15}$/.test(phone)) {
+          await skip('Sem WhatsApp.')
+          continue
+        }
+        if (lead?.deletedAt || lead?.anonymizedAt) {
+          await skip('Cliente excluído ou anonimizado.')
+          continue
+        }
+        const sellerId = m.sellerId ?? lead?.ownerId ?? null
+        const nums = sellerId ? (byseller.get(sellerId) ?? []) : []
+        if (!nums.length) {
+          await skip(sellerId ? 'O vendedor não tem número de WhatsApp no CRM.' : 'Cliente sem vendedor.')
+          continue
+        }
+        const number = nums.find((n) => n.status === 'CONECTADO')
+        // Número do vendedor desconectado: fica na fila para quando conectar.
+        if (!number || used.has(number.id) || this.flows.waFreeAt(number.id) > Date.now()) continue
+        used.add(number.id)
+        try {
+          const text = fillText(send.text, { name: m.name, seller: m.sellerName })
+          const sent = await this.chat.sendAutomatic(number, phone, text, `Reativação: ${list?.name ?? 'lista'}`.slice(0, 120), { leadId: m.leadId, recordId: null, name: m.name }, image ?? undefined)
+          if (!sent) {
+            used.add(number.id)
+            continue
+          }
+          await this.flows.waUsed(send.tenantId, number.id)
+          const now = new Date()
+          await this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: { status: 'ENVIADO', sentAt: now, numberId: number.id } })
+          await this.prisma.reactivationMember.update({ where: { id: m.id }, data: { firstSentAt: m.firstSentAt ?? now, lastSentAt: now, sentCount: { increment: 1 } } })
+          if (m.leadId) await this.prisma.leadEvent.create({ data: { tenantId: send.tenantId, leadId: m.leadId, type: 'reativacao', title: `Reativação "${list?.name ?? ''}": WhatsApp enviado (${number.name})`.slice(0, 300), data: { envio: send.id } } })
+        } catch (e) {
+          await this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: { status: 'ERRO', error: (e as Error).message.slice(0, 300) } })
+        }
+      }
+    }
+  }
+
+  private async image(tenantId: string, id: string) {
+    const f = await this.files.read(id).catch(() => null)
+    if (!f || f.asset.tenantId !== tenantId || f.asset.kind !== 'email-image') return null
+    return { content: f.content, fileName: `imagem.${f.asset.mime.split('/')[1] ?? 'jpg'}`, mime: f.asset.mime, image: true }
+  }
+
+  /**
+   * Acompanhamento (a cada 10 minutos): mensagens de reativação enviadas pelos fluxos, quem respondeu depois do
+   * primeiro envio, a pré-venda (do chat ou aberta aqui para quem respondeu) e a venda.
+   */
+  async sync() {
+    const members = await this.prisma.reactivationMember.findMany({ where: { leadId: { not: null } } })
+    const origins = new Map<string, string>()
+    for (const m of members) {
+      const convs = await this.prisma.whatsappConversation.findMany({ where: { tenantId: m.tenantId, leadId: m.leadId! }, select: { id: true } })
+      if (!convs.length) continue
+      const ids = convs.map((c) => c.id)
+      // Envios dos fluxos (automação) depois que o cliente entrou na lista também contam como reativação.
+      const out = await this.prisma.whatsappMessage.aggregate({ where: { conversationId: { in: ids }, fromMe: true, sentAt: { gte: m.createdAt }, OR: [{ sentByName: { startsWith: 'Automação' } }, { sentByName: { startsWith: 'Reativação' } }] }, _min: { sentAt: true }, _max: { sentAt: true } })
+      const first = m.firstSentAt ?? out._min.sentAt ?? null
+      const last = out._max.sentAt && (!m.lastSentAt || out._max.sentAt > m.lastSentAt) ? out._max.sentAt : m.lastSentAt
+      if (!first) continue
+      const reply = m.respondedAt ? null : await this.prisma.whatsappMessage.findFirst({ where: { conversationId: { in: ids }, fromMe: false, internal: false, sentAt: { gt: first } }, orderBy: { sentAt: 'asc' }, select: { sentAt: true } })
+      const respondedAt = m.respondedAt ?? reply?.sentAt ?? null
+      let recordId = m.recordId
+      if (!recordId && respondedAt) {
+        const rec = await this.prisma.serviceRecord.findFirst({ where: { tenantId: m.tenantId, leadId: m.leadId!, kind: 'PRE_VENDAS', deletedAt: null, createdAt: { gte: new Date(first.getTime() - 3_600_000) } }, orderBy: { createdAt: 'asc' }, select: { id: true } })
+        recordId = rec?.id ?? (Date.now() - respondedAt.getTime() > RECORD_GRACE_MS ? await this.openRecord(m, origins) : null)
+      }
+      if (first !== m.firstSentAt || last !== m.lastSentAt || respondedAt !== m.respondedAt || recordId !== m.recordId) {
+        await this.prisma.reactivationMember.update({ where: { id: m.id }, data: { firstSentAt: first, lastSentAt: last, respondedAt, recordId } })
+      }
+    }
+  }
+
+  /** Pré-venda de quem respondeu (origem "Reativação de clientes", com o vendedor da planilha). */
+  private async openRecord(m: Member, origins: Map<string, string>) {
+    const lead = await this.prisma.lead.findUnique({ where: { id: m.leadId! }, select: { name: true, phone: true, email: true, state: true, city: true, ownerId: true, unitId: true } })
+    if (!lead) return null
+    let origin = origins.get(m.tenantId)
+    if (!origin) {
+      origin =
+        (await this.prisma.lookupItem.findFirst({ where: { tenantId: m.tenantId, type: 'ORIGEM', name: { equals: ORIGIN, mode: 'insensitive' } }, select: { id: true } }))?.id ??
+        (await this.prisma.lookupItem.create({ data: { tenantId: m.tenantId, type: 'ORIGEM', name: ORIGIN }, select: { id: true } })).id
+      origins.set(m.tenantId, origin)
+    }
+    const sellerId = m.sellerId ?? lead.ownerId
+    const seller = sellerId ? await this.prisma.seller.findFirst({ where: { id: sellerId, tenantId: m.tenantId }, select: { id: true, unitId: true } }) : null
+    const list = await this.prisma.reactivationList.findUnique({ where: { id: m.listId }, select: { name: true } })
+    const days = daysSince(m.lastSaleAt)
+    const rec = await this.prisma.serviceRecord.create({
+      data: {
+        tenantId: m.tenantId,
+        kind: 'PRE_VENDAS',
+        leadId: m.leadId,
+        leadAt: new Date(),
+        name: (lead.name ?? m.name).slice(0, 160),
+        phone: lead.phone ?? m.phone,
+        email: lead.email,
+        state: lead.state ?? m.state,
+        city: lead.city,
+        sellerId: seller?.id ?? null,
+        unitId: seller?.unitId ?? lead.unitId ?? null,
+        originId: origin,
+        notes: [`Respondeu à reativação de clientes (lista "${list?.name ?? ''}").`, `Código do cliente: ${m.code}.`, days !== null ? `Estava há ${days} dias sem comprar.` : null].filter(Boolean).join('\n').slice(0, 5000),
+      } as Prisma.ServiceRecordUncheckedCreateInput,
+      select: { id: true },
+    })
+    return rec.id
+  }
+}
