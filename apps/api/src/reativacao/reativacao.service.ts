@@ -9,7 +9,7 @@ import { FilesService } from '../files/files.service'
 import type { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { ChatService } from '../whatsapp/chat.service'
-import { daysSince, fillText, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
+import { daysSince, fillText, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
 
 const TICK_MS = 30_000
 const SYNC_MS = 10 * 60_000
@@ -86,7 +86,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
       : await this.prisma.reactivationList.create({ data: { tenantId: user.tenantId, name: (d.name?.trim() || `${LIST_KINDS[kind]} ${new Date().toLocaleDateString('pt-BR')}`).slice(0, 80), kind, createdByName: user.name.slice(0, 120) } })
     const sellers = await this.prisma.seller.findMany({ where: { tenantId: user.tenantId }, select: { id: true, name: true, unitId: true } })
     const tag = `Reativação · ${list.name}`.slice(0, 60)
-    const s = { total: parsed.rows.length, novos: 0, atualizados: 0, leadsCriados: 0, comWhatsapp: 0, semTelefone: 0, telefonesInvalidos: [] as string[], vendedoresNaoEncontrados: new Set<string>() }
+    const s = { total: parsed.rows.length, novos: 0, atualizados: 0, leadsCriados: 0, comWhatsapp: 0, semTelefone: 0, telefonesFixos: [] as string[], telefonesInvalidos: [] as string[], vendedoresNaoEncontrados: new Set<string>() }
     for (const r of parsed.rows) {
       const seller = matchSeller(sellers, r.seller)
       if (r.seller && !seller) s.vendedoresNaoEncontrados.add(r.seller)
@@ -106,15 +106,27 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         })
       }
       const phone = r.phone ?? lead.phone ?? null
-      if (phone) s.comWhatsapp++
+      if (phone && isLandline(phone)) s.telefonesFixos.push(r.name)
+      else if (phone) s.comWhatsapp++
       else s.semTelefone++
-      const data = { leadId: lead.id, name: r.name, sellerName: r.seller, sellerId: seller?.id ?? null, state: r.state, branch: r.branch, registeredAt: r.registeredAt ? new Date(r.registeredAt) : null, lastSaleAt: r.lastSaleAt ? new Date(r.lastSaleAt) : null, revenue360: r.revenue360, ...(phone ? { phone } : {}) }
+      // Coluna vazia ou que não veio na planilha não apaga o que já está na lista (ex.: a segunda planilha só com telefones).
+      const data = {
+        leadId: lead.id,
+        name: r.name,
+        ...(r.seller ? { sellerName: r.seller, sellerId: seller?.id ?? null } : {}),
+        ...(r.state ? { state: r.state } : {}),
+        ...(r.branch ? { branch: r.branch } : {}),
+        ...(r.registeredAt ? { registeredAt: new Date(r.registeredAt) } : {}),
+        ...(r.lastSaleAt ? { lastSaleAt: new Date(r.lastSaleAt) } : {}),
+        ...(r.revenue360 !== null ? { revenue360: r.revenue360 } : {}),
+        ...(phone ? { phone } : {}),
+      }
       const prev = await this.prisma.reactivationMember.findUnique({ where: { listId_code: { listId: list.id, code: r.code } }, select: { id: true } })
       if (prev) {
         await this.prisma.reactivationMember.update({ where: { id: prev.id }, data })
         s.atualizados++
       } else {
-        await this.prisma.reactivationMember.create({ data: { tenantId: user.tenantId, listId: list.id, code: r.code, ...data, phone } })
+        await this.prisma.reactivationMember.create({ data: { tenantId: user.tenantId, listId: list.id, code: r.code, sellerName: r.seller, sellerId: seller?.id ?? null, ...data, phone } })
         s.novos++
       }
     }
@@ -161,7 +173,9 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         phone,
         revenue360: m.revenue360 === null ? null : Number(m.revenue360),
         daysWithoutPurchase: daysSince(m.lastSaleAt),
-        status: memberStatus({ phone, firstSentAt: m.firstSentAt, respondedAt: m.respondedAt, recordId: m.recordId, sold }),
+        landline: isLandline(phone),
+        // Telefone fixo conta como sem WhatsApp (não entra no envio).
+        status: memberStatus({ phone: isLandline(phone) ? null : phone, firstSentAt: m.firstSentAt, respondedAt: m.respondedAt, recordId: m.recordId, sold }),
         recordCode: rec?.code ?? null,
         saleValue: sold && rec?.saleValue !== null && rec?.saleValue !== undefined ? Number(rec.saleValue) : null,
       }

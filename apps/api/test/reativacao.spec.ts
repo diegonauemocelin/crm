@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { brNumber, fillText, htmlTable, matchSeller, memberStatus, nextBusinessTime, parseSheet } from '../src/reativacao/reativacao'
+import { brNumber, fillText, htmlTable, isLandline, matchSeller, memberStatus, nextBusinessTime, parseSheet } from '../src/reativacao/reativacao'
 
 const TCAR = `<html><body><table>
 <tr><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>Medidas</td></tr>
@@ -53,5 +53,9 @@ describe('reativação: situação, horário e texto', () => {
 
   it('variáveis do texto', () => {
     expect(fillText('Olá, {nome}! Aqui é o {vendedor}.', { name: 'JOSE DA SILVA', seller: 'ANA PAULA SOUZA' })).toBe('Olá, Jose! Aqui é o Ana.')
+  })
+  it('telefone fixo não conta como WhatsApp', () => {
+    expect(isLandline('+554933334444')).toBe(true)
+    expect(isLandline('+5549999990000')).toBe(false)
   })
 })

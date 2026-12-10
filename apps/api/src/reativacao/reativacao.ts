@@ -179,6 +179,9 @@ export function memberStatus(m: { phone: string | null; leadPhone?: string | nul
   return m.phone || m.leadPhone ? 'NAO_ENVIADO' : 'SEM_TELEFONE'
 }
 
+/** Telefone fixo do Brasil (DDD + 8 dígitos): quase sempre sem WhatsApp. */
+export const isLandline = (phone: string | null | undefined) => !!phone && /^\+55\d{2}[2-5]\d{7}$/.test(phone)
+
 /** Dias sem comprar (pela última venda da planilha). */
 export function daysSince(date: Date | null, now = new Date()) {
   return date ? Math.max(0, Math.floor((now.getTime() - date.getTime()) / 86_400_000)) : null

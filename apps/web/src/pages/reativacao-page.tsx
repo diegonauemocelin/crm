@@ -65,6 +65,7 @@ interface Member {
   sellerName: string | null
   state: string | null
   phone: string | null
+  landline?: boolean
   lastSaleAt: string | null
   daysWithoutPurchase: number | null
   revenue360: number | null
@@ -326,7 +327,14 @@ function Members({ lists, sellers, listId, setListId }: { lists: ListRow[]; sell
                   <TableCell className="text-sm">{m.sellerName ?? '—'}</TableCell>
                   <TableCell className={cn('text-right text-sm tabular-nums', (m.daysWithoutPurchase ?? 0) > 180 && 'text-destructive')}>{m.daysWithoutPurchase === null ? '—' : `${m.daysWithoutPurchase} dias`}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums">{m.revenue360 === null ? '—' : brl(m.revenue360)}</TableCell>
-                  <TableCell className="text-sm">{m.phone ? phoneBr(m.phone) : <PhoneEdit member={m} />}</TableCell>
+                  <TableCell className="text-sm">
+                    {m.phone ? phoneBr(m.phone) : <PhoneEdit member={m} />}
+                    {m.landline && (
+                      <span className="block text-xs text-amber-700 dark:text-amber-300">
+                        fixo, sem WhatsApp <PhoneEdit member={m} />
+                      </span>
+                    )}
+                  </TableCell>
                   <TableCell>
                     <Badge variant="outline" className={STATUS[m.status].cls}>
                       {STATUS[m.status].label}
@@ -512,6 +520,7 @@ interface ImportResult {
   leadsCriados: number
   comWhatsapp: number
   semTelefone: number
+  telefonesFixos: string[]
   telefonesInvalidos: string[]
   vendedoresNaoEncontrados: string[]
 }
@@ -552,7 +561,8 @@ function ImportDialog({ lists, listId, onClose }: { lists: ListRow[]; listId?: s
               Lista "{result.listName}": {result.total} cliente(s) ({result.novos} novo(s), {result.atualizados} atualizado(s)).
             </p>
             <ul className="list-disc space-y-1 pl-5">
-              <li>{result.comWhatsapp} com WhatsApp e {result.semTelefone} sem telefone.</li>
+              <li>{result.comWhatsapp} com celular (WhatsApp) e {result.semTelefone} sem telefone.</li>
+              {result.telefonesFixos.length > 0 && <li className="text-amber-700 dark:text-amber-300">{result.telefonesFixos.length} só com telefone fixo (não recebem pelo WhatsApp; digite o celular na lista de clientes): {result.telefonesFixos.slice(0, 10).join(', ')}{result.telefonesFixos.length > 10 ? '…' : ''}</li>}
               {result.leadsCriados > 0 && <li>{result.leadsCriados} cliente(s) não estavam no CRM e foram cadastrados.</li>}
               {result.vendedoresNaoEncontrados.length > 0 && <li className="text-amber-700 dark:text-amber-300">Vendedor não encontrado no CRM (sem número para enviar): {result.vendedoresNaoEncontrados.join(', ')}.</li>}
               {result.telefonesInvalidos.length > 0 && <li className="text-amber-700 dark:text-amber-300">Telefones inválidos: {result.telefonesInvalidos.slice(0, 10).join('; ')}{result.telefonesInvalidos.length > 10 ? '…' : ''}</li>}
