@@ -207,7 +207,8 @@ export function nextBusinessTime(now = new Date()): Date | null {
 
 /** Variáveis do texto: {nome} (primeiro nome do cliente ou da empresa) e {vendedor} (primeiro nome do vendedor). */
 export function fillText(text: string, v: { name: string | null; seller: string | null }) {
-  const first = (s: string | null) => (s ? (s.trim().split(/\s+/)[0] ?? '').replace(/^./, (c) => c.toUpperCase()) : '')
+  // Primeira palavra de verdade: pula números e documentos no começo ("51.985.651 ROBSON ..." → Robson).
+  const first = (s: string | null) => (s ? (s.trim().split(/\s+/).find((w) => /^\p{L}/u.test(w) && !/\d/.test(w)) ?? '').replace(/^./, (c) => c.toUpperCase()) : '')
   const cap = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())
   return text
     .replace(/\{nome\}/gi, first(v.name ? cap(v.name) : null) || 'cliente')

@@ -53,6 +53,8 @@ describe('reativação: situação, horário e texto', () => {
 
   it('variáveis do texto', () => {
     expect(fillText('Olá, {nome}! Aqui é o {vendedor}.', { name: 'JOSE DA SILVA', seller: 'ANA PAULA SOUZA' })).toBe('Olá, Jose! Aqui é o Ana.')
+    expect(fillText('Olá, {nome}!', { name: '51.985.651 ROBSON ALI ODES DA COSTA', seller: null })).toBe('Olá, Robson!')
+    expect(fillText('Olá, {nome}!', { name: '12.345.678/0001-90', seller: null })).toBe('Olá, cliente!')
   })
   it('telefone fixo não conta como WhatsApp', () => {
     expect(isLandline('+554933334444')).toBe(true)
