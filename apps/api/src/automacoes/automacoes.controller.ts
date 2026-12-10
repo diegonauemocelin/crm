@@ -33,6 +33,8 @@ class EnrollDto {
 class GapDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(60) min!: number
   @Type(() => Number) @IsInt() @Min(1) @Max(120) max!: number
+  /** Horas mínimas entre dois WhatsApps automáticos para o mesmo cliente, somando todos os fluxos (0 = sem limite). */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(720) porCliente?: number
 }
 
 @ApiTags('Automações')

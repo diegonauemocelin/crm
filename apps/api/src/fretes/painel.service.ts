@@ -138,7 +138,7 @@ export class PainelService {
 
   /** Painel: só números calculados dos registros (cotações e tabelas). Cada número aponta para a lista que o forma. */
   /** Painel de decisão: frete de vendas e compras, ICMS dos CT-es, economia, estados, transportadoras e meses (decisao.ts). */
-  async decision(user: AuthUser, f: { from?: string; to?: string; unitId?: string; carrierId?: string }) {
+  async decision(user: AuthUser, f: { from?: string; to?: string; unitId?: string; carrierId?: string; pays?: 'CIF' | 'FOB' }) {
     // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
     f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     const carrierIds = carrierIdsOf(f.carrierId)
@@ -161,6 +161,7 @@ export class PainelService {
        WHERE c."tenantId" = ${user.tenantId}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."issuedAt" >= ${from} AND c."issuedAt" < ${end}
          ${scope ? Prisma.sql`AND c."unitId" = ANY(${scope}::uuid[])` : Prisma.empty}
          ${carrierIds.length ? Prisma.sql`AND c."carrierId" = ANY(${carrierIds}::uuid[])` : Prisma.empty}
+         ${f.pays === 'CIF' ? Prisma.sql`AND 'TOMADOR' = ANY(c."companyRoles")` : f.pays === 'FOB' ? Prisma.sql`AND NOT ('TOMADOR' = ANY(c."companyRoles"))` : Prisma.empty}
        LIMIT 60000`
     const n = (d: Prisma.Decimal | string | null) => (d === null || d === undefined || d === '' ? null : Number(d))
     const facts: DecisionFact[] = rows.map((r) => ({

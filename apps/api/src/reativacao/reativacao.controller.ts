@@ -35,6 +35,8 @@ class PhoneDto {
 class SendDto {
   @IsString() @MaxLength(1000) text!: string
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() imageId?: string | null
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(120) fileName?: string | null
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() numberId?: string | null
   @IsOptional() @IsArray() @ArrayMaxSize(6) @IsIn(STATUSES, { each: true }) statuses?: string[]
   @IsOptional() @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) memberIds?: string[]
 }
@@ -87,6 +89,14 @@ export class ReativacaoController {
   @Get('listas/:id/envios')
   sends(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.svc.sends(user, id)
+  }
+
+  @Post('anexo')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 64 * 1024 * 1024 } }))
+  uploadAttachment(@CurrentUser() user: AuthUser, @UploadedFile() file: Express.Multer.File | undefined) {
+    return this.svc.uploadAttachment(user, file)
   }
 
   @Post('listas/:id/envios')

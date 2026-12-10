@@ -190,17 +190,18 @@ function AutomationList() {
 function WaGapButton({ editable }: { editable: boolean }) {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const q = useQuery({ queryKey: ['automacoes', 'intervalo'], queryFn: () => api.get<{ min: number; max: number }>('/automacoes/whatsapp-intervalo') })
+  const q = useQuery({ queryKey: ['automacoes', 'intervalo'], queryFn: () => api.get<{ min: number; max: number; porCliente?: number }>('/automacoes/whatsapp-intervalo') })
   const [min, setMin] = useState('')
   const [max, setMax] = useState('')
+  const [per, setPer] = useState('')
   const save = useMutation({
-    mutationFn: () => api.put<{ min: number; max: number }>('/automacoes/whatsapp-intervalo', { min: Number(min) || q.data?.min || 2, max: Number(max) || q.data?.max || 10 }),
-    onSuccess: (r) => (toast.success(`Intervalo do WhatsApp: ${r.min} a ${r.max} minutos.`), void qc.invalidateQueries({ queryKey: ['automacoes', 'intervalo'] }), setOpen(false)),
+    mutationFn: () => api.put<{ min: number; max: number; porCliente: number }>('/automacoes/whatsapp-intervalo', { min: Number(min) || q.data?.min || 2, max: Number(max) || q.data?.max || 10, porCliente: per === '' ? (q.data?.porCliente ?? 24) : Number(per) }),
+    onSuccess: (r) => (toast.success(`Intervalo do WhatsApp: ${r.min} a ${r.max} minutos; até 1 mensagem automática por cliente a cada ${r.porCliente} h.`), void qc.invalidateQueries({ queryKey: ['automacoes', 'intervalo'] }), setOpen(false)),
     onError: (err) => toast.error(errorMessage(err)),
   })
   return (
     <>
-      <Button variant="outline" onClick={() => (setMin(String(q.data?.min ?? 2)), setMax(String(q.data?.max ?? 10)), setOpen(true))} title="Intervalo entre as mensagens de WhatsApp das automações">
+      <Button variant="outline" onClick={() => (setMin(String(q.data?.min ?? 2)), setMax(String(q.data?.max ?? 10)), setPer(String(q.data?.porCliente ?? 24)), setOpen(true))} title="Intervalo entre as mensagens de WhatsApp das automações">
         <MessageCircleIcon /> WhatsApp: {q.data ? `${q.data.min}–${q.data.max} min` : '…'}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -217,6 +218,11 @@ function WaGapButton({ editable }: { editable: boolean }) {
             <div className="space-y-1.5">
               <Label htmlFor="gap-max">Máximo (minutos)</Label>
               <Input id="gap-max" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ''))} disabled={!editable} />
+            </div>
+            <div className="col-span-2 space-y-1.5">
+              <Label htmlFor="gap-per">Por cliente: no máximo 1 WhatsApp automático a cada (horas)</Label>
+              <Input id="gap-per" inputMode="numeric" value={per} onChange={(e) => setPer(e.target.value.replace(/\D/g, ''))} disabled={!editable} />
+              <p className="text-xs text-muted-foreground">Soma todos os fluxos e a reativação: se o cliente acabou de receber de um fluxo, a mensagem do outro espera. 0 = sem limite.</p>
             </div>
           </div>
           <DialogFooter>

@@ -2,7 +2,7 @@
 // cada cliente, fluxos de marketing e o funil de quem recebeu, respondeu, entrou em atendimento e comprou.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BotIcon, FileUpIcon, Loader2Icon, PauseIcon, PlayIcon, SearchIcon, SendIcon, SquareIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
+import { BotIcon, FileUpIcon, Loader2Icon, PaperclipIcon, PauseIcon, PlayIcon, SearchIcon, SendIcon, SquareIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -56,6 +56,7 @@ interface Overview {
   lists: ListRow[]
   sellers: (Funnel & { seller: string })[]
   nextWindow: string | null
+  numbers?: { id: string; name: string; status: string }[]
 }
 interface Member {
   id: string
@@ -147,7 +148,7 @@ function Reativacao() {
         </>
       )}
       {importing && <ImportDialog lists={d?.lists ?? []} listId={importing.listId} onClose={() => setImporting(null)} />}
-      {sending && <SendDialog list={sending} onClose={() => setSending(null)} />}
+      {sending && <SendDialog list={sending} numbers={q.data?.numbers ?? []} onClose={() => setSending(null)} />}
       {flow && <FlowDialog list={flow} onClose={() => setFlow(null)} />}
     </div>
   )
@@ -622,14 +623,28 @@ function ImportDialog({ lists, listId, onClose }: { lists: ListRow[]; listId?: s
 
 const SEND_PICK: Status[] = ['NAO_ENVIADO', 'ENVIADO', 'RESPONDEU', 'PRE_VENDA', 'VENDEU']
 
-function SendDialog({ list, onClose }: { list: ListRow; onClose: () => void }) {
+const ATTACH_LABEL = { image: 'foto', video: 'vídeo', document: 'documento' } as const
+type Attachment = { id: string; fileName: string; kind: keyof typeof ATTACH_LABEL; size: number }
+
+function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNullable<Overview['numbers']>; onClose: () => void }) {
   const qc = useQueryClient()
+  const [numberId, setNumberId] = useState('')
+  const [file, setFile] = useState<Attachment | null>(null)
+  const upload = useMutation({
+    mutationFn: (f: File) => {
+      const form = new FormData()
+      form.append('file', f)
+      return api.post<Attachment>('/reativacao/anexo', form)
+    },
+    onSuccess: (r) => setFile(r),
+    onError: (e) => toast.error(errorMessage(e)),
+  })
   const [text, setText] = useState(list.kind === 'REVENDA' ? 'Olá, {nome}! Aqui é {vendedor}, da Usaparts. ' : 'Olá, {nome}! Tudo bem? Aqui é {vendedor}, da Usaparts. ')
   const [imageId, setImageId] = useState<string | null>(null)
   const [statuses, setStatuses] = useState<Status[]>(['NAO_ENVIADO'])
   const send = useMutation({
-    mutationFn: () => api.post<{ total: number }>(`/reativacao/listas/${list.id}/envios`, { text, imageId, statuses }),
-    onSuccess: (r) => (toast.success(`${r.total} mensagem(ns) na fila. Saem pelo WhatsApp de cada vendedor, com intervalo entre elas.`), void qc.invalidateQueries({ queryKey: ['reativacao'] }), onClose()),
+    mutationFn: () => api.post<{ total: number }>(`/reativacao/listas/${list.id}/envios`, { text, imageId: file?.id ?? imageId, fileName: file?.fileName ?? null, numberId: numberId || null, statuses }),
+    onSuccess: (r) => (toast.success(`${r.total} mensagem(ns) na fila. Saem ${numberId ? 'pelo número escolhido' : 'pelo WhatsApp de cada vendedor'}, com intervalo entre elas.`), void qc.invalidateQueries({ queryKey: ['reativacao'] }), onClose()),
     onError: (e) => toast.error(errorMessage(e)),
   })
   const toggle = (s: Status) => setStatuses((v) => (v.includes(s) ? v.filter((x) => x !== s) : [...v, s]))
@@ -638,9 +653,21 @@ function SendDialog({ list, onClose }: { list: ListRow; onClose: () => void }) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Enviar mensagem · {list.name}</DialogTitle>
-          <DialogDescription>Cada cliente recebe pelo WhatsApp do vendedor dele, e a resposta cai direto para o vendedor. As mensagens saem uma por vez em cada número, com o intervalo das automações, de segunda a sexta, das 8h às 18h.</DialogDescription>
+          <DialogDescription>As mensagens saem uma por vez em cada número, com o intervalo das automações, de segunda a sexta, das 8h às 18h. A resposta do cliente cai no número que enviou.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="rs-number">Número que envia</Label>
+            <select id="rs-number" className="h-9 w-full rounded-md border bg-transparent px-2 text-sm" value={numberId} onChange={(e) => setNumberId(e.target.value)}>
+              <option value="">O número do vendedor de cada cliente</option>
+              {numbers.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.status === 'CONECTADO' ? n.name : `${n.name} (desconectado)`}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">{numberId ? 'Todos os clientes recebem por este número, uma mensagem por vez (com muitos clientes, o envio leva mais tempo).' : 'Cada cliente recebe pelo WhatsApp do vendedor dele, e a resposta cai direto para o vendedor.'}</p>
+          </div>
           <div className="space-y-1.5">
             <p className="text-sm font-medium">Para quem</p>
             <div className="flex flex-wrap gap-2">
@@ -650,20 +677,52 @@ function SendDialog({ list, onClose }: { list: ListRow; onClose: () => void }) {
                 </label>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground">Só clientes com WhatsApp e com vendedor que tem número no CRM recebem.</p>
+            <p className="text-xs text-muted-foreground">{numberId ? 'Só clientes com WhatsApp recebem.' : 'Só clientes com WhatsApp e com vendedor que tem número no CRM recebem.'}</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="rs-text">Mensagem</Label>
             <Textarea id="rs-text" rows={6} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
             <p className="text-xs text-muted-foreground">Variáveis: {'{nome}'} (primeiro nome do cliente) e {'{vendedor}'} (primeiro nome do vendedor). Mensagem curta e pessoal tem mais resposta; evite muitos links.</p>
           </div>
-          <WaImagePicker value={imageId} onChange={setImageId} />
+          {!file && <WaImagePicker value={imageId} onChange={setImageId} />}
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium">{file ? 'Anexo' : 'Ou anexe um arquivo do computador'}</p>
+            {file ? (
+              <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                <PaperclipIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{file.fileName}</span>
+                <span className="text-xs text-muted-foreground">
+                  {ATTACH_LABEL[file.kind]} · {(file.size / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => setFile(null)}>
+                  Tirar
+                </Button>
+              </div>
+            ) : (
+              <label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground hover:bg-muted/50">
+                {upload.isPending ? <Loader2Icon className="size-4 animate-spin" aria-hidden /> : <PaperclipIcon className="size-4" aria-hidden />}
+                {upload.isPending ? 'Enviando o arquivo…' : 'Escolher foto, vídeo, PDF ou documento'}
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept="image/jpeg,image/png,image/webp,video/mp4,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                  disabled={upload.isPending}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    e.target.value = ''
+                    if (f) upload.mutate(f)
+                  }}
+                />
+              </label>
+            )}
+            <p className="text-xs text-muted-foreground">Até 64 MB. Foto e vídeo MP4 de até 16 MB aparecem na conversa com a mensagem como legenda; PDF, documentos e arquivos maiores chegam como documento.</p>
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancelar
           </Button>
-          <Button disabled={!text.trim() || !statuses.length || send.isPending} onClick={() => send.mutate()}>
+          <Button disabled={!text.trim() || !statuses.length || send.isPending || upload.isPending} onClick={() => send.mutate()}>
             {send.isPending ? <Loader2Icon className="animate-spin" aria-hidden /> : <SendIcon aria-hidden />} Colocar na fila
           </Button>
         </DialogFooter>

@@ -456,13 +456,13 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
           </SelectContent>
         </Select>
         <Select value={freightPay || '__all__'} onValueChange={(v) => setParam('frete', v === '__all__' ? '' : v)}>
-          <SelectTrigger className="w-48" aria-label="Frete CIF ou FOB">
+          <SelectTrigger className="w-60" aria-label="Quem é o tomador do frete">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all__">CIF e FOB</SelectItem>
-            <SelectItem value="CIF">CIF (a empresa paga)</SelectItem>
-            <SelectItem value="FOB">FOB (outro paga)</SelectItem>
+            <SelectItem value="__all__">Qualquer tomador (CIF e FOB)</SelectItem>
+            <SelectItem value="CIF">Empresa é a tomadora (CIF, paga o frete)</SelectItem>
+            <SelectItem value="FOB">Outro é o tomador (FOB)</SelectItem>
           </SelectContent>
         </Select>
         {!pendingOnly && (

@@ -178,3 +178,23 @@ export function parseRodonavesTracking(body: unknown): TrackingResult {
   )
   return { found: true, message: '', carrier: 'Rodonaves', events, deliveredAt: events.find((e) => e.kind === 'Entrega')?.at ?? null }
 }
+
+/**
+ * Azul Cargo (toolkit, /api/Rastreio/Consultar pela chave da NF-e): Value[0] com Ocorrencias {Codigo, Descricao,
+ * Comentario, DataHora, UnidadeMunicipio, UnidadeUf} e DataHoraEntrega. Código 1 = entregue (Door Delivered).
+ */
+export function parseAzulTracking(body: unknown): TrackingResult {
+  const b = (body ?? {}) as Record<string, unknown>
+  const list = Array.isArray(b.Value) ? (b.Value as Record<string, unknown>[]) : []
+  if (b.HasErrors || !list.length) return fail(str(b.ErrorText) ?? 'A Azul não encontrou o envio desta NF.', 'Azul Cargo')
+  const a = list[0]!
+  const raw = Array.isArray(a.Ocorrencias) ? (a.Ocorrencias as Record<string, unknown>[]) : []
+  const events = newest(
+    raw.map((e) => {
+      const city = [str(e.UnidadeMunicipio), str(e.UnidadeUf)].filter(Boolean).join('/') || null
+      return { at: carrierDate(e.DataHora), city, unit: str(e.Unidade), occurrence: str(e.Descricao) ?? 'Ocorrência', description: str(e.Comentario), kind: str(e.Codigo) === '1' ? 'Entrega' : null, receiver: null }
+    }),
+  )
+  const deliveredAt = carrierDate(a.DataHoraEntrega) ?? events.find((e) => e.kind === 'Entrega')?.at ?? null
+  return { found: true, message: '', carrier: 'Azul Cargo', events, deliveredAt }
+}

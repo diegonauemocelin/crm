@@ -368,11 +368,29 @@ export function fillMessage(template: string, v: { name: string | null; email: s
  * Mensagem de WhatsApp da automação: {nome} (primeiro nome do lead), {produto} (produto visto ou do carrinho),
  * {vendedor} (primeiro nome de quem atendeu, ou "a equipe") e {motivo} (motivo da perda do atendimento).
  */
+/**
+ * Nome de produto com o texto repetido (endereço da loja como "kit-filtro-x-kit-filtro-x"): fica uma vez só.
+ * Compara sem caixa e sem acento; só junta quando a segunda metade é igual à primeira.
+ */
+export function dedupeName(name: string | null | undefined): string | null {
+  if (!name) return name ?? null
+  const words = name.trim().split(/\s+/)
+  const fold = (w: string) => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  for (let half = Math.floor(words.length / 2); half >= 2; half--) {
+    for (let start = 0; start + half * 2 <= words.length; start++) {
+      const a = words.slice(start, start + half).map(fold).join(' ')
+      const b = words.slice(start + half, start + half * 2).map(fold).join(' ')
+      if (a === b) return [...words.slice(0, start + half), ...words.slice(start + half * 2)].join(' ')
+    }
+  }
+  return name.trim()
+}
+
 export function fillWhatsapp(template: string, v: { name: string | null; product: string | null; seller?: string | null; reason?: string | null }) {
   const first = (x: string | null | undefined) => (x ?? '').trim().split(/\s+/)[0] ?? ''
   return template
     .replace(/\{nome\}/gi, first(v.name))
-    .replace(/\{produto\}/gi, v.product ?? 'o produto')
+    .replace(/\{produto\}/gi, dedupeName(v.product) ?? 'o produto')
     .replace(/\{vendedor\}/gi, first(v.seller) || 'a equipe')
     .replace(/\{motivo\}/gi, (v.reason ?? '').trim().toLowerCase())
     .replace(/[ \t]{2,}/g, ' ')

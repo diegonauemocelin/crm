@@ -79,7 +79,12 @@ export function htmlTable(html: string): string[][] {
 export async function sheetRows(buf: Buffer): Promise<string[][]> {
   const raw = maybeGunzip(buf)
   const head = raw.subarray(0, 2000).toString('latin1').toLowerCase()
-  if (head.includes('<html') || head.includes('<table')) return htmlTable(decodeText(raw))
+  if (head.includes('<html') || head.includes('<table')) {
+    const html = decodeText(raw)
+    // "Página da Web" salva pelo Excel: o .xls é só a capa, os dados ficam na pasta "..._arquivos" (sheet001.htm).
+    if (/<frameset/i.test(html) && /sheet\d+\.htm/i.test(html) && htmlTable(html).length < 5) throw new Error('este arquivo é só a capa de uma "Página da Web" do Excel; os dados ficam na pasta "_arquivos" que não veio junto. Abra no Excel e salve como "Pasta de Trabalho do Excel (.xlsx)", ou exporte de novo do ERP')
+    return htmlTable(html)
+  }
   return readTable(raw)
 }
 

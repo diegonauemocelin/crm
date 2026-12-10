@@ -160,22 +160,12 @@ interface OnlineView {
   jadlog: { enabled: boolean; hasToken: boolean; cnpj: string; account: string; contract: string; modalities: { code: number; name: string }[]; delivery: 'D' | 'R'; cubageFactor: number }
   rodonaves?: { enabled: boolean; hasPassword: boolean; user: string; cnpj: string; contactName: string; contactPhone: string }
   dhl?: { enabled: boolean; hasSecret: boolean; apiKey: string; accountNumber: string; sandbox: boolean; scope: DhlScope }
-  azul?: { enabled: boolean; hasPassword: boolean; email: string; sandbox: boolean; pickup: boolean; services: string[]; cubageFactor: number; emission?: AzulEmission }
+  azul?: { enabled: boolean; hasPassword: boolean; email: string; sandbox: boolean; pickup: boolean; services: string[]; cubageFactor: number }
   azulServices?: string[]
   ssw?: SswView
   /** Outras transportadoras do sistema SSW (ex.: Fabris). */
   sswMore?: SswView[]
   alfa?: { enabled: boolean; hasKey: boolean; units: { unitId: string; hasKey: boolean }[] }
-}
-interface AzulEmission {
-  payment: 'PP' | 'CC' | 'PX'
-  account: string
-  nature: string
-  handling: 'NOR' | 'VUN' | 'PER'
-  ownInsurance: boolean
-  policy: string
-  insurer: string
-  originBases: Record<string, string>
 }
 type SswView = { enabled: boolean; hasPassword: boolean; name: string; domain: string; login: string; cnpj: string; goods: number }
 
@@ -683,7 +673,7 @@ function AzulForm({ v, services: all, editable, saving, onSave }: { v: NonNullab
         <StatusBadge enabled={v.enabled} configured={v.hasPassword} />
       </div>
       <p className="text-xs text-muted-foreground">
-        API Integração Fácil da Azul. O acesso é pedido no site da Azul Cargo Express (rodapé › Serviços › Integração Fácil, com o recurso Cotação ligado), e o e-mail e a senha da API chegam por e-mail. A cotação mostra um preço e um prazo por serviço (Expresso, Standard, Ecomm…); o Premium não tem prazo. Entrega no domicílio.
+        API Integração Fácil da Azul. O acesso é pedido no site da Azul Cargo Express (rodapé › Serviços › Integração Fácil, com os recursos Cotação e Rastreio ligados), e o e-mail e a senha da API chegam por e-mail. A cotação mostra um preço e um prazo por serviço (Expresso, Standard, Ecomm…); o Premium não tem prazo. Entrega no domicílio. Os pedidos enviados pela Azul são rastreados pela chave da NF-e com o mesmo acesso.
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">
@@ -719,83 +709,6 @@ function AzulForm({ v, services: all, editable, saving, onSave }: { v: NonNullab
         </label>
       </div>
       {editable && <SaveButtons enabled={v.enabled} saving={saving} onSave={(en) => onSave(body(en))} />}
-      {v.hasPassword && <AzulEmissionForm e={v.emission} editable={editable} saving={saving} onSave={(emission) => onSave({ emission })} />}
-    </div>
-  )
-}
-
-/** Emissão da minuta e etiqueta da Azul (botão Gerar etiqueta na cotação). */
-function AzulEmissionForm({ e, editable, saving, onSave }: { e?: AzulEmission; editable: boolean; saving: boolean; onSave: (b: AzulEmission) => void }) {
-  const ctx = useFreightContext()
-  const units = (ctx.data?.units ?? []).filter((u) => u.active)
-  const [f, setF] = useState<AzulEmission>(e ?? { payment: 'PX', account: '', nature: 'PEÇAS AUTOMOTIVAS', handling: 'NOR', ownInsurance: false, policy: '', insurer: '', originBases: {} })
-  const set = (p: Partial<AzulEmission>) => setF((x) => ({ ...x, ...p }))
-  return (
-    <div className="space-y-3 border-t pt-3">
-      <p className="text-sm font-medium">Etiqueta de envio (emissão da minuta)</p>
-      <p className="text-xs text-muted-foreground">
-        Na cotação, a opção da Azul ganha o botão Gerar etiqueta: com o XML da NF-e, o CRM emite a minuta (AWB) na Azul e imprime uma etiqueta 10 x 15 cm por volume. A emissão começa liberada só em homologação; a Azul libera a produção depois de validar uma minuta de teste (Logística e Fretes › Etiquetas Azul › JSON, para api.toolkit@voeazul.com.br).
-      </p>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="az-pay">Cobrança do frete</Label>
-          <select id="az-pay" className="h-9 w-full rounded-md border bg-transparent px-2" value={f.payment} onChange={(x) => set({ payment: x.target.value as AzulEmission['payment'] })} disabled={!editable}>
-            <option value="PX">Conta corrente na Azul (PX)</option>
-            <option value="PP">Pagamento na origem (PP)</option>
-            <option value="CC">Pagamento no destino (CC)</option>
-          </select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="az-acc">CNPJ da conta corrente</Label>
-          <Input id="az-acc" inputMode="numeric" placeholder="Vazio = CNPJ da filial" value={f.account} onChange={(x) => set({ account: x.target.value })} disabled={!editable || f.payment !== 'PX'} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="az-nat">Natureza do produto</Label>
-          <Input id="az-nat" value={f.nature} onChange={(x) => set({ nature: x.target.value })} disabled={!editable} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="az-man">Manuseio</Label>
-          <select id="az-man" className="h-9 w-full rounded-md border bg-transparent px-2" value={f.handling} onChange={(x) => set({ handling: x.target.value as AzulEmission['handling'] })} disabled={!editable}>
-            <option value="NOR">Normal (NOR)</option>
-            <option value="VUN">Vulnerável (VUN)</option>
-            <option value="PER">Perecível (PER)</option>
-          </select>
-        </div>
-        <label className="flex items-center gap-2 self-end pb-2 text-sm">
-          <input type="checkbox" checked={f.ownInsurance} onChange={(x) => set({ ownInsurance: x.target.checked })} disabled={!editable} /> Seguro próprio cadastrado na Azul
-        </label>
-        {f.ownInsurance && (
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="az-apol">Apólice</Label>
-              <Input id="az-apol" value={f.policy} onChange={(x) => set({ policy: x.target.value })} disabled={!editable} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="az-seg">Seguradora</Label>
-              <Input id="az-seg" value={f.insurer} onChange={(x) => set({ insurer: x.target.value })} disabled={!editable} />
-            </div>
-          </div>
-        )}
-      </div>
-      {units.length > 0 && (
-        <div className="space-y-1.5">
-          <Label>Loja Azul de origem de cada filial (sigla)</Label>
-          <div className="grid gap-2 sm:grid-cols-4">
-            {units.map((u) => (
-              <div key={u.id} className="space-y-1">
-                <span className="text-xs text-muted-foreground">{u.name}</span>
-                <Input value={f.originBases[u.id] ?? ''} maxLength={10} placeholder="Ex.: sigla da loja" onChange={(x) => set({ originBases: { ...f.originBases, [u.id]: x.target.value.toUpperCase() } })} disabled={!editable} />
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">Em branco, a etiqueta sugere a loja da Azul mais perto do CEP da filial (dá para trocar na hora).</p>
-        </div>
-      )}
-      {editable && (
-        <Button size="sm" disabled={saving} onClick={() => onSave(f)}>
-          {saving && <Loader2Icon className="animate-spin" aria-hidden />} Salvar emissão
-        </Button>
-      )}
     </div>
   )
 }
