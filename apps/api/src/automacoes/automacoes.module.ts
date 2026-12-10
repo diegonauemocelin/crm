@@ -11,5 +11,6 @@ import { AutomacoesService } from './automacoes.service'
   imports: [LeadsModule, RastreamentoModule, EmailModule, WhatsappModule],
   controllers: [AutomacoesController],
   providers: [AutomacoesService],
+  exports: [AutomacoesService],
 })
 export class AutomacoesModule {}

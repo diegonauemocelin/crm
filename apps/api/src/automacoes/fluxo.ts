@@ -275,7 +275,7 @@ function cleanList(raw: unknown, depth: number, seen: Set<string>): Step[] | str
       case 'enviar_whatsapp': {
         const text = str(r.text, 1000)
         if (!text) return 'Escreva a mensagem do passo "Enviar WhatsApp".'
-        out.push({ id, type: 'enviar_whatsapp', numberId: r.numberId === SELLER_NUMBER ? SELLER_NUMBER : uuidOrNull(r.numberId), text, openRecord: r.openRecord === true, imageId: uuidOrNull(r.imageId) })
+        out.push({ id, type: 'enviar_whatsapp', numberId: r.numberId === SELLER_NUMBER ? SELLER_NUMBER : uuidOrNull(r.numberId), text, openRecord: r.openRecord === true, ...(uuidOrNull(r.imageId) ? { imageId: uuidOrNull(r.imageId) } : {}) })
         break
       }
       case 'encerrar':

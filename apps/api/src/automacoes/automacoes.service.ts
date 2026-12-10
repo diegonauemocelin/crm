@@ -334,6 +334,29 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     return { min, max }
   }
 
+  /** Quando o número fica livre para a próxima mensagem automática (automações e reativação usam a mesma vez). */
+  waFreeAt(numberId: string) {
+    return this.waNext.get(numberId) ?? 0
+  }
+
+  /** Marca que o número acabou de mandar uma mensagem automática: a próxima espera o intervalo (aleatório). */
+  async waUsed(tenantId: string, numberId: string) {
+    const gap = await this.waGap(tenantId)
+    this.waNext.set(numberId, Date.now() + Math.round((gap.min + Math.random() * (gap.max - gap.min)) * 60_000))
+  }
+
+  /** Coloca leads escolhidos (ex.: uma lista da reativação) num fluxo ligado. */
+  async enrollLeads(user: AuthUser, id: string, leadIds: string[], origem: string, ctx: RequestCtx) {
+    this.assertCan(user, 'edit')
+    const a = await this.load(user, id)
+    if (!a.active) throw new BadRequestException('Ligue o fluxo antes de colocar clientes nele.')
+    let entered = 0
+    for (const leadId of [...new Set(leadIds)].slice(0, 20_000)) if (await this.enroll(a, leadId, { origem })) entered++
+    await this.audit.byUser(user, ctx, 'automation.leads_enrolled', 'automation', id, { origem, leads: leadIds.length, entraram: entered })
+    void this.tick()
+    return { total: leadIds.length, entered, flow: a.name }
+  }
+
   async gapView(user: AuthUser) {
     this.assertCan(user, 'view')
     return this.waGap(user.tenantId)
