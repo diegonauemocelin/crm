@@ -673,7 +673,7 @@ function AzulForm({ v, services: all, editable, saving, onSave }: { v: NonNullab
         <StatusBadge enabled={v.enabled} configured={v.hasPassword} />
       </div>
       <p className="text-xs text-muted-foreground">
-        API Integração Fácil da Azul. O acesso é pedido no site da Azul Cargo Express (rodapé › Serviços › Integração Fácil, com o recurso Cotação ligado), e o e-mail e a senha da API chegam por e-mail. A cotação mostra um preço e um prazo por serviço (Expresso, Standard, Ecomm…); o Premium não tem prazo. Entrega no domicílio.
+        API Integração Fácil da Azul. O acesso é pedido no site da Azul Cargo Express (rodapé › Serviços › Integração Fácil, com os recursos Cotação e Rastreio ligados), e o e-mail e a senha da API chegam por e-mail. A cotação mostra um preço e um prazo por serviço (Expresso, Standard, Ecomm…); o Premium não tem prazo. Entrega no domicílio. Os pedidos enviados pela Azul são rastreados pela chave da NF-e com o mesmo acesso.
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">

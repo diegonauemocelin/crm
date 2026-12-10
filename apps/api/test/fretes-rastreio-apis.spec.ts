@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseBraspressTracking, parseJadlogTracking, parseRodonavesTracking } from '../src/fretes/rastreio'
+import { parseAzulTracking, parseBraspressTracking, parseJadlogTracking, parseRodonavesTracking } from '../src/fretes/rastreio'
 
 describe('rastreio pelas APIs das transportadoras', () => {
   it('Jadlog: eventos e entrega pelo status ENTREGUE', () => {
@@ -22,5 +22,23 @@ describe('rastreio pelas APIs das transportadoras', () => {
     expect(r.deliveredAt).toBe(new Date('2026-12-04T11:20:00-03:00').toISOString())
     expect(r.events[0]?.kind).toBe('Entrega')
     expect(parseRodonavesTracking({ Events: [] }).found).toBe(false)
+  })
+})
+
+describe('rastreio da Azul', () => {
+  it('lê as ocorrências e a entrega', () => {
+    const r = parseAzulTracking({ ErrorText: null, HasErrors: false, Value: [{ Awb: '577-63270589', DataHoraEntrega: '2021-04-10T19:36:28', Ocorrencias: [
+      { Codigo: '102', Descricao: 'CT-e emitido', Comentario: 'AWB Executed', DataHora: '2021-03-29T22:31:26', Unidade: 'MELP1', UnidadeMunicipio: 'BARUERI', UnidadeUf: 'SP' },
+      { Codigo: '1', Descricao: 'Door Delivered', DataHora: '2021-04-10T19:36:28', Unidade: 'SJM01', UnidadeMunicipio: '', UnidadeUf: 'RJ' },
+    ] }] })
+    expect(r.found).toBe(true)
+    expect(r.carrier).toBe('Azul Cargo')
+    expect(r.events[0]).toMatchObject({ occurrence: 'Door Delivered', kind: 'Entrega', city: 'RJ' })
+    expect(r.events[1]).toMatchObject({ city: 'BARUERI/SP', description: 'AWB Executed' })
+    expect(r.deliveredAt).toBe('2021-04-10T22:36:00.000Z')
+  })
+  it('erro da API vira mensagem', () => {
+    const r = parseAzulTracking({ ErrorText: 'Not found', HasErrors: true, Value: null })
+    expect(r).toMatchObject({ found: false, message: 'Not found', deliveredAt: null })
   })
 })

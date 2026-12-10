@@ -77,7 +77,7 @@ import {
   DEFAULT_ALFA,
   parseAlfaQuote,
 } from './integracoes'
-import { parseBraspressTracking, parseJadlogTracking, parseRodonavesTracking, type TrackingResult } from './rastreio'
+import { parseAzulTracking, parseBraspressTracking, parseJadlogTracking, parseRodonavesTracking, type TrackingResult } from './rastreio'
 
 const JADLOG_TRACKING_URL = 'https://prd-traffic.jadlogtech.com.br/embarcador/api/tracking/consultar'
 const BRASPRESS_TRACKING_BASE = 'https://api.braspress.com/v3/tracking/byNf'
@@ -420,7 +420,7 @@ export class IntegracoesService {
   }
 
   /**
-   * Rastreamento pela API da transportadora (Jadlog, Braspress, Rodonaves), pelo número da NF e o CNPJ do emitente, com
+   * Rastreamento pela API da transportadora (Jadlog, Braspress, Rodonaves, Azul pela chave), pelo número da NF e o CNPJ do emitente, com
    * as credenciais da cotação. Transportadora sem integração ligada: null (o rastreio segue pelo SSW).
    */
   async carrierTracking(tenantId: string, unitId: string | null, carrierName: string, nf: { number: string; cnpj: string; key: string | null }): Promise<TrackingResult | null> {
@@ -448,6 +448,12 @@ export class IntegracoesService {
       const body = await res.json().catch(() => null)
       if (!body) throw new Error(`O rastreamento da Rodonaves respondeu HTTP ${res.status}.`)
       return parseRodonavesTracking(body)
+    }
+    if (/\bazul\b/.test(name) && nf.key && c.azul?.enabled && c.azul.passwordEnc) {
+      const az = { ...DEFAULT_AZUL, ...c.azul }
+      const r = await this.azulPost(tenantId, az, '/api/Rastreio/Consultar', (token) => ({ Token: token, Awb: '', ChaveNfe: nf.key, Pedido: '' }), 15_000)
+      if (!r.body) throw new Error(`O rastreamento da Azul respondeu HTTP ${r.status}.`)
+      return parseAzulTracking(r.body)
     }
     return null
   }
