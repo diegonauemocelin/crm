@@ -142,3 +142,24 @@ export function reconcile(expected: ExpectedRef, cte: ChargedCte, tol: Tolerance
     weights: { expected: expected.weight ?? null, charged: cte.weight ?? null },
   }
 }
+
+const sameText = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }) === 0
+
+/**
+ * Frete "recebido a pagar": a filial que recebe a carga é quem paga (tomador) e a transportadora cobra pelo contrato
+ * DELA, com o preço da rota até a cidade de origem (ex.: São Miguel, Itajaí → Maravilha pago por Maravilha: vale a tabela
+ * de Maravilha, linha Itajaí). Devolve a filial que paga e o destino a usar na tabela dela (a cidade de origem do CT-e,
+ * com o CEP da filial que enviou); null quando a regra normal vale (quem paga é a filial de origem ou não é filial).
+ */
+export function payerRoute<U extends { id: string; cnpj: string | null; city: string | null; state: string | null; zip: string | null }>(
+  cte: { tomadorDoc: string | null; senderDoc: string | null; cityIni: string | null; ufIni: string | null; cityFim: string | null; ufFim: string | null },
+  units: U[],
+): { payer: U; destZip: string; destCity: string; destUf: string | null } | null {
+  if (!cte.tomadorDoc || !cte.cityIni || !cte.cityFim || sameText(cte.cityIni, cte.cityFim)) return null
+  const inCity = (u: U, city: string, uf: string | null) => sameText(u.city, city) && (!u.state || !uf || u.state === uf)
+  const payer = units.find((u) => u.cnpj === cte.tomadorDoc && inCity(u, cte.cityFim!, cte.ufFim))
+  if (!payer) return null
+  const origin = units.find((u) => u.cnpj && u.cnpj === cte.senderDoc && inCity(u, cte.cityIni!, cte.ufIni) && u.zip) ?? units.find((u) => inCity(u, cte.cityIni!, cte.ufIni) && u.zip)
+  if (!origin?.zip) return null
+  return { payer, destZip: origin.zip, destCity: cte.cityIni, destUf: cte.ufIni }
+}
