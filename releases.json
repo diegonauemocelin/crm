@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.32",
+      "date": "2026-12-11",
+      "title": "Cotação da Rodonaves sem cadastro do destinatário",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Fretes › Cotação: a Rodonaves passa a cotar pela simulação da API, sem exigir o destinatário cadastrado na base dela nem os endereços de coleta e entrega (antes dava \"destinatário não encontrado\" ou pedia o endereço)."
+        }
+      ]
+    },
+    {
       "version": "3.1.31",
       "date": "2026-12-11",
       "title": "Proteção do número na reativação",
