@@ -455,7 +455,9 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
           await this.prisma.reactivationMember.update({ where: { id: m.id }, data: { firstSentAt: m.firstSentAt ?? now, lastSentAt: now, sentCount: { increment: 1 } } })
           if (m.leadId) await this.prisma.leadEvent.create({ data: { tenantId: send.tenantId, leadId: m.leadId, type: 'reativacao', title: `Reativação "${list?.name ?? ''}": WhatsApp enviado (${number.name})`.slice(0, 300), data: { envio: send.id } } })
         } catch (e) {
-          await this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: { status: 'ERRO', error: (e as Error).message.slice(0, 300) } })
+          const msg = (e as Error).message
+          // Número que não tem WhatsApp: pula (não é falha do envio).
+          await this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: /não tem WhatsApp/.test(msg) ? { status: 'PULADO', error: 'O número não tem WhatsApp.' } : { status: 'ERRO', error: msg.slice(0, 300) } })
         }
       }
     }
