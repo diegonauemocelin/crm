@@ -640,9 +640,9 @@ export class IntegracoesService {
     // Sem preço numa resposta aceita: registra só o formato (nomes dos campos e situação), sem os dados do cliente.
     if (res.ok && r.price === null) {
       const o = rodonavesQuoteObject(body)
-      this.logger.warn(`Rodonaves sem preço: HTTP ${res.status}, ${Array.isArray(body) ? 'lista' : typeof body}, campos: ${Object.keys(o).join(', ').slice(0, 300) || '(nenhum)'}; Status=${String(o.Status ?? o.status ?? '')}`)
+      this.logger.warn(`Rodonaves sem preço: HTTP ${res.status}, ${Array.isArray(body) ? 'lista' : typeof body}, campos: ${Object.keys(o).join(', ').slice(0, 300) || '(nenhum)'}; Status=${String(o.Status ?? o.status ?? '')}; Value=${typeof o.Value}${typeof o.Value === 'number' ? `(${o.Value})` : ''}`)
     }
-    return [{ ...base, serviceId: r.protocol ?? base.serviceId, price: res.ok && !r.error ? r.price : null, error: res.ok ? r.error : rodonavesHint(rodonavesError(body) ?? `HTTP ${res.status}`) }]
+    return [{ ...base, serviceId: r.protocol ?? base.serviceId, price: res.ok && !r.error ? r.price : null, deadlineDays: res.ok && !r.error ? r.deadlineDays : null, error: res.ok ? r.error : rodonavesHint(rodonavesError(body) ?? `HTTP ${res.status}`) }]
   }
 
   private async dhlRates(c: DhlConfig, origin: DhlPlace, dest: DhlPlace, customs: boolean, p: PackageInput): Promise<OnlineQuote[]> {

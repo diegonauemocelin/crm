@@ -501,7 +501,7 @@ export function rodonavesQuoteObject(body: unknown): Record<string, unknown> {
   let b: unknown = body
   for (let i = 0; i < 3; i++) {
     if (Array.isArray(b)) b = b[0]
-    else if (b && typeof b === 'object' && field(b as Record<string, unknown>, 'FreightValue') === undefined) {
+    else if (b && typeof b === 'object' && field(b as Record<string, unknown>, 'FreightValue') === undefined && !(['number', 'string'].includes(typeof field(b as Record<string, unknown>, 'Value')))) {
       const inner = field(b as Record<string, unknown>, 'Data', 'Result', 'Quotation', 'Value')
       if (inner && typeof inner === 'object') b = inner
       else break
@@ -510,13 +510,21 @@ export function rodonavesQuoteObject(body: unknown): Record<string, unknown> {
   return (b && typeof b === 'object' && !Array.isArray(b) ? b : {}) as Record<string, unknown>
 }
 
-/** Resposta da cotação: FreightValue (texto), ProtocolId. A resposta não traz prazo. */
-export function parseRodonaves(body: unknown): { price: number | null; protocol: string | null; error: string | null } {
+/**
+ * Resposta da cotação. gera-cotacao: FreightValue (texto) e ProtocolId, sem prazo. simula-cotacao: Value (preço),
+ * DeliveryTime (prazo em dias), ProtocolNumber e Message.
+ */
+export function parseRodonaves(body: unknown): { price: number | null; protocol: string | null; deadlineDays: number | null; error: string | null } {
   const b = rodonavesQuoteObject(body)
-  const price = decimalText(field(b, 'FreightValue'))
-  const pid = field(b, 'ProtocolId')
-  const protocol = pid !== undefined && pid !== null ? String(pid) : null
-  return { price, protocol, error: price === null || price <= 0 ? rodonavesHint(rodonavesError(b) ?? rodonavesError(body) ?? 'Sem preço para este envio.') : null }
+  const raw = field(b, 'FreightValue')
+  const v = field(b, 'Value')
+  const price = decimalText(raw !== undefined && raw !== null ? raw : v !== null && typeof v !== 'object' ? v : undefined)
+  const pid = field(b, 'ProtocolId', 'ProtocolNumber')
+  const protocol = pid !== undefined && pid !== null && pid !== '' ? String(pid) : null
+  const dt = field(b, 'DeliveryTime')
+  const days = typeof dt === 'number' ? dt : typeof dt === 'string' ? Number(/\d+/.exec(dt)?.[0]) : NaN
+  const deadlineDays = Number.isFinite(days) && days > 0 && days < 120 ? Math.round(days) : null
+  return { price, protocol, deadlineDays, error: price === null || price <= 0 ? rodonavesHint(rodonavesError(b) ?? rodonavesError(body) ?? 'Sem preço para este envio.') : null }
 }
 
 /** Mensagens da Rodonaves com o que fazer: a cotação só sai para destinatário cadastrado na base deles. */
