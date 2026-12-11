@@ -9,7 +9,7 @@ import type { AuthUser } from '../common/types'
 import { ReativacaoService } from './reativacao.service'
 
 const KINDS = ['CONSUMIDOR', 'REVENDA', 'OUTRO']
-const STATUSES = ['SEM_TELEFONE', 'NAO_ENVIADO', 'ENVIADO', 'RESPONDEU', 'PRE_VENDA', 'VENDEU']
+const STATUSES = ['SEM_TELEFONE', 'NAO_ENVIADO', 'ENVIADO', 'RESPONDEU', 'PRE_VENDA', 'PERDEU', 'VENDEU']
 
 class ImportDto {
   @IsOptional() @IsUUID() listId?: string
@@ -39,13 +39,13 @@ class SendDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(120) fileName?: string | null
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() numberId?: string | null
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsISO8601() startAt?: string | null
-  @IsOptional() @IsArray() @ArrayMaxSize(6) @IsIn(STATUSES, { each: true }) statuses?: string[]
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsIn(STATUSES, { each: true }) statuses?: string[]
   @IsOptional() @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) memberIds?: string[]
 }
 
 class FlowDto {
   @IsUUID() automationId!: string
-  @IsOptional() @IsArray() @ArrayMaxSize(6) @IsIn(STATUSES, { each: true }) statuses?: string[]
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsIn(STATUSES, { each: true }) statuses?: string[]
 }
 
 /** Reativação de clientes adormecidos: listas, envio pelo WhatsApp do vendedor, fluxos e painel. */

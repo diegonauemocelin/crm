@@ -204,6 +204,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     return members.map((m) => {
       const rec = records.find((r) => r.id === m.recordId)
       const sold = rec?.saleStatus === 'SIM'
+      const lost = rec?.saleStatus === 'NAO'
       const phone = m.phone ?? leads.find((l) => l.id === m.leadId)?.phone ?? null
       return {
         ...m,
@@ -212,7 +213,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         daysWithoutPurchase: daysSince(m.lastSaleAt),
         landline: isLandline(phone),
         // Telefone fixo conta como sem WhatsApp (não entra no envio).
-        status: memberStatus({ phone: isLandline(phone) ? null : phone, firstSentAt: m.firstSentAt, respondedAt: m.respondedAt, recordId: m.recordId, sold }),
+        status: memberStatus({ phone: isLandline(phone) ? null : phone, firstSentAt: m.firstSentAt, respondedAt: m.respondedAt, recordId: m.recordId, sold, lost }),
         saleValue: sold && rec?.saleValue !== null && rec?.saleValue !== undefined ? Number(rec.saleValue) : null,
       }
     })
@@ -234,7 +235,8 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         comWhatsapp: ms.filter((m) => m.status !== 'SEM_TELEFONE').length,
         receberam: reached.length,
         responderam: responded.length,
-        emAtendimento: ms.filter((m) => m.recordId).length,
+        emAtendimento: ms.filter((m) => m.status === 'PRE_VENDA').length,
+        perderam: ms.filter((m) => m.status === 'PERDEU').length,
         compraram: sold.length,
         vendido: r2(sold.reduce((t, m) => t + (m.saleValue ?? 0), 0)),
         taxaResposta: reached.length ? r2((responded.length / reached.length) * 100) : null,
