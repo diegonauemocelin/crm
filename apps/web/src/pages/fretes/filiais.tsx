@@ -748,7 +748,8 @@ function SswForm({ v, editable, saving, onSave, onRemove }: { v: SswView; editab
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="sw-login">Login da API</Label>
-          <Input id="sw-login" autoComplete="off" value={login} onChange={(e) => setLogin(e.target.value)} disabled={!editable} />
+          <Input id="sw-login" className="lowercase" autoComplete="off" value={login} onChange={(e) => setLogin(e.target.value.toLowerCase())} disabled={!editable} />
+          <p className="text-xs text-muted-foreground">Em minúsculas, como no portal do SSW (em maiúsculas o SSW responde "usuário inválido").</p>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="sw-pass">Senha da API {v.hasPassword && <span className="text-xs text-muted-foreground">••• (mantido; em branco mantém)</span>}</Label>
