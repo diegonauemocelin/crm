@@ -60,7 +60,7 @@ import {
   parseRodonavesToken,
   RODONAVES_DNE_BASE,
   RODONAVES_QUOTE_BASE,
-  rodonavesBody,
+  rodonavesSimBody,
   rodonavesError,
   rodonavesHint,
   rodonavesQuoteObject,
@@ -619,14 +619,14 @@ export class IntegracoesService {
     const base: OnlineQuote = { source: 'RODONAVES', serviceId: 'RODONAVES', carrier: 'Rodonaves', service: 'Rodoviário', price: null, deadlineDays: null, error: null }
     const cnpj = c.cnpj || d.senderDoc
     if (!cnpj) return [{ ...base, error: 'Informe o CNPJ do cliente na integração da Rodonaves ou cadastre o CNPJ da filial de origem.' }]
-    if (!d.recipientDoc) return [{ ...base, error: 'Informe o CPF/CNPJ do destinatário para cotar na Rodonaves.' }]
     const from = d.from.replace(/\D/g, '')
     const to = d.to.replace(/\D/g, '')
     const [originCityId, destCityId] = await Promise.all([this.rodonavesCity(tenantId, c, from), this.rodonavesCity(tenantId, c, to)])
-    const res = await this.rodonavesFetch(tenantId, c, RODONAVES_QUOTE_BASE, '/api/v1/gera-cotacao', {
+    // Simulação: não precisa do destinatário cadastrado na Rodonaves nem dos endereços (a gera-cotacao precisa).
+    const res = await this.rodonavesFetch(tenantId, c, RODONAVES_QUOTE_BASE, '/api/v1/simula-cotacao', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(rodonavesBody({ from, to, originCityId, destCityId, cnpj, recipientDoc: d.recipientDoc, contactName: c.contactName, contactPhone: c.contactPhone }, p)),
+      body: JSON.stringify(rodonavesSimBody({ from, to, originCityId, destCityId, cnpj }, p)),
     })
     const raw = await res.text().catch(() => '')
     let body: unknown = raw
