@@ -243,6 +243,7 @@ export interface ExportMember {
   lastSentAt: Date | null
   sentCount: number
   respondedAt: Date | null
+  replyNote?: string | null
   recordId: string | null
   saleValue: number | null
 }
@@ -258,14 +259,25 @@ export function membersCsv(rows: ExportMember[]): string {
     const br = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(p)
     return br ? `55 ${br[1]} ${br[2]}-${br[3]}` : p.replace(/\D/g, '')
   }
-  const header = ['Código', 'Cliente', 'Vendedor', 'Estado', 'Filial', 'Telefone', 'Tipo de telefone', 'Cadastro', 'Última compra', 'Dias sem comprar', 'Comprou nos 12 meses antes de parar (R$)', 'Situação', 'Primeiro envio', 'Último envio', 'Mensagens enviadas', 'Respondeu em', 'Pré-venda aberta', 'Valor vendido (R$)']
+  const header = ['Código', 'Cliente', 'Vendedor', 'Estado', 'Filial', 'Telefone', 'Tipo de telefone', 'Cadastro', 'Última compra', 'Dias sem comprar', 'Comprou nos 12 meses antes de parar (R$)', 'Situação', 'Primeiro envio', 'Último envio', 'Mensagens enviadas', 'Respondeu em', 'Observação da resposta', 'Pré-venda aberta', 'Valor vendido (R$)']
   const lines = rows.map((m) =>
     [
       m.code, m.name, m.sellerName, m.state, m.branch, phone(m.phone), m.phone ? (m.landline ? 'Fixo' : 'Celular') : '', day(m.registeredAt), day(m.lastSaleAt), m.daysWithoutPurchase ?? '',
-      money(m.revenue360), MEMBER_STATUS[m.status], at(m.firstSentAt), at(m.lastSentAt), m.sentCount, at(m.respondedAt), m.recordId ? 'Sim' : '', money(m.saleValue),
+      money(m.revenue360), MEMBER_STATUS[m.status], at(m.firstSentAt), at(m.lastSentAt), m.sentCount, at(m.respondedAt), m.respondedAt ? '' : (m.replyNote ?? ''), m.recordId ? 'Sim' : '', money(m.saleValue),
     ]
       .map(csvCell)
       .join(';'),
   )
   return '﻿' + [header.join(';'), ...lines].join('\r\n')
+}
+
+const AUTO_REPLY = /(agradece(mos)?( o| pelo| o seu| seu)? (seu )?contato|obrigad[oa] (pelo|por) (seu |entrar em )?contato|em breve (entraremos|retornaremos|responderemos|daremos|um de nossos|nossa equipe|algu[eé]m)|retornaremos (o mais breve|assim que|em breve)|mensagem autom[aá]tica|resposta autom[aá]tica|fora do (nosso )?hor[aá]rio|no momento (n[aã]o )?(estamos|podemos|conseguimos)|hor[aá]rio de atendimento|aguarde,? (que )?(em breve|j[aá])|seja bem[- ]vind[oa]|como podemos (te )?ajudar\?)/i
+
+/**
+ * Resposta automática do WhatsApp Business do cliente ("Agradecemos o contato, em breve retornaremos"): não conta como
+ * resposta. Vale o texto típico ou a resposta em poucos segundos (ninguém lê e responde tão rápido).
+ */
+export function isAutoReply(text: string | null | undefined, secondsAfter: number) {
+  if (secondsAfter >= 0 && secondsAfter < 8) return true
+  return !!text && AUTO_REPLY.test(text)
 }
