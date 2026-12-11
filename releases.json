@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.33",
+      "date": "2026-12-11",
+      "title": "Conciliação do recebido a pagar e parâmetros da tabela",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Fretes › Tabelas: os parâmetros da versão (ICMS, cubagem, CBS/IBS) voltaram a salvar (dava \"O campo reformMode não é aceito aqui\")."
+        },
+        {
+          "type": "correcao",
+          "text": "Fretes › CT-e: frete recebido a pagar (a filial que recebe paga) é conferido pela tabela da filial que paga, com o preço da rota até a cidade de origem, como a transportadora cobra pelo contrato do tomador (ex.: Itajaí → Maravilha pago por Maravilha usa a tabela de Maravilha). Use \"Conciliar pendentes de novo\" para refazer os divergentes."
+        }
+      ]
+    },
+    {
       "version": "3.1.32",
       "date": "2026-12-11",
       "title": "Cotação da Rodonaves sem cadastro do destinatário",
