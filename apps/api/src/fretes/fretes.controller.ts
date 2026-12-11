@@ -296,6 +296,8 @@ class SettingsDto {
   @IsOptional() @IsNumber() cubageFactor?: number
   @IsOptional() @IsBoolean() useCubage?: boolean
   @IsOptional() @nullable @IsNumber() cubageExemptM3?: number | null
+  /** Reforma tributária: AUTO = o CRM soma a CBS e o IBS a partir de 2027; INCLUSO = a tabela já tem os tributos novos. */
+  @IsOptional() @IsIn(['AUTO', 'INCLUSO']) reformMode?: 'AUTO' | 'INCLUSO'
 }
 
 class VersionDto {
