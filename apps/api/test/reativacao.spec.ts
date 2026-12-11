@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { brNumber, fillText, htmlTable, isLandline, matchSeller, membersCsv, memberStatus, nextBusinessTime, parseSheet } from '../src/reativacao/reativacao'
+import { brNumber, fillText, htmlTable, isAutoReply, isLandline, matchSeller, membersCsv, memberStatus, nextBusinessTime, parseSheet } from '../src/reativacao/reativacao'
 
 const TCAR = `<html><body><table>
 <tr><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>Medidas</td></tr>
@@ -73,5 +73,15 @@ describe('membersCsv', () => {
     const line = csv.split('\r\n')[1]!
     expect(line).toContain('Cliente =Teste;Diego;RS;;55 11 98765-4321;Celular;;01/08/2026;131;1.234,50;Respondeu;')
     expect(line.endsWith(';1;;Sim;')).toBe(true)
+  })
+})
+
+describe('isAutoReply', () => {
+  it('reconhece a resposta automática do WhatsApp Business e não confunde com resposta de verdade', () => {
+    expect(isAutoReply('AT&R agradece o seu contato! Em breve, entraremos em contato. Como podemos ajudar?', 60)).toBe(true)
+    expect(isAutoReply('Olá! No momento não estamos disponíveis, retornaremos assim que possível.', 300)).toBe(true)
+    expect(isAutoReply('Bom dia, preciso de um filtro', 3)).toBe(true)
+    expect(isAutoReply('Bom dia, preciso de um filtro de óleo da 320D', 90)).toBe(false)
+    expect(isAutoReply('Obrigado, vou ver o material', 600)).toBe(false)
   })
 })

@@ -269,3 +269,14 @@ export function membersCsv(rows: ExportMember[]): string {
   )
   return '﻿' + [header.join(';'), ...lines].join('\r\n')
 }
+
+const AUTO_REPLY = /(agradece(mos)?( o| pelo| o seu| seu)? (seu )?contato|obrigad[oa] (pelo|por) (seu |entrar em )?contato|em breve (entraremos|retornaremos|responderemos|daremos|um de nossos|nossa equipe|algu[eé]m)|retornaremos (o mais breve|assim que|em breve)|mensagem autom[aá]tica|resposta autom[aá]tica|fora do (nosso )?hor[aá]rio|no momento (n[aã]o )?(estamos|podemos|conseguimos)|hor[aá]rio de atendimento|aguarde,? (que )?(em breve|j[aá])|seja bem[- ]vind[oa]|como podemos (te )?ajudar\?)/i
+
+/**
+ * Resposta automática do WhatsApp Business do cliente ("Agradecemos o contato, em breve retornaremos"): não conta como
+ * resposta. Vale o texto típico ou a resposta em poucos segundos (ninguém lê e responde tão rápido).
+ */
+export function isAutoReply(text: string | null | undefined, secondsAfter: number) {
+  if (secondsAfter >= 0 && secondsAfter < 8) return true
+  return !!text && AUTO_REPLY.test(text)
+}

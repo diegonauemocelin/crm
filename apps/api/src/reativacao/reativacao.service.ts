@@ -12,7 +12,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { ChatService } from '../whatsapp/chat.service'
 import { detectOutgoing, safeFileName, uploadName } from '../whatsapp/envio'
 import { INLINE_MEDIA_MAX_BYTES, MEDIA_MAX_BYTES } from '../whatsapp/mensagens'
-import { daysSince, fillText, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, membersCsv, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
+import { daysSince, fillText, isAutoReply, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, membersCsv, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
 
 const TICK_MS = 30_000
 const SYNC_MS = 10 * 60_000
@@ -508,8 +508,20 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
       const first = m.firstSentAt ?? out._min.sentAt ?? null
       const last = out._max.sentAt && (!m.lastSentAt || out._max.sentAt > m.lastSentAt) ? out._max.sentAt : m.lastSentAt
       if (!first) continue
-      const reply = m.respondedAt ? null : await this.prisma.whatsappMessage.findFirst({ where: { conversationId: { in: ids }, fromMe: false, internal: false, sentAt: { gt: first } }, orderBy: { sentAt: 'asc' }, select: { sentAt: true } })
-      const respondedAt = m.respondedAt ?? reply?.sentAt ?? null
+      // Resposta de verdade: a primeira mensagem do cliente depois do envio que não é resposta automática dele nem
+      // figurinha. Sem pré-venda ainda, confere de novo (corrige quem foi contado pela resposta automática).
+      let respondedAt = m.recordId ? m.respondedAt : null
+      if (!respondedAt) {
+        const [ours, replies] = await Promise.all([
+          this.prisma.whatsappMessage.findMany({ where: { conversationId: { in: ids }, fromMe: true, sentAt: { gte: first } }, orderBy: { sentAt: 'asc' }, select: { sentAt: true }, take: 200 }),
+          this.prisma.whatsappMessage.findMany({ where: { conversationId: { in: ids }, fromMe: false, internal: false, deletedAt: null, type: { not: 'figurinha' }, sentAt: { gt: first } }, orderBy: { sentAt: 'asc' }, select: { sentAt: true, text: true }, take: 30 }),
+        ])
+        const real = replies.find((r) => {
+          const before = ours.filter((o) => o.sentAt <= r.sentAt).at(-1)?.sentAt ?? first
+          return !isAutoReply(r.text, (r.sentAt.getTime() - before.getTime()) / 1000)
+        })
+        respondedAt = real?.sentAt ?? null
+      }
       let recordId = m.recordId
       if (!recordId && respondedAt) {
         const rec = await this.prisma.serviceRecord.findFirst({ where: { tenantId: m.tenantId, leadId: m.leadId!, kind: 'PRE_VENDAS', deletedAt: null, createdAt: { gte: new Date(first.getTime() - 3_600_000) } }, orderBy: { createdAt: 'asc' }, select: { id: true } })
