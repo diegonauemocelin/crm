@@ -198,7 +198,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     const recordIds = members.map((m) => m.recordId).filter((x): x is string => !!x)
     const leadIds = members.map((m) => m.leadId).filter((x): x is string => !!x)
     const [records, leads] = await Promise.all([
-      recordIds.length ? this.prisma.serviceRecord.findMany({ where: { tenantId, id: { in: recordIds } }, select: { id: true, saleStatus: true, saleValue: true, code: true } }) : [],
+      recordIds.length ? this.prisma.serviceRecord.findMany({ where: { tenantId, id: { in: recordIds } }, select: { id: true, saleStatus: true, saleValue: true } }) : [],
       leadIds.length ? this.prisma.lead.findMany({ where: { tenantId, id: { in: leadIds } }, select: { id: true, phone: true } }) : [],
     ])
     return members.map((m) => {
@@ -213,7 +213,6 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         landline: isLandline(phone),
         // Telefone fixo conta como sem WhatsApp (não entra no envio).
         status: memberStatus({ phone: isLandline(phone) ? null : phone, firstSentAt: m.firstSentAt, respondedAt: m.respondedAt, recordId: m.recordId, sold }),
-        recordCode: rec?.code ?? null,
         saleValue: sold && rec?.saleValue !== null && rec?.saleValue !== undefined ? Number(rec.saleValue) : null,
       }
     })
@@ -372,7 +371,10 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     if (this.busy) return
     this.busy = true
     try {
-      if (!nextBusinessTime()) await this.sendBatch()
+      if (!nextBusinessTime()) {
+        await this.flows.restoreWaGaps()
+        await this.sendBatch()
+      }
       if (Date.now() - this.lastSync > SYNC_MS) {
         this.lastSync = Date.now()
         await this.sync()

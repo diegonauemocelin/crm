@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.28",
+      "date": "2026-12-11",
+      "title": "Correção da tela de Reativação",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Reativação de clientes: a tela voltou a abrir quando algum cliente da lista já está em pré-venda (dava \"Erro inesperado no servidor\"); o link \"ver pré-venda\" abre a pré-venda."
+        },
+        {
+          "type": "melhoria",
+          "text": "WhatsApp automático (fluxos e reativação): depois de reiniciar ou atualizar o sistema, o intervalo entre as mensagens de cada número continua contando da última mensagem enviada, em vez de começar do zero."
+        }
+      ]
+    },
+    {
       "version": "3.1.27",
       "date": "2026-12-10",
       "title": "Reativação programada e lista para baixar, e-mails incorretos e descadastros nos leads",

@@ -342,6 +342,29 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     return this.waNext.get(numberId) ?? 0
   }
 
+  /**
+   * Depois de reiniciar ou atualizar o sistema: o intervalo de cada número volta a contar da última mensagem automática
+   * enviada (gravada no chat), para a fila não mandar a próxima na hora só porque o servidor reiniciou.
+   */
+  private waRestored: Promise<void> | null = null
+  restoreWaGaps() {
+    this.waRestored ??= this.loadWaGaps().catch((e: unknown) => this.logger.warn(`Intervalo do WhatsApp: ${(e as Error).message}`))
+    return this.waRestored
+  }
+
+  private async loadWaGaps() {
+    const rows = await this.prisma.$queryRaw<{ numberId: string; tenantId: string; at: Date }[]>`
+      SELECT c."numberId", c."tenantId", max(m."sentAt") AS at
+      FROM whatsapp_messages m JOIN whatsapp_conversations c ON c.id = m."conversationId"
+      WHERE m."fromMe" AND m."sentAt" > now() - interval '3 hours' AND (m."sentByName" LIKE 'Automação%' OR m."sentByName" LIKE 'Reativação%')
+      GROUP BY c."numberId", c."tenantId"`
+    for (const r of rows) {
+      const gap = await this.waGap(r.tenantId)
+      const next = new Date(r.at).getTime() + Math.round((gap.min + Math.random() * (gap.max - gap.min)) * 60_000)
+      if (next > (this.waNext.get(r.numberId) ?? 0)) this.waNext.set(r.numberId, next)
+    }
+  }
+
   /** Marca que o número acabou de mandar uma mensagem automática: a próxima espera o intervalo (aleatório). */
   async waUsed(tenantId: string, numberId: string) {
     const gap = await this.waGap(tenantId)
@@ -403,6 +426,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       const rates = new Map<string, number>()
       for (const tenantId of tenants) rates.set(tenantId, (await this.email.config(tenantId)).ratePerMinute || 60)
       this.emailBudget = Math.max(1, Math.ceil(Math.min(...[...rates.values(), 60]) / (60_000 / TICK_MS)))
+      await this.restoreWaGaps()
       await this.exitOnReplies()
       await this.exitOnEmailBlocked()
       await this.runDue()
