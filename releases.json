@@ -2,6 +2,29 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.31",
+      "date": "2026-12-11",
+      "title": "Proteção do número na reativação",
+      "changes": [
+        {
+          "type": "seguranca",
+          "text": "Reativação de clientes: limites de envio por número (padrão 15 mensagens por dia, com 8 a 20 minutos entre elas), ajustáveis em \"Limites de envio\"; o que passar do limite fica para o próximo dia útil."
+        },
+        {
+          "type": "seguranca",
+          "text": "Reativação de clientes: a fila pausa sozinha depois de 3 erros seguidos no envio (número desconectado ou restrito) e mostra o motivo."
+        },
+        {
+          "type": "melhoria",
+          "text": "Reativação de clientes: o anexo vai só para quem já respondeu; para os outros, vai só o texto (arquivo na primeira mensagem gera denúncia)."
+        },
+        {
+          "type": "novo",
+          "text": "Reativação de clientes: opção \"responda SAIR\" no fim da mensagem; quem responde SAIR sai da lista e não recebe mais envios nem fluxos da reativação."
+        }
+      ]
+    },
+    {
       "version": "3.1.30",
       "date": "2026-12-11",
       "title": "Reativação ignora resposta automática e conversa arquivada",
