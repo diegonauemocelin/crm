@@ -133,6 +133,8 @@ export interface QuoteResult {
   pickupMode?: 'COLETA' | 'DESPACHO'
   /** Campanha de frete que vale para esta opção: o que cobrar do cliente em vez do total da tabela. */
   campaign?: { id: string; name: string; mode?: string; label: string; customerPrice: number; discount: number } | null
+  /** Lista de cidades atendidas: destino só com retirada na base (endereço em contact) e a observação da transportadora. */
+  cityInfo?: { pickupOnly: boolean; base: string | null; contact: string | null; note: string | null } | null
   /** Despacho pago a um prestador (somado ao total da cotação, fora da conciliação do CT-e). */
   dropOff?: { cost: number; provider: string | null } | null
 }
@@ -983,6 +985,21 @@ export class CotacaoService {
    * Transportadoras (das marcadas "só cidades atendidas") que não atendem o destino: têm lista de cidades e a cidade não
    * está nela. Sem lista importada, não bloqueia (seria bloquear tudo por falta de cadastro).
    */
+  /** Informação da lista de cidades atendidas para o destino em cada opção (somente retirada, base, observação). */
+  private async cityInfo(results: QuoteResult[], crmCarriers: { id: string; name: string }[], p: { destCity: string | null; destUf: string | null }) {
+    const key = cityKey(p.destCity)
+    if (!key || !p.destUf) return
+    const idOf = (r: QuoteResult) => r.carrierId || carrierIdByName(crmCarriers, r.carrierName) || ''
+    const ids = [...new Set(results.map(idOf).filter(Boolean))]
+    if (!ids.length) return
+    const regions = await this.prisma.freightCarrierRegion.findMany({ where: { carrierId: { in: ids }, uf: p.destUf, cityKey: key }, select: { carrierId: true, code: true, pickup: true, contact: true, note: true } })
+    for (const r of results) {
+      const reg = regions.find((x) => x.carrierId === idOf(r))
+      if (!reg || (reg.pickup !== false && !reg.note)) continue
+      r.cityInfo = { pickupOnly: reg.pickup === false, base: reg.code || null, contact: reg.contact, note: reg.note }
+    }
+  }
+
   private async notServed(carrierIds: string[], p: { destCity: string | null; destUf: string | null }) {
     const ids = [...new Set(carrierIds)]
     if (!ids.length || !p.destUf) return new Set<string>()
@@ -1091,6 +1108,8 @@ export class CotacaoService {
         r.total = Math.round((r.total + cost) * 100) / 100
       }
     }
+    // Lista de cidades atendidas da transportadora: somente retirada (e onde) e a observação dela para a cidade.
+    await this.step('cidades atendidas', this.cityInfo(results, crmCarriers, p))
     // Campanhas de frete (Logística e Fretes › Campanhas): quanto cobrar do cliente em cada opção.
     const campaigns = (await this.step('campanhas de frete', this.campaigns(user.tenantId))).filter((c) => c.active)
     if (campaigns.length) {

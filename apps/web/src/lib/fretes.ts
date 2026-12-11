@@ -184,6 +184,8 @@ export interface QuoteResult {
   pickupMode?: 'COLETA' | 'DESPACHO'
   /** Despacho pago a um prestador, já somado ao total. */
   dropOff?: { cost: number; provider: string | null } | null
+  /** Lista de cidades atendidas: destino só com retirada (onde retirar) e a observação da transportadora para a cidade. */
+  cityInfo?: { pickupOnly: boolean; base: string | null; contact: string | null; note: string | null } | null
   /** Campanha de frete que vale para esta opção: quanto cobrar do cliente. */
   campaign?: { id: string; name: string; mode?: string; label: string; customerPrice: number; discount: number } | null
   /** Cotação online (API do Melhor Envio ou dos Correios): não tem tabela no CRM e não vira opção escolhida. */

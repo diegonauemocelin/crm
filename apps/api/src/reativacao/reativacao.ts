@@ -171,13 +171,16 @@ export const MEMBER_STATUS = {
   ENVIADO: 'Enviado, sem resposta',
   RESPONDEU: 'Respondeu',
   PRE_VENDA: 'Em atendimento',
+  PERDEU: 'Perdida',
   VENDEU: 'Comprou',
 } as const
 export type MemberStatus = keyof typeof MEMBER_STATUS
 
 /** Situação do cliente na reativação (a mais avançada). */
-export function memberStatus(m: { phone: string | null; leadPhone?: string | null; firstSentAt: Date | null; respondedAt: Date | null; recordId: string | null; sold?: boolean }): MemberStatus {
+export function memberStatus(m: { phone: string | null; leadPhone?: string | null; firstSentAt: Date | null; respondedAt: Date | null; recordId: string | null; sold?: boolean; lost?: boolean }): MemberStatus {
   if (m.sold) return 'VENDEU'
+  // Pré-venda finalizada como perdida: sai de "em atendimento".
+  if (m.lost) return 'PERDEU'
   if (m.recordId) return 'PRE_VENDA'
   if (m.respondedAt) return 'RESPONDEU'
   if (m.firstSentAt) return 'ENVIADO'

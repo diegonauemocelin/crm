@@ -31,6 +31,24 @@ export function instanceSettings(fullHistory: boolean) {
   }
 }
 
+/**
+ * Texto do erro do serviço de WhatsApp. A recusa de envio para número que não tem WhatsApp vem como
+ * { message: [{ exists: false, number }] }: vira "o número ... não tem WhatsApp".
+ */
+export function evolutionErrorText(raw: unknown): string {
+  const one = (v: unknown): string => {
+    if (typeof v === 'string') return v
+    if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>
+      if (o.exists === false) return `o número ${String(o.number ?? o.jid ?? '').replace(/@.*/, '')} não tem WhatsApp`.replace('número  não', 'número não')
+      if (typeof o.message === 'string') return o.message
+      if (Array.isArray(o.message)) return o.message.map(one).join('; ')
+    }
+    return JSON.stringify(v ?? '')
+  }
+  return Array.isArray(raw) ? raw.map(one).join('; ') : one(raw)
+}
+
 export class EvolutionError extends Error {
   constructor(
     message: string,
@@ -206,9 +224,8 @@ export class EvolutionClient {
     }
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
     if (!res.ok) {
-      const raw = data?.response ?? data?.message ?? data?.error
-      const msg = Array.isArray((raw as { message?: unknown })?.message) ? ((raw as { message: unknown[] }).message.join('; ')) : typeof raw === 'string' ? raw : JSON.stringify(raw ?? '')
-      throw new EvolutionError(`O serviço de WhatsApp recusou (${res.status}): ${String(msg).slice(0, 200)}`, res.status)
+      const msg = evolutionErrorText(data?.response ?? data?.message ?? data?.error)
+      throw new EvolutionError(`O serviço de WhatsApp recusou (${res.status}): ${msg.slice(0, 200)}`, res.status)
     }
     return data as T
   }
