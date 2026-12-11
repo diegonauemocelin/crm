@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decimalText, dhlRatesQuery, nextBusinessDay, parseDhlRates, parseRodonaves, parseRodonavesCity, parseRodonavesToken, rodonavesBody, rodonavesHint, rodonavesTokenForm, braspressBody, jadlogBody, jadlogWeight, parseJadlog, correiosDeclaredService, correiosPriceQuery, melhorEnvioBody, packageOf, parseBraspress, parseCorreiosDeadline, parseCorreiosPrice, parseMelhorEnvio } from '../src/fretes/integracoes'
+import { decimalText, dhlRatesQuery, nextBusinessDay, parseDhlRates, parseRodonaves, parseRodonavesCity, parseRodonavesToken, rodonavesBody, rodonavesHint, rodonavesSimBody, rodonavesTokenForm, braspressBody, jadlogBody, jadlogWeight, parseJadlog, correiosDeclaredService, correiosPriceQuery, melhorEnvioBody, packageOf, parseBraspress, parseCorreiosDeadline, parseCorreiosPrice, parseMelhorEnvio } from '../src/fretes/integracoes'
 
 describe('fretes: cotação online (Melhor Envio, Correios, Braspress)', () => {
   const pkg = packageOf({ realWeight: 3.5, volumes: [{ quantity: 2, height: 10, width: 20, length: 30 }] }, 1500)
@@ -75,6 +75,9 @@ describe('fretes: cotação online (Rodonaves e DHL Express)', () => {
     expect(parseRodonavesToken({ error: 'invalid_grant' })).toBeNull()
     expect(parseRodonavesCity({ Id: 4521, Description: 'MARAVILHA', IbgeCityCode: 4210506 })).toBe(4521)
     expect(parseRodonavesCity({})).toBeNull()
+    const sim = rodonavesSimBody({ from: '89874-000', to: '01001-000', originCityId: 1, destCityId: 2, cnpj: '01.704.079/0001-00' }, pkg)
+    expect(sim).toMatchObject({ OriginZipCode: '89874000', DestinationCityId: 2, TotalWeight: 12.5, EletronicInvoiceValue: 2350.5, CustomerTaxIdRegistration: '01704079000100', TotalPackages: 1 })
+    expect(sim).not.toHaveProperty('ReceiverCpfcnp')
     const b = rodonavesBody({ from: '89874-000', to: '01001-000', originCityId: 1, destCityId: 2, cnpj: '01.704.079/0001-00', recipientDoc: '123.456.789-09', contactName: 'Fulano', contactPhone: '(49) 3664-0888' }, pkg)
     expect(b).toMatchObject({ OriginZipCode: '89874000', OriginCityId: 1, DestinationZipCode: '01001000', DestinationCityId: 2, TotalWeight: 12.5, EletronicInvoiceValue: 2350.5, CustomerTaxIdRegistration: '01704079000100', ReceiverCpfcnp: '12345678909', ContactPhoneNumber: '4936640888', TotalPackages: 1 })
     expect(b.Packs[0]).toEqual({ AmountPackages: 1, Weight: 12.5, Length: 50, Height: 30, Width: 40 })

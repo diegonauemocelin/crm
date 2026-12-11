@@ -629,7 +629,7 @@ function RodonavesForm({ v, editable, saving, onSave }: { v: NonNullable<OnlineV
         <StatusBadge enabled={v.enabled} configured={v.hasPassword} />
       </div>
       <p className="text-xs text-muted-foreground">
-        Acesso à API pedido na filial de vínculo da Rodonaves, com os recursos de cotação e de CEP (usuário e senha da API, não o login do portal). Cada cotação gera um protocolo no sistema da Rodonaves. Precisa do CPF/CNPJ do destinatário na cotação; a API não informa o prazo.
+        Acesso à API pedido na filial de vínculo da Rodonaves, com os recursos de cotação e de CEP (usuário e senha da API, não o login do portal). A cotação é uma simulação (não precisa do destinatário cadastrado na Rodonaves nem dos endereços); a API não informa o prazo.
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">
