@@ -42,6 +42,8 @@ describe('reativação: situação, horário e texto', () => {
     expect(memberStatus({ phone: '+5549999990000', firstSentAt: at, respondedAt: null, recordId: null })).toBe('ENVIADO')
     expect(memberStatus({ phone: '+5549999990000', firstSentAt: at, respondedAt: at, recordId: null })).toBe('RESPONDEU')
     expect(memberStatus({ phone: '+5549999990000', firstSentAt: at, respondedAt: at, recordId: 'r', sold: true })).toBe('VENDEU')
+    expect(memberStatus({ phone: '+5549999990000', firstSentAt: at, respondedAt: at, recordId: 'r', lost: true })).toBe('PERDEU')
+    expect(memberStatus({ phone: '+5549999990000', firstSentAt: at, respondedAt: at, recordId: 'r' })).toBe('PRE_VENDA')
   })
 
   it('só envia de segunda a sexta, das 8h às 18h (Brasília)', () => {

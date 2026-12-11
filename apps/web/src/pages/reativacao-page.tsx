@@ -21,13 +21,14 @@ import { useAuth } from '@/lib/auth'
 import { dateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-type Status = 'SEM_TELEFONE' | 'NAO_ENVIADO' | 'ENVIADO' | 'RESPONDEU' | 'PRE_VENDA' | 'VENDEU'
+type Status = 'SEM_TELEFONE' | 'NAO_ENVIADO' | 'ENVIADO' | 'RESPONDEU' | 'PRE_VENDA' | 'PERDEU' | 'VENDEU'
 const STATUS: Record<Status, { label: string; cls: string }> = {
   SEM_TELEFONE: { label: 'Sem WhatsApp', cls: 'text-muted-foreground' },
   NAO_ENVIADO: { label: 'Não enviado', cls: 'border-sky-500/40 text-sky-700 dark:text-sky-300' },
   ENVIADO: { label: 'Enviado, sem resposta', cls: 'border-amber-500/50 text-amber-700 dark:text-amber-300' },
   RESPONDEU: { label: 'Respondeu', cls: 'border-violet-500/40 text-violet-700 dark:text-violet-300' },
   PRE_VENDA: { label: 'Em atendimento', cls: 'border-violet-500/40 text-violet-700 dark:text-violet-300' },
+  PERDEU: { label: 'Perdida', cls: 'border-red-500/40 text-red-700 dark:text-red-400' },
   VENDEU: { label: 'Comprou', cls: 'border-[#006300]/40 text-[#006300] dark:text-[#0ca30c]' },
 }
 const KINDS = { CONSUMIDOR: 'Consumidor final', REVENDA: 'Revenda', OUTRO: 'Outro' } as const
@@ -38,6 +39,7 @@ interface Funnel {
   receberam: number
   responderam: number
   emAtendimento: number
+  perderam: number
   compraram: number
   vendido: number
   taxaResposta: number | null
@@ -160,14 +162,15 @@ function FunnelTiles({ f }: { f: Funnel }) {
     ['Receberam mensagem', f.receberam.toLocaleString('pt-BR')],
     ['Responderam', f.responderam.toLocaleString('pt-BR'), `taxa de resposta ${pct(f.taxaResposta)}`],
     ['Em atendimento', f.emAtendimento.toLocaleString('pt-BR'), 'pré-vendas abertas'],
+    ['Perdidas', f.perderam.toLocaleString('pt-BR'), 'pré-vendas finalizadas sem venda'],
     ['Voltaram a comprar', f.compraram.toLocaleString('pt-BR'), `${brl(f.vendido)} vendidos`],
   ]
   return (
-    <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
+    <div className="grid gap-3 sm:grid-cols-4 xl:grid-cols-7">
       {tiles.map(([label, value, hint], i) => (
-        <div key={label} className={cn('rounded-lg border p-3', i === 5 && 'border-[#006300]/40')}>
+        <div key={label} className={cn('rounded-lg border p-3', i === 6 && 'border-[#006300]/40', i === 5 && f.perderam > 0 && 'border-red-500/40')}>
           <p className="text-xs text-muted-foreground">{label}</p>
-          <p className={cn('text-2xl font-semibold tabular-nums', i === 5 && 'text-[#006300] dark:text-[#0ca30c]')}>{value}</p>
+          <p className={cn('text-2xl font-semibold tabular-nums', i === 6 && 'text-[#006300] dark:text-[#0ca30c]', i === 5 && f.perderam > 0 && 'text-red-600 dark:text-red-400')}>{value}</p>
           {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
         </div>
       ))}
@@ -196,6 +199,7 @@ function ListCard({ l, creatable, onSend, onFlow, onImport, onOpen }: { l: ListR
     ['Receberam', l.receberam],
     ['Responderam', l.responderam],
     ['Em atendimento', l.emAtendimento],
+    ['Perderam', l.perderam],
     ['Compraram', l.compraram],
   ]
   return (
@@ -410,6 +414,7 @@ function Sellers({ rows }: { rows: (Funnel & { seller: string })[] }) {
           <TableHead className="text-right">Responderam</TableHead>
           <TableHead className="text-right">Taxa</TableHead>
           <TableHead className="text-right">Em atendimento</TableHead>
+          <TableHead className="text-right">Perderam</TableHead>
           <TableHead className="text-right">Compraram</TableHead>
           <TableHead className="text-right">Vendido</TableHead>
         </TableRow>
@@ -424,6 +429,7 @@ function Sellers({ rows }: { rows: (Funnel & { seller: string })[] }) {
             <TableCell className="text-right tabular-nums">{s.responderam}</TableCell>
             <TableCell className="text-right tabular-nums">{pct(s.taxaResposta)}</TableCell>
             <TableCell className="text-right tabular-nums">{s.emAtendimento}</TableCell>
+            <TableCell className="text-right tabular-nums">{s.perderam}</TableCell>
             <TableCell className="text-right tabular-nums">{s.compraram}</TableCell>
             <TableCell className="text-right tabular-nums">{brl(s.vendido)}</TableCell>
           </TableRow>
@@ -634,7 +640,7 @@ function ImportDialog({ lists, listId, onClose }: { lists: ListRow[]; listId?: s
   )
 }
 
-const SEND_PICK: Status[] = ['NAO_ENVIADO', 'ENVIADO', 'RESPONDEU', 'PRE_VENDA', 'VENDEU']
+const SEND_PICK: Status[] = ['NAO_ENVIADO', 'ENVIADO', 'RESPONDEU', 'PRE_VENDA', 'PERDEU', 'VENDEU']
 
 const ATTACH_LABEL = { image: 'foto', video: 'vídeo', document: 'documento' } as const
 type Attachment = { id: string; fileName: string; kind: keyof typeof ATTACH_LABEL; size: number }

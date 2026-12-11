@@ -1849,6 +1849,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                       )}
                     </div>
                   </div>
+                  <CityInfoNote info={r.cityInfo} />
 
                   {isOk ? (
                     <>
@@ -1969,6 +1970,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                           {r.versionNumber ? ` · v${r.versionNumber}` : ''}
                           {r.validUntil ? ` · vale até ${dayBr(r.validUntil)}` : ''}
                         </p>
+                        <CityInfoNote info={r.cityInfo} compact />
                         {first && !showAll && (others > 0 || moreOf.has(r.carrierId)) && (
                           <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline print:hidden" onClick={() => toggleMore(r.carrierId)}>
                             {moreOf.has(r.carrierId) ? 'Mostrar só a melhor desta transportadora' : `+${others} ${others === 1 ? 'outra tabela' : 'outras tabelas'} desta transportadora`}
@@ -2591,6 +2593,23 @@ function BatchQuote({ defaultUnit, onClose }: { defaultUnit: string; onClose: ()
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Aviso da lista de cidades atendidas: destino só com retirada (onde retirar) e a observação da transportadora. */
+function CityInfoNote({ info, compact }: { info?: QuoteResult['cityInfo']; compact?: boolean }) {
+  if (!info) return null
+  return (
+    <div className={cn('rounded-md border border-amber-400/60 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200', compact ? 'mt-1 px-2 py-1 text-[11px]' : 'mt-3 px-3 py-2 text-xs')}>
+      {info.pickupOnly && (
+        <p className="font-semibold">
+          <MapPinIcon className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
+          Somente retirada{info.base ? ` · o cliente retira em ${info.base}` : ''}
+        </p>
+      )}
+      {info.pickupOnly && info.contact && <p className={compact ? 'truncate' : undefined} title={info.contact}>{info.contact}</p>}
+      {info.note && <p className={cn(info.pickupOnly && 'mt-0.5')}>Obs. da transportadora: {info.note}</p>}
+    </div>
   )
 }
 
