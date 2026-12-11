@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.35",
+      "date": "2026-12-11",
+      "title": "Prazo das cidades com preço próprio e login do SSW",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Fretes › Cotação: cidade com preço próprio na tabela (sem prazo na planilha) passa a mostrar o prazo da lista de cidades atendidas da transportadora (ex.: Expresso São Miguel); vale também para as tabelas já publicadas."
+        },
+        {
+          "type": "melhoria",
+          "text": "Fretes › Filiais e integrações › SSW: o login da API é salvo e enviado sempre em minúsculas (em maiúsculas o SSW responde \"usuário inválido\"), com aviso na tela."
+        }
+      ]
+    },
+    {
       "version": "3.1.34",
       "date": "2026-12-11",
       "title": "Preço e prazo da Rodonaves na cotação",
