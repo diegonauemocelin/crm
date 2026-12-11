@@ -75,6 +75,10 @@ describe('fretes: cotação online (Rodonaves e DHL Express)', () => {
     expect(parseRodonavesToken({ error: 'invalid_grant' })).toBeNull()
     expect(parseRodonavesCity({ Id: 4521, Description: 'MARAVILHA', IbgeCityCode: 4210506 })).toBe(4521)
     expect(parseRodonavesCity({})).toBeNull()
+    // simula-cotacao: preço em Value, prazo em DeliveryTime (formato visto na resposta real).
+    expect(parseRodonaves({ Value: 245.37, DeliveryTime: 4, ProtocolNumber: '', Message: null, Cubed: 0 })).toMatchObject({ price: 245.37, deadlineDays: 4, error: null })
+    expect(parseRodonaves({ Value: '1.245,90', DeliveryTime: '6 dias' })).toMatchObject({ price: 1245.9, deadlineDays: 6 })
+    expect(parseRodonaves({ Value: 0, Message: 'Destino não atendido' })).toMatchObject({ price: 0, error: 'Destino não atendido' })
     const sim = rodonavesSimBody({ from: '89874-000', to: '01001-000', originCityId: 1, destCityId: 2, cnpj: '01.704.079/0001-00' }, pkg)
     expect(sim).toMatchObject({ OriginZipCode: '89874000', DestinationCityId: 2, TotalWeight: 12.5, EletronicInvoiceValue: 2350.5, CustomerTaxIdRegistration: '01704079000100', TotalPackages: 1 })
     expect(sim).not.toHaveProperty('ReceiverCpfcnp')
@@ -89,7 +93,7 @@ describe('fretes: cotação online (Rodonaves e DHL Express)', () => {
     expect(decimalText('R$ 45,9')).toBe(45.9)
     expect(decimalText(99.999)).toBe(100)
     expect(decimalText('')).toBeNull()
-    expect(parseRodonaves({ FreightValue: '1.234,56', ProtocolId: 778899, Status: 'OK' })).toEqual({ price: 1234.56, protocol: '778899', error: null })
+    expect(parseRodonaves({ FreightValue: '1.234,56', ProtocolId: 778899, Status: 'OK' })).toEqual({ price: 1234.56, protocol: '778899', deadlineDays: null, error: null })
     expect(parseRodonaves({ FreightValue: 210.4 })).toMatchObject({ price: 210.4, error: null })
     expect(parseRodonaves({ Message: 'CEP de destino não atendido' })).toMatchObject({ price: null, error: 'CEP de destino não atendido' })
   })
@@ -141,7 +145,7 @@ describe('Rodonaves: destinatário fora da base', () => {
 
 describe('Rodonaves: formatos da resposta', () => {
   it('lê freightValue em minúsculas, dentro de Data ou numa lista', () => {
-    expect(parseRodonaves({ freightValue: '123,45', protocolId: 9 })).toEqual({ price: 123.45, protocol: '9', error: null })
+    expect(parseRodonaves({ freightValue: '123,45', protocolId: 9 })).toEqual({ price: 123.45, protocol: '9', deadlineDays: null, error: null })
     expect(parseRodonaves({ Data: { FreightValue: 50.1, ProtocolId: 1 } }).price).toBe(50.1)
     expect(parseRodonaves([{ freightvalue: '1.234,56' }]).price).toBe(1234.56)
     expect(parseRodonaves({ status: 'x' }).error).toBe('Sem preço para este envio.')
