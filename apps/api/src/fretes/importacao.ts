@@ -481,12 +481,16 @@ export function parseRows(rows: unknown[][], mapping: ColumnMap[], firstLine: nu
   const explicit = new Set(rules.filter((r) => !fromRegion.has(r) && r.cityKey && r.cepStart === null).map((r) => `${r.uf ?? ''}|${r.cityKey}`))
   let overridden = 0
   const overriddenCities = new Set<string>()
+  const regionDeadline = new Map<string, number>()
   rules = rules.filter((r) => {
     if (!fromRegion.has(r) || !explicit.has(`${r.uf ?? ''}|${r.cityKey}`)) return true
     overridden++
     overriddenCities.add(`${r.city}/${r.uf}`)
+    if (r.deadlineDays !== null && r.deadlineDays !== undefined) regionDeadline.set(`${r.uf ?? ''}|${r.cityKey}`, r.deadlineDays)
     return false
   })
+  // A linha da cidade sem prazo fica com o prazo da lista de cidades atendidas (o mesmo que a região teria).
+  for (const r of rules) if ((r.deadlineDays === null || r.deadlineDays === undefined) && !fromRegion.has(r) && regionDeadline.has(`${r.uf ?? ''}|${r.cityKey}`)) r.deadlineDays = regionDeadline.get(`${r.uf ?? ''}|${r.cityKey}`)!
   if (overridden) push({ line: 0, level: 'alerta', message: `${overriddenCities.size.toLocaleString('pt-BR')} cidade(s) com preço próprio na planilha também estavam numa região: vale o preço próprio (${[...overriddenCities].slice(0, 5).join(', ')}${overriddenCities.size > 5 ? '...' : ''}).` })
 
   // Duplicidades: mesmo destino e mesma faixa de peso. Vale a primeira; as outras são rejeitadas.
