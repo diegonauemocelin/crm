@@ -2,6 +2,25 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.29",
+      "date": "2026-12-11",
+      "title": "Somente retirada na cotação e pré-venda perdida na reativação",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Fretes › Cotação: aviso em amarelo em todas as transportadoras quando o destino é somente retirada (com a cidade e o endereço onde o cliente retira) e a observação da transportadora para a cidade, da lista de cidades atendidas."
+        },
+        {
+          "type": "novo",
+          "text": "Reativação de clientes: pré-venda finalizada como perdida aparece como \"Perdida\" (antes ficava em atendimento), com a métrica Perdidas no painel, nas listas e por vendedor, e a opção de enviar mensagem só para elas."
+        },
+        {
+          "type": "correcao",
+          "text": "WhatsApp: os erros de envio mostram o motivo (antes aparecia \"[object Object]\"); número sem WhatsApp aparece como tal e, na reativação, conta como pulado."
+        }
+      ]
+    },
+    {
       "version": "3.1.28",
       "date": "2026-12-11",
       "title": "Correção da tela de Reativação",
