@@ -285,7 +285,8 @@ export class IntegracoesService {
       const x = d.ssw
       if (x.name !== undefined) sw.name = x.name.trim().slice(0, 60) || DEFAULT_SSW.name
       if (x.domain !== undefined) sw.domain = x.domain.trim().toUpperCase().slice(0, 10)
-      if (x.login !== undefined) sw.login = x.login.trim().slice(0, 60)
+      // O SSW só aceita o login em minúsculas ("USAPARTS" dá "Usuario invalido"; "usaparts" funciona).
+      if (x.login !== undefined) sw.login = x.login.trim().toLowerCase().slice(0, 60)
       if (x.password !== undefined) sw.passwordEnc = x.password && x.password.trim() ? encrypt(x.password.trim()) : null
       if (x.cnpj !== undefined) sw.cnpj = x.cnpj.replace(/\D/g, '').slice(0, 14)
       if (x.goods !== undefined) sw.goods = Number.isInteger(x.goods) && x.goods > 0 && x.goods < 100000 ? x.goods : 1
@@ -494,7 +495,7 @@ export class IntegracoesService {
     const res = await fetch(SSW_QUOTE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: `"${SSW_QUOTE_ACTION}"` },
-      body: sswQuoteEnvelope({ domain: c.domain, login: c.login, password: decrypt(c.passwordEnc!), cnpj, goods: c.goods }, d, p),
+      body: sswQuoteEnvelope({ domain: c.domain, login: c.login.trim().toLowerCase(), password: decrypt(c.passwordEnc!), cnpj, goods: c.goods }, d, p),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     const text = await res.text().catch(() => '')
