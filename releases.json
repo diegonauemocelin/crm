@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.34",
+      "date": "2026-12-11",
+      "title": "Preço e prazo da Rodonaves na cotação",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Fretes › Cotação: a Rodonaves volta a mostrar o preço (dava \"Sem preço para este envio\") e passa a mostrar também o prazo, lidos da simulação da API."
+        }
+      ]
+    },
+    {
       "version": "3.1.33",
       "date": "2026-12-11",
       "title": "Conciliação do recebido a pagar e parâmetros da tabela",
