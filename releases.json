@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.30",
+      "date": "2026-12-11",
+      "title": "Reativação ignora resposta automática e conversa arquivada",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Reativação de clientes: a resposta automática do WhatsApp Business do cliente (ex.: \"agradecemos o contato, em breve retornaremos\") não conta como resposta nem abre pré-venda."
+        },
+        {
+          "type": "melhoria",
+          "text": "Reativação de clientes: conversa arquivada ou marcada \"não precisa responder\" no chat, sem resposta da equipe, não conta como resposta; o motivo aparece na lista de clientes e no Baixar lista."
+        }
+      ]
+    },
+    {
       "version": "3.1.29",
       "date": "2026-12-11",
       "title": "Somente retirada na cotação e pré-venda perdida na reativação",
