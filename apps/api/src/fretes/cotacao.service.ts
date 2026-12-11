@@ -717,7 +717,14 @@ export class CotacaoService {
     base.components = res.components
     base.warnings.push(...res.warnings)
     if (!res.ok) return { ...base, status: match.exceeded ? 'FORA_FAIXA' : 'ERRO', reason: res.error }
-    const deadline = r.deadlineDays === null ? null : r.deadlineDays + (t.dispatchDays ?? 0)
+    // Regra sem prazo (ex.: cidade com preço próprio na planilha, sem a coluna de prazo): vale o prazo da lista de
+    // cidades atendidas da transportadora para o destino.
+    let days = r.deadlineDays
+    if (days === null && p.destUf && cityKey(p.destCity)) {
+      const reg = await this.prisma.freightCarrierRegion.findFirst({ where: { carrierId: t.carrierId, uf: p.destUf, cityKey: cityKey(p.destCity)!, deadlineDays: { not: null } }, select: { deadlineDays: true }, orderBy: { deadlineDays: 'asc' } })
+      days = reg?.deadlineDays ?? null
+    }
+    const deadline = days === null ? null : days + (t.dispatchDays ?? 0)
     return {
       ...base,
       total: res.total,
