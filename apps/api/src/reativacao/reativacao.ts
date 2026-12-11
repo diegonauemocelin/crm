@@ -281,3 +281,31 @@ export function isAutoReply(text: string | null | undefined, secondsAfter: numbe
   if (secondsAfter >= 0 && secondsAfter < 8) return true
   return !!text && AUTO_REPLY.test(text)
 }
+
+/** Linha de saída no fim da mensagem: quem responde SAIR não recebe mais (reduz denúncias de spam). */
+export const OPT_OUT_LINE = 'Se não quiser mais receber estas mensagens, responda SAIR.'
+
+/** O cliente pediu para não receber mais ("SAIR", "parar", "não quero mais receber"...). */
+export function isOptOut(text: string | null | undefined) {
+  const t = (text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/[.!]+$/, '')
+  return /^(sair|parar|pare|stop|cancelar|remover|descadastrar|nao quero( mais)?( receber)?( mensagens?)?|nao envie mais|nao mande mais)$/.test(t)
+}
+
+/** Limites dos envios de reativação por número: mensagens por dia e intervalo (minutos) entre elas. */
+export interface ReactivationLimits {
+  porDia: number
+  min: number
+  max: number
+}
+
+export function reactivationLimits(raw: Partial<ReactivationLimits> | null | undefined): ReactivationLimits {
+  const n = (v: unknown, d: number, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d)
+  const min = n(raw?.min, 8, 2, 60)
+  return { porDia: n(raw?.porDia, 15, 1, 100), min, max: Math.max(min, n(raw?.max, 20, 2, 120)) }
+}
+
+/** Início do dia em Brasília (UTC-3), para contar os envios do dia. */
+export function startOfDayBr(now = new Date()) {
+  const br = new Date(now.getTime() - 3 * 3_600_000)
+  return new Date(Date.UTC(br.getUTCFullYear(), br.getUTCMonth(), br.getUTCDate()) + 3 * 3_600_000)
+}
