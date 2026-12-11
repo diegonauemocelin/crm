@@ -4812,6 +4812,8 @@ model ReactivationMember {
   lastSentAt   DateTime?
   sentCount    Int       @default(0)
   respondedAt  DateTime?
+  /// Mensagem do cliente que não contou como resposta e por quê (resposta automática, conversa arquivada...).
+  replyNote    String?
   recordId     String?   @db.Uuid
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt

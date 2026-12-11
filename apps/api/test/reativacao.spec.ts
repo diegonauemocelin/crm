@@ -72,7 +72,7 @@ describe('membersCsv', () => {
     expect(csv.startsWith('﻿Código;Cliente;')).toBe(true)
     const line = csv.split('\r\n')[1]!
     expect(line).toContain('Cliente =Teste;Diego;RS;;55 11 98765-4321;Celular;;01/08/2026;131;1.234,50;Respondeu;')
-    expect(line.endsWith(';1;;Sim;')).toBe(true)
+    expect(line.endsWith(';1;;;Sim;')).toBe(true)
   })
 })
 
