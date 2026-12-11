@@ -11,7 +11,7 @@ import { SettingsService } from '../settings/settings.service'
 import { cleanText } from '../sugestoes/sugestoes'
 import { allowedUnits, assertCan } from './acesso'
 import { normalizeCep } from './cep'
-import { type ExpectedRef, reconcile, type Tolerance } from './conciliacao'
+import { type ExpectedRef, payerRoute, reconcile, type Tolerance } from './conciliacao'
 import { autoAdjustCampaign, SURCHARGE_AUTO_DAYS, SURCHARGE_MIN, suggestSurcharges, surchargeCampaignName } from './acrescimo'
 import { CAMPAIGNS_KEY } from './campanhas'
 import { type DiagCte, diagnose } from './diagnostico'
@@ -572,22 +572,21 @@ export class CteService implements OnApplicationBootstrap {
       expected = { total: Math.round((exp.total - dropOffOf(exp)) * 100) / 100, components: (exp.components ?? []).filter((c) => c.code !== DROP_OFF_CODE), icms: exp.icms ?? null, weight: exp.weights?.taxed ?? null, label: `Cotação nº ${exp.quoteCode} (${exp.tableName ?? ''} v${exp.versionNumber ?? ''})` }
       source = 'COTACAO'
     } else if (c.carrierId && c.unitId && c.destZip && c.weight) {
-      const r = await this.quotes.expectedByTable(user, {
-        unitId: c.unitId,
-        carrierId: c.carrierId,
-        destZip: c.destZip,
-        destCity: c.cityFim,
-        destUf: c.ufFim,
-        personType: c.recipientDoc?.length === 11 ? 'PF' : 'PJ',
-        recipientDoc: c.recipientDoc,
-        cargoValue: n(c.cargoValue) ?? 0,
-        weight: Number(c.weight),
-        date: c.issuedAt ?? c.createdAt,
-        originCity: c.cityIni,
-        originUf: c.ufIni,
-      })
+      // Recebido a pagar (a filial de destino paga): a transportadora cobra pelo contrato de quem paga, na rota até a
+      // cidade de origem. Sem tabela da filial que paga, confere pela regra normal (tabela da filial de origem).
+      const units = await this.prisma.unit.findMany({ where: { tenantId: c.tenantId }, select: { id: true, cnpj: true, city: true, state: true, zip: true, name: true } })
+      const payer = payerRoute(c, units)
+      const common = { carrierId: c.carrierId, personType: (c.recipientDoc?.length === 11 ? 'PF' : 'PJ') as 'PF' | 'PJ', recipientDoc: c.recipientDoc, cargoValue: n(c.cargoValue) ?? 0, weight: Number(c.weight), date: c.issuedAt ?? c.createdAt }
+      const byPayer = payer
+        ? await this.quotes.expectedByTable(user, { ...common, unitId: payer.payer.id, destZip: payer.destZip, destCity: payer.destCity, destUf: payer.destUf, originCity: c.cityFim, originUf: c.ufFim }).catch(() => null)
+        : null
+      const r =
+        byPayer && 'total' in byPayer && byPayer.total !== null && byPayer.total !== undefined
+          ? byPayer
+          : await this.quotes.expectedByTable(user, { ...common, unitId: c.unitId, destZip: c.destZip, destCity: c.cityFim, destUf: c.ufFim, originCity: c.cityIni, originUf: c.ufIni })
+      const paidBy = r === byPayer && payer ? ` · frete pago por ${payer.payer.name} (recebido a pagar): tabela de quem paga, rota ${payer.destCity}` : ''
       if (r && 'total' in r && r.total !== null && r.total !== undefined) {
-        expected = { total: r.total, components: r.components, icms: r.icms, weight: r.weights?.taxed ?? null, label: `${r.tableName} v${r.versionNumber}, recalculada na data do CT-e` }
+        expected = { total: r.total, components: r.components, icms: r.icms, weight: r.weights?.taxed ?? null, label: `${r.tableName} v${r.versionNumber}, recalculada na data do CT-e${paidBy}` }
         source = 'TABELA'
       } else if (r && 'reasons' in r) tableReasons = r.noTables ? [] : r.reasons
     }
@@ -1074,7 +1073,11 @@ export class CteService implements OnApplicationBootstrap {
     const shipment = c.shipmentId ? await this.prisma.freightShipment.findUnique({ where: { id: c.shipmentId }, select: { code: true, expected: true } }) : null
     let ref: QuoteResult | null = null
     if (!shipment?.expected && c.carrierId && c.unitId && c.destZip && c.weight) {
-      const r = await this.quotes.expectedByTable(user, { unitId: c.unitId, carrierId: c.carrierId, destZip: c.destZip, destCity: c.cityFim, destUf: c.ufFim, personType: c.recipientDoc?.length === 11 ? 'PF' : 'PJ', recipientDoc: c.recipientDoc, cargoValue: n(c.cargoValue) ?? 0, weight: Number(c.weight), date: c.issuedAt ?? c.createdAt, originCity: c.cityIni, originUf: c.ufIni }).catch(() => null)
+      const common = { carrierId: c.carrierId, personType: (c.recipientDoc?.length === 11 ? 'PF' : 'PJ') as 'PF' | 'PJ', recipientDoc: c.recipientDoc, cargoValue: n(c.cargoValue) ?? 0, weight: Number(c.weight), date: c.issuedAt ?? c.createdAt }
+      // Mesma regra da conciliação: recebido a pagar confere pela tabela da filial que paga.
+      const payer = payerRoute(c, await this.prisma.unit.findMany({ where: { tenantId: c.tenantId }, select: { id: true, cnpj: true, city: true, state: true, zip: true } }))
+      const byPayer = payer ? await this.quotes.expectedByTable(user, { ...common, unitId: payer.payer.id, destZip: payer.destZip, destCity: payer.destCity, destUf: payer.destUf, originCity: c.cityFim, originUf: c.ufFim }).catch(() => null) : null
+      const r = byPayer && 'total' in byPayer && byPayer.total !== null ? byPayer : await this.quotes.expectedByTable(user, { ...common, unitId: c.unitId, destZip: c.destZip, destCity: c.cityFim, destUf: c.ufFim, originCity: c.cityIni, originUf: c.ufIni }).catch(() => null)
       if (r && 'total' in r) ref = r
     }
     const versionId = ref?.versionId ?? (shipment?.expected as { versionId?: string } | null)?.versionId ?? null
