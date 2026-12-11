@@ -442,6 +442,25 @@ export function rodonavesBody(
 }
 
 /**
+ * Simulação de cotação (POST /api/v1/simula-cotacao): só CEPs, cidades, peso, valor da NF e volumes. Não pede o
+ * destinatário nem os endereços de coleta e entrega (a gera-cotacao pede, e recusa destinatário fora da base deles).
+ */
+export function rodonavesSimBody(d: { from: string; to: string; originCityId: number; destCityId: number; cnpj: string }, p: PackageInput) {
+  const weight = Math.round(p.weightKg * 1000) / 1000
+  return {
+    OriginZipCode: d.from.replace(/\D/g, ''),
+    OriginCityId: d.originCityId,
+    DestinationZipCode: d.to.replace(/\D/g, ''),
+    DestinationCityId: d.destCityId,
+    TotalWeight: weight,
+    EletronicInvoiceValue: Math.round(p.value * 100) / 100,
+    CustomerTaxIdRegistration: d.cnpj.replace(/\D/g, ''),
+    TotalPackages: 1,
+    Packs: [{ AmountPackages: 1, Weight: weight, Length: p.lengthCm, Height: p.heightCm, Width: p.widthCm }],
+  }
+}
+
+/**
  * Valor em texto, no formato brasileiro ou americano ("1.234,56", "1,234.56", "1234.56", "R$ 45,90"): o último separador
  * é o decimal; só pontos (mais de um) são milhar.
  */
