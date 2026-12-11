@@ -65,11 +65,11 @@ describe('reativação: situação, horário e texto', () => {
 describe('membersCsv', () => {
   it('gera o CSV do Excel com situação, telefone como texto e valores em reais', () => {
     const csv = membersCsv([
-      { code: '123', name: 'Cliente =Teste', sellerName: 'Diego', state: 'RS', branch: null, phone: '+5511987654321', landline: false, registeredAt: null, lastSaleAt: new Date('2026-08-01T00:00:00Z'), daysWithoutPurchase: 131, revenue360: 1234.5, status: 'RESPONDEU', firstSentAt: null, lastSentAt: null, sentCount: 1, respondedAt: null, recordCode: 77, saleValue: null },
+      { code: '123', name: 'Cliente =Teste', sellerName: 'Diego', state: 'RS', branch: null, phone: '+5511987654321', landline: false, registeredAt: null, lastSaleAt: new Date('2026-08-01T00:00:00Z'), daysWithoutPurchase: 131, revenue360: 1234.5, status: 'RESPONDEU', firstSentAt: null, lastSentAt: null, sentCount: 1, respondedAt: null, recordId: 'r1', saleValue: null },
     ])
     expect(csv.startsWith('﻿Código;Cliente;')).toBe(true)
     const line = csv.split('\r\n')[1]!
     expect(line).toContain('Cliente =Teste;Diego;RS;;55 11 98765-4321;Celular;;01/08/2026;131;1.234,50;Respondeu;')
-    expect(line.endsWith(';1;;77;')).toBe(true)
+    expect(line.endsWith(';1;;Sim;')).toBe(true)
   })
 })

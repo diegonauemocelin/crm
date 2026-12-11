@@ -240,7 +240,7 @@ export interface ExportMember {
   lastSentAt: Date | null
   sentCount: number
   respondedAt: Date | null
-  recordCode: number | null
+  recordId: string | null
   saleValue: number | null
 }
 
@@ -255,11 +255,11 @@ export function membersCsv(rows: ExportMember[]): string {
     const br = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(p)
     return br ? `55 ${br[1]} ${br[2]}-${br[3]}` : p.replace(/\D/g, '')
   }
-  const header = ['Código', 'Cliente', 'Vendedor', 'Estado', 'Filial', 'Telefone', 'Tipo de telefone', 'Cadastro', 'Última compra', 'Dias sem comprar', 'Comprou nos 12 meses antes de parar (R$)', 'Situação', 'Primeiro envio', 'Último envio', 'Mensagens enviadas', 'Respondeu em', 'Atendimento', 'Valor vendido (R$)']
+  const header = ['Código', 'Cliente', 'Vendedor', 'Estado', 'Filial', 'Telefone', 'Tipo de telefone', 'Cadastro', 'Última compra', 'Dias sem comprar', 'Comprou nos 12 meses antes de parar (R$)', 'Situação', 'Primeiro envio', 'Último envio', 'Mensagens enviadas', 'Respondeu em', 'Pré-venda aberta', 'Valor vendido (R$)']
   const lines = rows.map((m) =>
     [
       m.code, m.name, m.sellerName, m.state, m.branch, phone(m.phone), m.phone ? (m.landline ? 'Fixo' : 'Celular') : '', day(m.registeredAt), day(m.lastSaleAt), m.daysWithoutPurchase ?? '',
-      money(m.revenue360), MEMBER_STATUS[m.status], at(m.firstSentAt), at(m.lastSentAt), m.sentCount, at(m.respondedAt), m.recordCode ?? '', money(m.saleValue),
+      money(m.revenue360), MEMBER_STATUS[m.status], at(m.firstSentAt), at(m.lastSentAt), m.sentCount, at(m.respondedAt), m.recordId ? 'Sim' : '', money(m.saleValue),
     ]
       .map(csvCell)
       .join(';'),
