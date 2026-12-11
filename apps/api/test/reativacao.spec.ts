@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { brNumber, fillText, htmlTable, isAutoReply, isLandline, matchSeller, membersCsv, memberStatus, nextBusinessTime, parseSheet } from '../src/reativacao/reativacao'
+import { brNumber, fillText, htmlTable, isAutoReply, isOptOut, reactivationLimits, startOfDayBr, isLandline, matchSeller, membersCsv, memberStatus, nextBusinessTime, parseSheet } from '../src/reativacao/reativacao'
 
 const TCAR = `<html><body><table>
 <tr><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>Medidas</td></tr>
@@ -83,5 +83,24 @@ describe('isAutoReply', () => {
     expect(isAutoReply('Bom dia, preciso de um filtro', 3)).toBe(true)
     expect(isAutoReply('Bom dia, preciso de um filtro de óleo da 320D', 90)).toBe(false)
     expect(isAutoReply('Obrigado, vou ver o material', 600)).toBe(false)
+  })
+})
+
+describe('proteção do número', () => {
+  it('reconhece o pedido para sair', () => {
+    expect(isOptOut('SAIR')).toBe(true)
+    expect(isOptOut(' sair. ')).toBe(true)
+    expect(isOptOut('Não quero mais receber')).toBe(true)
+    expect(isOptOut('Parar')).toBe(true)
+    expect(isOptOut('vou sair agora, depois falo')).toBe(false)
+    expect(isOptOut('Preciso de peça')).toBe(false)
+  })
+  it('limites com padrão e faixas', () => {
+    expect(reactivationLimits({})).toEqual({ porDia: 15, min: 8, max: 20 })
+    expect(reactivationLimits({ porDia: 0, min: 30, max: 10 })).toEqual({ porDia: 1, min: 30, max: 30 })
+  })
+  it('início do dia em Brasília', () => {
+    expect(startOfDayBr(new Date('2026-12-11T02:00:00Z')).toISOString()).toBe('2026-12-10T03:00:00.000Z')
+    expect(startOfDayBr(new Date('2026-12-11T15:00:00Z')).toISOString()).toBe('2026-12-11T03:00:00.000Z')
   })
 })

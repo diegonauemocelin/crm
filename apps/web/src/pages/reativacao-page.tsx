@@ -2,7 +2,7 @@
 // cada cliente, fluxos de marketing e o funil de quem recebeu, respondeu, entrou em atendimento e comprou.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BotIcon, DownloadIcon, FileUpIcon, Loader2Icon, PaperclipIcon, PauseIcon, PlayIcon, SearchIcon, SendIcon, SquareIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
+import { BotIcon, DownloadIcon, FileUpIcon, Loader2Icon, PaperclipIcon, PauseIcon, PlayIcon, SearchIcon, SendIcon, ShieldCheckIcon, SquareIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -59,6 +59,12 @@ interface Overview {
   sellers: (Funnel & { seller: string })[]
   nextWindow: string | null
   numbers?: { id: string; name: string; status: string }[]
+  limits?: Limits
+}
+interface Limits {
+  porDia: number
+  min: number
+  max: number
 }
 interface Member {
   id: string
@@ -102,6 +108,7 @@ function Reativacao() {
   const [sending, setSending] = useState<ListRow | null>(null)
   const [flow, setFlow] = useState<ListRow | null>(null)
   const [listFilter, setListFilter] = useState('')
+  const [limitsOpen, setLimitsOpen] = useState(false)
   const d = q.data
   return (
     <div className="space-y-5">
@@ -109,11 +116,18 @@ function Reativacao() {
         title="Reativação de clientes"
         description="Clientes que pararam de comprar: importe a lista do ERP, mande mensagens pelo WhatsApp do vendedor de cada um (com intervalo entre as mensagens e só em horário comercial) e acompanhe quem respondeu, entrou em atendimento e voltou a comprar."
         actions={
-          creatable && (
-            <Button onClick={() => setImporting({})}>
-              <FileUpIcon aria-hidden /> Importar planilha
-            </Button>
-          )
+          <div className="flex flex-wrap gap-2">
+            {can('reativacao', 'edit') && (
+              <Button variant="outline" onClick={() => setLimitsOpen(true)}>
+                <ShieldCheckIcon aria-hidden /> Limites de envio
+              </Button>
+            )}
+            {creatable && (
+              <Button onClick={() => setImporting({})}>
+                <FileUpIcon aria-hidden /> Importar planilha
+              </Button>
+            )}
+          </div>
         }
       />
       {q.isLoading ? (
@@ -125,6 +139,11 @@ function Reativacao() {
       ) : (
         <>
           <FunnelTiles f={d.total} />
+          {d.limits && (
+            <p className="text-xs text-muted-foreground">
+              Proteção do número: até {d.limits.porDia} mensagens de reativação por dia em cada número, com {d.limits.min} a {d.limits.max} minutos entre elas. O anexo vai só para quem já respondeu.
+            </p>
+          )}
           {d.nextWindow && <p className="text-xs text-muted-foreground">Fora do horário de envio (segunda a sexta, 8h às 18h). As mensagens na fila saem a partir de {dateTime(d.nextWindow)}.</p>}
           <div className="grid gap-3 lg:grid-cols-2">
             {d.lists.map((l) => (
@@ -151,6 +170,7 @@ function Reativacao() {
       )}
       {importing && <ImportDialog lists={d?.lists ?? []} listId={importing.listId} onClose={() => setImporting(null)} />}
       {sending && <SendDialog list={sending} numbers={q.data?.numbers ?? []} onClose={() => setSending(null)} />}
+      {limitsOpen && d?.limits && <LimitsDialog value={d.limits} onClose={() => setLimitsOpen(false)} />}
       {flow && <FlowDialog list={flow} onClose={() => setFlow(null)} />}
     </div>
   )
@@ -450,6 +470,7 @@ interface SendRow {
   createdAt: string
   finishedAt: string | null
   startAt: string | null
+  pauseReason?: string | null
   counts: Record<string, number>
 }
 const SEND_STATUS: Record<string, string> = { FILA: 'Enviando', PAUSADO: 'Pausado', CONCLUIDO: 'Concluído', CANCELADO: 'Cancelado' }
@@ -499,6 +520,7 @@ function Sends({ lists }: { lists: ListRow[] }) {
                 </div>
               )}
             </div>
+            {s.status === 'PAUSADO' && s.pauseReason && <p className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs text-red-700 dark:text-red-300">{s.pauseReason}</p>}
             <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground">{s.text}</p>
             <p className="text-xs">
               {s.counts.ENVIADO ?? 0} enviada(s) de {s.total} · {s.counts.PENDENTE ?? 0} na fila · {s.counts.PULADO ?? 0} pulada(s) · {s.counts.ERRO ?? 0} com erro
@@ -644,6 +666,50 @@ function ImportDialog({ lists, listId, onClose }: { lists: ListRow[]; listId?: s
 
 const SEND_PICK: Status[] = ['NAO_ENVIADO', 'ENVIADO', 'RESPONDEU', 'PRE_VENDA', 'PERDEU', 'VENDEU']
 
+function LimitsDialog({ value, onClose }: { value: Limits; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [v, setV] = useState(value)
+  const save = useMutation({
+    mutationFn: () => api.put<Limits>('/reativacao/limites', { ...v }),
+    onSuccess: () => (toast.success('Limites salvos.'), void qc.invalidateQueries({ queryKey: ['reativacao'] }), onClose()),
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const num = (k: keyof Limits) => (e: React.ChangeEvent<HTMLInputElement>) => setV((x) => ({ ...x, [k]: Number(e.target.value) }))
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Limites de envio da reativação</DialogTitle>
+          <DialogDescription>Protege o número contra restrição do WhatsApp. Valem para cada número, só nos envios da reativação; o que passar do limite do dia fica na fila para o próximo dia útil.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="lim-dia">Mensagens por dia</Label>
+            <Input id="lim-dia" type="number" min={1} max={100} value={v.porDia} onChange={num('porDia')} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="lim-min">Intervalo mín. (min)</Label>
+            <Input id="lim-min" type="number" min={2} max={60} value={v.min} onChange={num('min')} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="lim-max">Intervalo máx. (min)</Label>
+            <Input id="lim-max" type="number" min={2} max={120} value={v.max} onChange={num('max')} />
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">Recomendado para número comum (não oficial): até 15 a 20 por dia, com 8 a 20 minutos entre as mensagens. Número novo ou que já foi restrito: comece com 5 a 10 por dia.</p>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button disabled={save.isPending || !(v.porDia >= 1 && v.min >= 2 && v.max >= v.min)} onClick={() => save.mutate()}>
+            {save.isPending && <Loader2Icon className="animate-spin" aria-hidden />} Salvar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 const ATTACH_LABEL = { image: 'foto', video: 'vídeo', document: 'documento' } as const
 type Attachment = { id: string; fileName: string; kind: keyof typeof ATTACH_LABEL; size: number }
 
@@ -651,6 +717,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
   const qc = useQueryClient()
   const [numberId, setNumberId] = useState('')
   const [startAt, setStartAt] = useState('')
+  const [optOutLine, setOptOutLine] = useState(true)
   const [file, setFile] = useState<Attachment | null>(null)
   const upload = useMutation({
     mutationFn: (f: File) => {
@@ -665,7 +732,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
   const [imageId, setImageId] = useState<string | null>(null)
   const [statuses, setStatuses] = useState<Status[]>(['NAO_ENVIADO'])
   const send = useMutation({
-    mutationFn: () => api.post<{ total: number }>(`/reativacao/listas/${list.id}/envios`, { text, imageId: file?.id ?? imageId, fileName: file?.fileName ?? null, numberId: numberId || null, startAt: startAt ? new Date(startAt).toISOString() : null, statuses }),
+    mutationFn: () => api.post<{ total: number }>(`/reativacao/listas/${list.id}/envios`, { text, imageId: file?.id ?? imageId, fileName: file?.fileName ?? null, numberId: numberId || null, startAt: startAt ? new Date(startAt).toISOString() : null, optOutLine, statuses }),
     onSuccess: (r) => (toast.success(`${r.total} mensagem(ns) na fila${startAt ? `, começando em ${dateTime(new Date(startAt).toISOString())}` : ''}. Saem ${numberId ? 'pelo número escolhido' : 'pelo WhatsApp de cada vendedor'}, com intervalo entre elas.`), void qc.invalidateQueries({ queryKey: ['reativacao'] }), onClose()),
     onError: (e) => toast.error(errorMessage(e)),
   })
@@ -675,7 +742,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Enviar mensagem · {list.name}</DialogTitle>
-          <DialogDescription>As mensagens saem uma por vez em cada número, com o intervalo das automações, de segunda a sexta, das 8h às 18h. A resposta do cliente cai no número que enviou.</DialogDescription>
+          <DialogDescription>As mensagens saem uma por vez em cada número, respeitando os limites de envio (por dia e intervalo), de segunda a sexta, das 8h às 18h. A resposta do cliente cai no número que enviou. Se der erro 3 vezes seguidas, a fila pausa sozinha.</DialogDescription>
         </DialogHeader>
         <div className="min-w-0 space-y-3">
           <div className="space-y-1.5">
@@ -717,6 +784,12 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
             <Label htmlFor="rs-text">Mensagem</Label>
             <Textarea id="rs-text" rows={6} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
             <p className="text-xs text-muted-foreground">Variáveis: {'{nome}'} (primeiro nome do cliente) e {'{vendedor}'} (primeiro nome do vendedor). Mensagem curta e pessoal tem mais resposta; evite muitos links.</p>
+            <label className="flex items-start gap-2 text-xs">
+              <input type="checkbox" className="mt-0.5" checked={optOutLine} onChange={(e) => setOptOutLine(e.target.checked)} />
+              <span>
+                Incluir no fim: <i>"Se não quiser mais receber estas mensagens, responda SAIR."</i> Quem responder SAIR sai da lista e não recebe mais nada (recomendado: diminui denúncias).
+              </span>
+            </label>
           </div>
           {!file && <WaImagePicker value={imageId} onChange={setImageId} />}
           <div className="space-y-1.5">
@@ -750,6 +823,7 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
               </label>
             )}
             {file && file.kind !== 'document' && file.size > 16 * 1024 * 1024 && <p className="text-xs text-amber-600 dark:text-amber-400">Acima de 16 MB, o WhatsApp não mostra {file.kind === 'video' ? 'o vídeo' : 'a foto'} na conversa: chega como arquivo para baixar. Para tocar direto no chat, use um {file.kind === 'video' ? 'vídeo' : 'arquivo'} de até 16 MB.</p>}
+            <p className="text-xs font-medium text-amber-700 dark:text-amber-300">O anexo vai só para quem já respondeu antes. Para os outros, vai só o texto: arquivo na primeira mensagem para quem não fala com a empresa há meses é o que mais gera denúncia e bloqueio do número.</p>
             <p className="text-xs text-muted-foreground">Até 64 MB. Foto e vídeo MP4 de até 16 MB aparecem na conversa com a mensagem como legenda; PDF, documentos e arquivos maiores chegam como documento.</p>
           </div>
         </div>
