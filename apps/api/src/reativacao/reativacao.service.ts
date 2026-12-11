@@ -12,7 +12,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { ChatService } from '../whatsapp/chat.service'
 import { detectOutgoing, safeFileName, uploadName } from '../whatsapp/envio'
 import { INLINE_MEDIA_MAX_BYTES, MEDIA_MAX_BYTES } from '../whatsapp/mensagens'
-import { daysSince, fillText, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, membersCsv, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
+import { daysSince, fillText, isAutoReply, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, membersCsv, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
 
 const TICK_MS = 30_000
 const SYNC_MS = 10 * 60_000
@@ -500,7 +500,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     await this.fixLeads(members)
     const origins = new Map<string, string>()
     for (const m of members) {
-      const convs = await this.prisma.whatsappConversation.findMany({ where: { tenantId: m.tenantId, leadId: m.leadId! }, select: { id: true } })
+      const convs = await this.prisma.whatsappConversation.findMany({ where: { tenantId: m.tenantId, leadId: m.leadId! }, select: { id: true, status: true, noReplyNeeded: true } })
       if (!convs.length) continue
       const ids = convs.map((c) => c.id)
       // Envios dos fluxos (automação) depois que o cliente entrou na lista também contam como reativação.
@@ -508,15 +508,42 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
       const first = m.firstSentAt ?? out._min.sentAt ?? null
       const last = out._max.sentAt && (!m.lastSentAt || out._max.sentAt > m.lastSentAt) ? out._max.sentAt : m.lastSentAt
       if (!first) continue
-      const reply = m.respondedAt ? null : await this.prisma.whatsappMessage.findFirst({ where: { conversationId: { in: ids }, fromMe: false, internal: false, sentAt: { gt: first } }, orderBy: { sentAt: 'asc' }, select: { sentAt: true } })
-      const respondedAt = m.respondedAt ?? reply?.sentAt ?? null
+      // Resposta de verdade: a primeira mensagem do cliente depois do envio que não é resposta automática dele nem
+      // figurinha. Sem pré-venda ainda, confere de novo (corrige quem foi contado pela resposta automática).
+      // Conversa arquivada ou marcada "não precisa responder" no chat sem ninguém responder: a mensagem dele também não
+      // conta (quem atende viu que não era resposta de verdade).
+      let respondedAt = m.recordId ? m.respondedAt : null
+      let replyNote = m.recordId ? m.replyNote : null
+      if (!respondedAt) {
+        const [ours, replies] = await Promise.all([
+          this.prisma.whatsappMessage.findMany({ where: { conversationId: { in: ids }, fromMe: true, sentAt: { gte: first } }, orderBy: { sentAt: 'asc' }, select: { conversationId: true, sentAt: true, sentByName: true }, take: 200 }),
+          this.prisma.whatsappMessage.findMany({ where: { conversationId: { in: ids }, fromMe: false, internal: false, deletedAt: null, type: { not: 'figurinha' }, sentAt: { gt: first } }, orderBy: { sentAt: 'asc' }, select: { conversationId: true, sentAt: true, text: true }, take: 30 }),
+        ])
+        const automatic = (o: { sentByName: string | null }) => /^(Automação|Reativação)/.test(o.sentByName ?? '')
+        for (const r of replies) {
+          const before = ours.filter((o) => o.sentAt <= r.sentAt).at(-1)?.sentAt ?? first
+          if (isAutoReply(r.text, (r.sentAt.getTime() - before.getTime()) / 1000)) {
+            replyNote ??= 'Só resposta automática do WhatsApp do cliente'
+            continue
+          }
+          const conv = convs.find((c) => c.id === r.conversationId)
+          const answered = ours.some((o) => o.conversationId === r.conversationId && o.sentAt > r.sentAt && !automatic(o))
+          if (conv && !answered && (conv.status === 'ARQUIVADA' || conv.noReplyNeeded)) {
+            replyNote = conv.status === 'ARQUIVADA' ? 'Conversa arquivada no chat sem responder' : 'Marcada no chat como "não precisa responder"'
+            continue
+          }
+          respondedAt = r.sentAt
+          replyNote = null
+          break
+        }
+      }
       let recordId = m.recordId
       if (!recordId && respondedAt) {
         const rec = await this.prisma.serviceRecord.findFirst({ where: { tenantId: m.tenantId, leadId: m.leadId!, kind: 'PRE_VENDAS', deletedAt: null, createdAt: { gte: new Date(first.getTime() - 3_600_000) } }, orderBy: { createdAt: 'asc' }, select: { id: true } })
         recordId = rec?.id ?? (Date.now() - respondedAt.getTime() > RECORD_GRACE_MS ? await this.openRecord(m, origins) : null)
       }
-      if (first !== m.firstSentAt || last !== m.lastSentAt || respondedAt !== m.respondedAt || recordId !== m.recordId) {
-        await this.prisma.reactivationMember.update({ where: { id: m.id }, data: { firstSentAt: first, lastSentAt: last, respondedAt, recordId } })
+      if (first !== m.firstSentAt || last !== m.lastSentAt || respondedAt?.getTime() !== m.respondedAt?.getTime() || recordId !== m.recordId || replyNote !== m.replyNote) {
+        await this.prisma.reactivationMember.update({ where: { id: m.id }, data: { firstSentAt: first, lastSentAt: last, respondedAt, recordId, replyNote } })
       }
     }
   }

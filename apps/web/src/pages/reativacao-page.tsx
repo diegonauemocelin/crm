@@ -76,6 +76,7 @@ interface Member {
   lastSentAt: string | null
   sentCount: number
   respondedAt: string | null
+  replyNote?: string | null
   recordId: string | null
   saleValue: number | null
   status: Status
@@ -360,6 +361,7 @@ function Members({ lists, sellers, listId, setListId }: { lists: ListRow[]; sell
                       {m.status === 'VENDEU' && m.saleValue ? `${brl(m.saleValue)} · ` : ''}
                       {m.respondedAt ? `respondeu ${dateTime(m.respondedAt)}` : m.lastSentAt ? `${m.sentCount} mensagem(ns), última ${dateTime(m.lastSentAt)}` : ''}
                     </span>
+                    {m.replyNote && !m.respondedAt && <span className="block text-xs text-amber-700 dark:text-amber-300">{m.replyNote}</span>}
                     {m.recordId && (
                       <Link className="text-xs underline underline-offset-2" to={`/pre-vendas?abrir=${m.recordId}`}>
                         ver pré-venda
