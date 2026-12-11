@@ -9,10 +9,11 @@ import { FilesService } from '../files/files.service'
 import type { Prisma } from '../generated/prisma/client'
 import { normalizeTags } from '../leads/mapeamento'
 import { PrismaService } from '../prisma/prisma.service'
+import { SettingsService } from '../settings/settings.service'
 import { ChatService } from '../whatsapp/chat.service'
 import { detectOutgoing, safeFileName, uploadName } from '../whatsapp/envio'
 import { INLINE_MEDIA_MAX_BYTES, MEDIA_MAX_BYTES } from '../whatsapp/mensagens'
-import { daysSince, fillText, isAutoReply, isLandline, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, membersCsv, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
+import { daysSince, fillText, isAutoReply, isLandline, isOptOut, OPT_OUT_LINE, type ReactivationLimits, reactivationLimits, startOfDayBr, LIST_KINDS, type ListKind, matchSeller, MEMBER_STATUS, membersCsv, type MemberStatus, memberStatus, nextBusinessTime, parseSheet, sheetRows } from './reativacao'
 
 const TICK_MS = 30_000
 const SYNC_MS = 10 * 60_000
@@ -21,6 +22,9 @@ const MAX_BYTES = 10 * 1024 * 1024
 const ORIGIN = 'Reativação de clientes'
 /** Espera antes de abrir a pré-venda de quem respondeu (o chat pode abrir uma sozinho, sem duplicar). */
 const RECORD_GRACE_MS = 15 * 60_000
+const LIMITS_KEY = 'reativacao.limites'
+/** Erros seguidos no mesmo envio que pausam a fila (número restrito, desconectado...). */
+const MAX_ERRORS = 3
 const r2 = (n: number) => Math.round(n * 100) / 100
 
 type Member = Prisma.ReactivationMemberGetPayload<object>
@@ -50,6 +54,8 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
   private readonly logger = new Logger(ReativacaoService.name)
   private timer: NodeJS.Timeout | null = null
   private busy = false
+  /** Erros seguidos por envio (pausa automática). */
+  private readonly errors = new Map<string, number>()
   private lastSync = 0
 
   constructor(
@@ -58,7 +64,22 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     private readonly files: FilesService,
     private readonly flows: AutomacoesService,
     private readonly chat: ChatService,
+    private readonly settings: SettingsService,
   ) {}
+
+  // ---------- Limites (proteção do número) ----------
+
+  async limits(tenantId: string) {
+    return reactivationLimits(await this.settings.get<Partial<ReactivationLimits>>(tenantId, LIMITS_KEY, {}))
+  }
+
+  async saveLimits(user: AuthUser, d: Partial<ReactivationLimits>, ctx: RequestCtx) {
+    this.assertCan(user, 'edit')
+    const v = reactivationLimits(d)
+    await this.settings.set(user.tenantId, LIMITS_KEY, v)
+    await this.audit.byUser(user, ctx, 'reativacao.limites', 'tenant_setting', undefined, { ...v })
+    return v
+  }
 
   onApplicationBootstrap() {
     this.timer = setInterval(() => void this.tick(), TICK_MS)
@@ -260,6 +281,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
       statusLabels: MEMBER_STATUS,
       numbers: await this.prisma.whatsappNumber.findMany({ where: { tenantId: user.tenantId, deletedAt: null, NOT: { purpose: 'MONITORAMENTO' } }, select: { id: true, name: true, status: true }, orderBy: { name: 'asc' } }),
       nextWindow: nextBusinessTime()?.toISOString() ?? null,
+      limits: await this.limits(user.tenantId),
     }
   }
 
@@ -302,7 +324,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     return { id: asset.id, fileName: safeFileName(uploadName(file.originalname), kind.ext), kind: kind.kind, size: file.size }
   }
 
-  async createSend(user: AuthUser, listId: string, d: { text: string; imageId?: string | null; fileName?: string | null; numberId?: string | null; startAt?: string | null; statuses?: string[]; memberIds?: string[] }, ctx: RequestCtx) {
+  async createSend(user: AuthUser, listId: string, d: { text: string; imageId?: string | null; fileName?: string | null; numberId?: string | null; startAt?: string | null; optOutLine?: boolean; statuses?: string[]; memberIds?: string[] }, ctx: RequestCtx) {
     this.assertCan(user, 'create')
     const l = await this.list(user, listId)
     const text = d.text.replace(/\r\n/g, '\n').trim()
@@ -316,10 +338,10 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     const open = await this.prisma.reactivationSend.count({ where: { listId, status: { in: ['FILA', 'PAUSADO'] } } })
     if (open) throw new BadRequestException('Esta lista já tem um envio em andamento. Espere terminar ou cancele.')
     let members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId, ...(d.memberIds?.length ? { id: { in: d.memberIds } } : {}) } }))
-    members = members.filter((m) => m.phone && m.status !== 'SEM_TELEFONE')
+    members = members.filter((m) => m.phone && m.status !== 'SEM_TELEFONE' && !m.optOutAt)
     if (d.statuses?.length) members = members.filter((m) => d.statuses!.includes(m.status))
     if (!members.length) throw new BadRequestException('Nenhum cliente com WhatsApp nesta escolha.')
-    const send = await this.prisma.reactivationSend.create({ data: { tenantId: user.tenantId, listId, text, imageId: d.imageId ?? null, fileName: d.imageId ? (d.fileName?.trim().slice(0, 120) || null) : null, numberId: d.numberId ?? null, startAt, total: members.length, createdByName: user.name.slice(0, 120) } })
+    const send = await this.prisma.reactivationSend.create({ data: { tenantId: user.tenantId, listId, text, imageId: d.imageId ?? null, fileName: d.imageId ? (d.fileName?.trim().slice(0, 120) || null) : null, numberId: d.numberId ?? null, startAt, optOutLine: d.optOutLine !== false, total: members.length, createdByName: user.name.slice(0, 120) } })
     await this.prisma.reactivationSendItem.createMany({ data: members.map((m) => ({ tenantId: user.tenantId, sendId: send.id, memberId: m.id })) })
     await this.audit.byUser(user, ctx, 'reativacao.envio_criado', 'reactivation_send', send.id, { lista: l.name, clientes: members.length, anexo: d.imageId ? (d.fileName ?? 'imagem') : undefined, numero: d.numberId ?? 'do vendedor', inicio: startAt?.toISOString() })
     void this.tick()
@@ -348,7 +370,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
     const send = await this.prisma.reactivationSend.findFirst({ where: { id: sendId, tenantId: user.tenantId } })
     if (!send) throw new NotFoundException('Envio não encontrado.')
     if (!['FILA', 'PAUSADO'].includes(send.status)) throw new BadRequestException('Este envio já terminou.')
-    await this.prisma.reactivationSend.update({ where: { id: sendId }, data: { status, ...(status === 'CANCELADO' ? { finishedAt: new Date() } : {}) } })
+    await this.prisma.reactivationSend.update({ where: { id: sendId }, data: { status, ...(status === 'FILA' ? { pauseReason: null } : {}), ...(status === 'CANCELADO' ? { finishedAt: new Date() } : {}) } })
     if (status === 'CANCELADO') await this.prisma.reactivationSendItem.updateMany({ where: { sendId, status: 'PENDENTE' }, data: { status: 'PULADO', error: 'Envio cancelado.' } })
     await this.audit.byUser(user, ctx, `reativacao.envio_${status.toLowerCase()}`, 'reactivation_send', sendId, {})
     if (status === 'FILA') void this.tick()
@@ -361,7 +383,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
   async enrollFlow(user: AuthUser, listId: string, automationId: string, statuses: string[] | undefined, ctx: RequestCtx) {
     this.assertCan(user, 'create')
     const l = await this.list(user, listId)
-    let members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId, leadId: { not: null } } }))
+    let members = await this.enrich(user.tenantId, await this.prisma.reactivationMember.findMany({ where: { listId, leadId: { not: null }, optOutAt: null } }))
     if (statuses?.length) members = members.filter((m) => statuses.includes(m.status))
     if (!members.length) throw new BadRequestException('Nenhum cliente nesta escolha.')
     return this.flows.enrollLeads(user, automationId, members.map((m) => m.leadId!), `reativação "${l.name}"`, ctx)
@@ -403,7 +425,13 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
   private async sendBatch() {
     const sends = await this.prisma.reactivationSend.findMany({ where: { status: 'FILA', OR: [{ startAt: null }, { startAt: { lte: new Date() } }] }, orderBy: { createdAt: 'asc' } })
     const used = new Set<string>()
+    const today = startOfDayBr()
+    // Envios de hoje por número (limite diário da reativação).
+    const counts = new Map((await this.prisma.reactivationSendItem.groupBy({ by: ['numberId'], where: { status: 'ENVIADO', sentAt: { gte: today }, numberId: { not: null } }, _count: { _all: true } })).map((r) => [r.numberId!, r._count._all]))
+    const limitsOf = new Map<string, ReactivationLimits>()
     for (const send of sends) {
+      if (!limitsOf.has(send.tenantId)) limitsOf.set(send.tenantId, await this.limits(send.tenantId))
+      const lim = limitsOf.get(send.tenantId)!
       const items = await this.prisma.reactivationSendItem.findMany({ where: { sendId: send.id, status: 'PENDENTE' }, take: 300 })
       if (!items.length) {
         await this.prisma.reactivationSend.update({ where: { id: send.id }, data: { status: 'CONCLUIDO', finishedAt: new Date() } })
@@ -430,6 +458,10 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
           await skip('Cliente excluído ou anonimizado.')
           continue
         }
+        if (m.optOutAt) {
+          await skip('O cliente pediu para não receber mais (respondeu SAIR).')
+          continue
+        }
         const sellerId = m.sellerId ?? lead?.ownerId ?? null
         const nums = send.numberId ? (fixed ? [fixed] : []) : sellerId ? (byseller.get(sellerId) ?? []) : []
         if (send.numberId && !fixed) {
@@ -443,15 +475,23 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         const number = nums.find((n) => n.status === 'CONECTADO')
         // Número do vendedor desconectado: fica na fila para quando conectar.
         if (!number || used.has(number.id) || this.flows.waFreeAt(number.id) > Date.now()) continue
+        // Limite do dia por número: o resto fica na fila para o próximo dia útil.
+        if ((counts.get(number.id) ?? 0) >= lim.porDia) continue
         used.add(number.id)
         try {
-          const text = fillText(send.text, { name: m.name, seller: m.sellerName })
-          const sent = await this.chat.sendAutomatic(number, phone, text, `Reativação: ${list?.name ?? 'lista'}`.slice(0, 120), { leadId: m.leadId, recordId: null, name: m.name }, image ?? undefined)
+          const body = fillText(send.text, { name: m.name, seller: m.sellerName })
+          const text = send.optOutLine ? `${body}\n\n${OPT_OUT_LINE}` : body
+          // Anexo só para quem já respondeu: arquivo na primeira mensagem para quem não conversa há meses gera denúncia.
+          const doc = image && m.respondedAt ? image : undefined
+          const sent = await this.chat.sendAutomatic(number, phone, text, `Reativação: ${list?.name ?? 'lista'}`.slice(0, 120), { leadId: m.leadId, recordId: null, name: m.name }, doc)
           if (!sent) {
             used.add(number.id)
             continue
           }
+          counts.set(number.id, (counts.get(number.id) ?? 0) + 1)
+          this.errors.delete(send.id)
           await this.flows.waUsed(send.tenantId, number.id)
+          this.flows.waHold(number.id, Date.now() + Math.round((lim.min + Math.random() * (lim.max - lim.min)) * 60_000))
           const now = new Date()
           await this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: { status: 'ENVIADO', sentAt: now, numberId: number.id } })
           await this.prisma.reactivationMember.update({ where: { id: m.id }, data: { firstSentAt: m.firstSentAt ?? now, lastSentAt: now, sentCount: { increment: 1 } } })
@@ -459,7 +499,18 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         } catch (e) {
           const msg = (e as Error).message
           // Número que não tem WhatsApp: pula (não é falha do envio).
-          await this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: /não tem WhatsApp/.test(msg) ? { status: 'PULADO', error: 'O número não tem WhatsApp.' } : { status: 'ERRO', error: msg.slice(0, 300) } })
+          const noWa = /não tem WhatsApp/.test(msg)
+          await this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: noWa ? { status: 'PULADO', error: 'O número não tem WhatsApp.' } : { status: 'ERRO', error: msg.slice(0, 300) } })
+          if (noWa) continue
+          // Erros seguidos (número restrito, desconectado...): pausa a fila para não insistir.
+          const n = (this.errors.get(send.id) ?? 0) + 1
+          this.errors.set(send.id, n)
+          if (n >= MAX_ERRORS) {
+            this.errors.delete(send.id)
+            await this.prisma.reactivationSend.update({ where: { id: send.id }, data: { status: 'PAUSADO', pauseReason: `Pausado sozinho: ${MAX_ERRORS} erros seguidos no envio (último: ${msg.slice(0, 160)}). Confira o número no celular antes de retomar.` } })
+            this.logger.warn(`Reativação: envio ${send.id.slice(0, 8)} pausado após ${MAX_ERRORS} erros seguidos (${msg.slice(0, 120)})`)
+            break
+          }
         }
       }
     }
@@ -521,6 +572,14 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
         ])
         const automatic = (o: { sentByName: string | null }) => /^(Automação|Reativação)/.test(o.sentByName ?? '')
         for (const r of replies) {
+          if (isOptOut(r.text)) {
+            if (!m.optOutAt) {
+              await this.prisma.reactivationMember.update({ where: { id: m.id }, data: { optOutAt: r.sentAt } })
+              await this.prisma.reactivationSendItem.updateMany({ where: { memberId: m.id, status: 'PENDENTE' }, data: { status: 'PULADO', error: 'O cliente pediu para não receber mais (respondeu SAIR).' } })
+            }
+            replyNote = 'Pediu para não receber mais (respondeu SAIR)'
+            break
+          }
           const before = ours.filter((o) => o.sentAt <= r.sentAt).at(-1)?.sentAt ?? first
           if (isAutoReply(r.text, (r.sentAt.getTime() - before.getTime()) / 1000)) {
             replyNote ??= 'Só resposta automática do WhatsApp do cliente'

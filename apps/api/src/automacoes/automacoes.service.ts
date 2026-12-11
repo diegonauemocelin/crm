@@ -365,6 +365,11 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     }
   }
 
+  /** Segura o número até `until` (a reativação usa um intervalo maior que o das automações). */
+  waHold(numberId: string, until: number) {
+    if (until > (this.waNext.get(numberId) ?? 0)) this.waNext.set(numberId, until)
+  }
+
   /** Marca que o número acabou de mandar uma mensagem automática: a próxima espera o intervalo (aleatório). */
   async waUsed(tenantId: string, numberId: string) {
     const gap = await this.waGap(tenantId)

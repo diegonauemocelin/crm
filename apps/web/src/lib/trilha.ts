@@ -1320,6 +1320,17 @@ export const TRAIL: TrailModule[] = [
         tip: 'Mensagem curta e pessoal tem mais resposta. Mande para consumidor final e revenda em envios separados, cada um com o seu texto.',
       },
       {
+        id: 'reativacao.protecao',
+        title: 'Proteger o número contra restrição',
+        steps: [
+          'Em Limites de envio, defina quantas mensagens de reativação cada número manda por dia (padrão 15) e o intervalo entre elas (padrão 8 a 20 minutos). O que passar do limite fica para o próximo dia útil.',
+          'Deixe marcada a opção "responda SAIR": quem responde SAIR sai da lista e não recebe mais nada.',
+          'O anexo vai só para quem já respondeu; para os outros, vai só o texto.',
+          'Se der erro 3 vezes seguidas (número desconectado ou restrito), a fila pausa sozinha. Confira o número no celular antes de retomar.',
+        ],
+        tip: 'Número comum (não oficial) restringe quando recebe denúncias. Para muito volume, use a API oficial do WhatsApp.',
+      },
+      {
         id: 'reativacao.fluxo',
         title: 'Sequência automática com os fluxos',
         steps: [

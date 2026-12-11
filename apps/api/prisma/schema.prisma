@@ -4814,6 +4814,8 @@ model ReactivationMember {
   respondedAt  DateTime?
   /// Mensagem do cliente que não contou como resposta e por quê (resposta automática, conversa arquivada...).
   replyNote    String?
+  /// O cliente respondeu SAIR (ou parecido): não recebe mais envios da reativação.
+  optOutAt     DateTime?
   recordId     String?   @db.Uuid
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -4837,6 +4839,10 @@ model ReactivationSend {
   numberId      String?   @db.Uuid
   /// Início programado (vazio = começa já).
   startAt       DateTime?
+  /// Motivo da pausa automática (ex.: erros seguidos no envio).
+  pauseReason   String?
+  /// Acrescenta no fim do texto a opção de sair ("responda SAIR").
+  optOutLine    Boolean   @default(true)
   /// FILA | PAUSADO | CONCLUIDO | CANCELADO
   status        String    @default("FILA")
   total         Int       @default(0)

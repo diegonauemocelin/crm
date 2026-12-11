@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express'
 import type { Response } from 'express'
 import { ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { ArrayMaxSize, IsArray, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator'
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, Max, Min, ValidateIf } from 'class-validator'
 import { CurrentUser, ReqContext, type RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
 import { ReativacaoService } from './reativacao.service'
@@ -29,6 +29,12 @@ class MembersQuery {
   @IsOptional() @IsString() @MaxLength(100) busca?: string
 }
 
+class LimitsDto {
+  @IsInt() @Min(1) @Max(100) porDia!: number
+  @IsInt() @Min(2) @Max(60) min!: number
+  @IsInt() @Min(2) @Max(120) max!: number
+}
+
 class PhoneDto {
   @IsString() @MaxLength(40) phone!: string
 }
@@ -39,6 +45,7 @@ class SendDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(120) fileName?: string | null
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsUUID() numberId?: string | null
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsISO8601() startAt?: string | null
+  @IsOptional() @IsBoolean() optOutLine?: boolean
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsIn(STATUSES, { each: true }) statuses?: string[]
   @IsOptional() @IsArray() @ArrayMaxSize(5000) @IsUUID('all', { each: true }) memberIds?: string[]
 }
@@ -57,6 +64,16 @@ export class ReativacaoController {
   @Get()
   overview(@CurrentUser() user: AuthUser) {
     return this.svc.overview(user)
+  }
+
+  @Get('limites')
+  limits(@CurrentUser() user: AuthUser) {
+    return this.svc.limits(user.tenantId)
+  }
+
+  @Put('limites')
+  saveLimits(@CurrentUser() user: AuthUser, @Body() dto: LimitsDto, @ReqContext() ctx: RequestCtx) {
+    return this.svc.saveLimits(user, dto, ctx)
   }
 
   @Get('clientes')
