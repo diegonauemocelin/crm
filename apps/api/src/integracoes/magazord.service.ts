@@ -11,7 +11,7 @@ import { env } from '../config/env'
 import { MailService } from '../settings/mail.service'
 import { SettingsService } from '../settings/settings.service'
 import type { SeoFields } from './seo'
-import { type CartItem, cartEmailItems, cartItems, cleanBaseUrl, cleanHttpsBase, type CustomerData, customerFrom, DEFAULT_CART_MESSAGE, type MagazordPessoa, type MzSiteProduct, mzDateTime, orderGroup, parseMzDate, PRODUCTS_MAX_ATTEMPTS, orderAddress, orderChannel, orderLines, productFrom, measuresFrom, seoFromMagazord, seoToMagazord, type MzPage, type MzProductDetail, productsDue, shrinkError, spDay } from './magazord'
+import { absoluteUrl, type CartItem, cartEmailItems, cartItems, cleanBaseUrl, cleanHttpsBase, type CustomerData, customerFrom, DEFAULT_CART_MESSAGE, type MagazordPessoa, type MzSiteProduct, mzDateTime, orderGroup, parseMzDate, PRODUCTS_MAX_ATTEMPTS, orderAddress, orderChannel, orderLines, productFrom, measuresFrom, seoFromMagazord, seoToMagazord, type MzPage, type MzProductDetail, productsDue, shrinkError, spDay } from './magazord'
 
 export interface MagazordSettings {
   enabled: boolean
@@ -896,6 +896,49 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     if (this.productsRunning.has(tenantId)) return { started: false, reason: 'O catálogo já está sendo atualizado.' }
     void this.syncProducts(tenantId, s, true)
     return { started: true, reason: null }
+  }
+
+  /**
+   * Cópia rápida da loja internacional (Shopify): relê a lista de produtos da Magazord e atualiza preço, estoque, nome
+   * e foto dos que já existem, e cria os novos. Não desativa ninguém (isso é da cópia diária, que tem a proteção contra
+   * lista incompleta). Devolve quantos leu; se a cópia diária estiver rodando, não faz nada.
+   */
+  async quickProducts(tenantId: string): Promise<number> {
+    const s = await this.config(tenantId)
+    if (!s.enabled || !s.importProducts || this.productsRunning.has(tenantId)) return 0
+    this.productsRunning.add(tenantId)
+    try {
+      const started = new Date()
+      const ctx = await this.productContext(tenantId, s)
+      let count = 0
+      for (let page = 1; page <= 1000; page++) {
+        const { items, has_more } = this.page<MzSiteProduct>(await this.get(s, `/v2/site/frontend/produto/${s.storeId || 1}`, { page, limit: 100 }))
+        for (const raw of items) {
+          const p = productFrom(raw, ctx)
+          if (!p) continue
+          const data = { code: p.code, name: p.name, brand: p.brand, price: p.price, priceFrom: p.priceFrom, stock: p.stock, image: p.image, url: p.url, path: pagePath(p.url), active: p.active, syncedAt: started }
+          await this.prisma.storeProduct.upsert({ where: { tenantId_externalId: { tenantId, externalId: p.externalId } }, create: { tenantId, externalId: p.externalId, ...data }, update: data })
+          count++
+        }
+        if (!has_more || !items.length) break
+      }
+      return count
+    } finally {
+      this.productsRunning.delete(tenantId)
+    }
+  }
+
+  /** Descrição (da loja configurada) e fotos do produto, do detalhe da derivação. Nunca lê o Subtítulo (tituloComplemento). */
+  async productDetail(tenantId: string, code: string): Promise<{ description: string | null; images: { url?: string; principal?: boolean }[] } | null> {
+    const s = await this.config(tenantId)
+    if (!s.enabled) return null
+    const d = await this.detail(s, code)
+    if (!d) return null
+    const storeId = s.storeId || 1
+    const loja = (d.produtoLoja ?? []).find((l) => l.loja === storeId) ?? d.produtoLoja?.[0]
+    const { imageBase } = await this.productContext(tenantId, s)
+    const images = (d.imagens ?? []).map((i) => ({ url: absoluteUrl(i.url ?? null, imageBase) ?? undefined, principal: !!i.principal }))
+    return { description: loja?.descricao ?? null, images }
   }
 
   productsUpdating(tenantId: string) {
