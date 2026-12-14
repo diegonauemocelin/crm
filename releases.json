@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.38",
+      "date": "2026-12-14",
+      "title": "Câmbio do Shopify pela PTAX do Banco Central",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Loja internacional (Shopify): o câmbio pode vir sozinho da PTAX de venda do Banco Central, atualizada todo dia útil depois do fechamento (por volta das 13h), e os preços em dólar são refeitos na rodada seguinte; continua a opção de informar o câmbio à mão, com o botão PTAX que preenche com o último fechamento."
+        }
+      ]
+    },
+    {
       "version": "3.1.37",
       "date": "2026-12-14",
       "title": "Loja internacional no Shopify integrada à Magazord",
