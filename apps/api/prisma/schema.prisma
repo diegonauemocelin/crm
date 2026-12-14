@@ -887,6 +887,15 @@ model ShopifyProduct {
   detailAt         DateTime?
   description      String?
   images           Json?
+  /// Categorias e atributos da Magazord (para a linha, as coleções e o cadastro com IA).
+  categories       Json?
+  attributes       Json?
+  /// Cadastro organizado pelo Gemini (título, descrição, linha, código original, modelos, SEO, tags).
+  ai               Json?
+  /// Resumo do cadastro de origem + idioma usado na IA (muda → refaz).
+  aiHash           String?
+  aiAt             DateTime?
+  aiError          String?
   syncedAt         DateTime?
   error            String?
   errorAt          DateTime?

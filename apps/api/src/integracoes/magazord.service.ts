@@ -929,7 +929,7 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   /** Descrição (da loja configurada) e fotos do produto, do detalhe da derivação. Nunca lê o Subtítulo (tituloComplemento). */
-  async productDetail(tenantId: string, code: string): Promise<{ description: string | null; images: { url?: string; principal?: boolean }[] } | null> {
+  async productDetail(tenantId: string, code: string): Promise<{ description: string | null; images: { url?: string; principal?: boolean }[]; categories: string[]; attributes: { name: string; value: string }[] } | null> {
     const s = await this.config(tenantId)
     if (!s.enabled) return null
     const d = await this.detail(s, code)
@@ -938,7 +938,13 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     const loja = (d.produtoLoja ?? []).find((l) => l.loja === storeId) ?? d.produtoLoja?.[0]
     const { imageBase } = await this.productContext(tenantId, s)
     const images = (d.imagens ?? []).map((i) => ({ url: absoluteUrl(i.url ?? null, imageBase) ?? undefined, principal: !!i.principal }))
-    return { description: loja?.descricao ?? null, images }
+    const categories = [...(d.categorias ?? [])]
+      .sort((a, b) => Number(!!b.principal) - Number(!!a.principal))
+      .map((c) => (c.nome ?? '').trim())
+      .filter(Boolean)
+      .slice(0, 6)
+    const attributes = (d.atributos ?? []).map((a) => ({ name: (a.nome ?? '').trim().slice(0, 80), value: (a.valor ?? '').trim().slice(0, 300) })).filter((a) => a.name && a.value).slice(0, 40)
+    return { description: loja?.descricao ?? null, images, categories, attributes }
   }
 
   productsUpdating(tenantId: string) {
