@@ -1,0 +1,49 @@
+<div class="usa-benefits color-{{ section.settings.color_scheme }} gradient">
+  <div class="usa-benefits__grid" style="--usa-cols: {{ section.blocks.size | at_least: 1 | at_most: 4 }};">
+    {%- for block in section.blocks -%}
+      <div class="usa-benefits__item" {{ block.shopify_attributes }}>
+        {%- if block.settings.icon != blank -%}
+          {{ block.settings.icon | image_url: height: 64 | image_tag: loading: 'lazy', alt: '' }}
+        {%- endif -%}
+        <p class="usa-benefits__title">{{ block.settings.title | escape }}</p>
+        {%- if block.settings.text != blank -%}
+          <p class="usa-benefits__text">{{ block.settings.text | escape }}</p>
+        {%- endif -%}
+      </div>
+    {%- endfor -%}
+  </div>
+</div>
+
+{% schema %}
+{
+  "name": "Ventajas",
+  "tag": "section",
+  "class": "section",
+  "settings": [
+    { "type": "color_scheme", "id": "color_scheme", "label": "Esquema de colores", "default": "scheme-5" }
+  ],
+  "blocks": [
+    {
+      "type": "benefit",
+      "name": "Ventaja",
+      "settings": [
+        { "type": "image_picker", "id": "icon", "label": "Ícono (opcional)" },
+        { "type": "text", "id": "title", "label": "Título", "default": "Ventaja" },
+        { "type": "text", "id": "text", "label": "Texto" }
+      ]
+    }
+  ],
+  "max_blocks": 4,
+  "presets": [
+    {
+      "name": "Ventajas",
+      "blocks": [
+        { "type": "benefit", "settings": { "title": "Importación directa", "text": "Marcas líderes del mercado" } },
+        { "type": "benefit", "settings": { "title": "Amplio stock", "text": "Repuestos para maquinaria pesada" } },
+        { "type": "benefit", "settings": { "title": "América Latina", "text": "Consulte envío a su país" } },
+        { "type": "benefit", "settings": { "title": "Soporte técnico", "text": "Atención especializada" } }
+      ]
+    }
+  ]
+}
+{% endschema %}
