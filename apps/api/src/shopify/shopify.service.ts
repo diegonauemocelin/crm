@@ -33,7 +33,7 @@ import {
   userErrorsText,
   usdPrice,
 } from './shopify'
-import { aiPrompt, keepOnlyKnown, parseAi, type SourceProduct, sourceHash } from './shopify-ia'
+import { aiPrompt, keepOnlyKnown, lineIn, parseAi, type SourceProduct, sourceHash } from './shopify-ia'
 
 export interface ShopifyState {
   running: boolean
@@ -50,9 +50,12 @@ export interface ShopifyState {
   purging: boolean
   purged: number
   purgeError: string | null
+  /** Produtos novos esperando o cadastro da IA. */
+  waiting: number
+  aiWarning: string | null
 }
 
-const DEFAULT_STATE: ShopifyState = { running: false, lastRunAt: null, lastOkAt: null, lastError: null, created: 0, updated: 0, stocks: 0, errors: 0, publicationId: null, purging: false, purged: 0, purgeError: null }
+const DEFAULT_STATE: ShopifyState = { running: false, lastRunAt: null, lastOkAt: null, lastError: null, created: 0, updated: 0, stocks: 0, errors: 0, publicationId: null, purging: false, purged: 0, purgeError: null, waiting: 0, aiWarning: null }
 
 /** Roda a cada 5 min; cada empresa só sincroniza quando passou o intervalo dela (everyMin). */
 const TICK_MS = 5 * 60_000
@@ -239,6 +242,7 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
     let updated = 0
     let details = 0
     let aiCalls = 0
+    let waiting = 0
     /** Chave do Gemini (undefined = ainda não lida; null = não tem ou foi recusada). */
     let aiKey: string | null | undefined
     let errors = 0
@@ -283,14 +287,19 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
               const msg = (err as Error).message.slice(0, 300)
               // Chave recusada: para de chamar nesta rodada.
               if (/recusou a chave/.test(msg)) aiKey = null
-              row = await this.prisma.shopifyProduct.update({ where: { id: row.id }, data: { aiHash: srcHash, aiAt: new Date(), aiError: msg } })
+              // Sem aiHash: tenta de novo na próxima rodada.
+              row = await this.prisma.shopifyProduct.update({ where: { id: row.id }, data: { aiHash: null, aiAt: new Date(), aiError: msg } })
             }
           }
         }
-        // Produto novo com a IA ligada espera o cadastro da IA (ou o erro dela) para não ser criado e logo reescrito.
-        if (!row.shopifyProductId && s.aiEnabled && aiKey !== null && !row.aiAt) continue
+        // Produto novo com a IA ligada espera o cadastro da IA: a loja é em espanhol (ou inglês) e o cadastro da Magazord
+        // é em português. Só a loja em português aceita o cadastro da Magazord como está.
         const ai = s.aiEnabled ? ((row.ai as Enrichment['ai']) ?? null) : null
-        const line = ai?.line ?? source.categories[0] ?? null
+        if (!row.shopifyProductId && s.aiEnabled && !ai && (s.language !== 'pt' || (aiKey !== null && !row.aiAt))) {
+          waiting++
+          continue
+        }
+        const line = lineIn(ai?.line ?? source.categories[0] ?? null, s.language)
         const collections = s.collections ? await this.collectionIds(tenantId, s, collectionTitles(p.brand, line), publicationId) : null
         const images = imageList(((row.images as string[] | null) ?? []).map((url) => ({ url })), p.image)
         const content = contentOf(p, { description: row.description, images }, s, { ai, line, collections })
@@ -360,7 +369,9 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
       for (const q of part) await this.prisma.shopifyProduct.update({ where: { id: q.linkId }, data: { stockSent: q.quantity } })
       stocks += part.length
     }
-    return { created, updated, stocks, errors }
+    // Produtos esperando o cadastro da IA sem chave do Gemini: avisa na tela.
+    const aiWarning = waiting && aiKey === null ? `${waiting} produtos esperando o cadastro em espanhol: cadastre a chave do Gemini em Marketplaces › Assistente ML › Configurações.` : null
+    return { created, updated, stocks, errors, waiting, aiWarning }
   }
 
   /** Chave do Gemini cadastrada no Assistente ML (ou a do e-mail marketing). */

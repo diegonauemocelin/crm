@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aiPrompt, keepOnlyKnown, parseAi, plainText, sourceHash } from '../src/shopify/shopify-ia'
+import { aiPrompt, keepOnlyKnown, lineIn, parseAi, plainText, sourceHash } from '../src/shopify/shopify-ia'
 
 const src = { code: '034161', name: 'ALAVANCA REVERSAO MARCHA CATERPILLAR 416E 2612207', brand: 'CATERPILLAR', categories: ['Caterpillar', 'Elétrico'], attributes: [], description: '<p>APLICACAO:<br>CATERPILLAR<br>416E</p>' }
 
@@ -27,5 +27,15 @@ describe('Shopify: cadastro com o Gemini', () => {
   it('refaz quando o cadastro ou o idioma mudam', () => {
     expect(sourceHash(src, 'es')).not.toBe(sourceHash(src, 'pt'))
     expect(sourceHash(src, 'es')).toBe(sourceHash({ ...src }, 'es'))
+  })
+})
+
+describe('Shopify: linha no idioma da loja', () => {
+  it('espanhol para a América Latina', () => {
+    expect(lineIn('Elétrico', 'es')).toBe('Eléctrico')
+    expect(lineIn('Material Rodante', 'es')).toBe('Tren de Rodaje')
+    expect(lineIn('Elétrico', 'pt')).toBe('Elétrico')
+    expect(lineIn('Categoria X', 'es')).toBe('Categoria X')
+    expect(lineIn(null, 'es')).toBeNull()
   })
 })

@@ -65,7 +65,7 @@ export const DEFAULT_SHOPIFY: ShopifySettings = {
   everyMin: 60,
   locationId: '',
   aiEnabled: true,
-  language: 'pt',
+  language: 'es',
   categoryId: '',
   categoryName: '',
   collections: true,

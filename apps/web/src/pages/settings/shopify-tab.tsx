@@ -35,7 +35,7 @@ interface ShopifyConfig {
   categoryId: string
   categoryName: string
   collections: boolean
-  state: { running: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; created: number; updated: number; stocks: number; errors: number; publicationId: string | null; purging: boolean; purged: number; purgeError: string | null }
+  state: { running: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; created: number; updated: number; stocks: number; errors: number; publicationId: string | null; purging: boolean; purged: number; purgeError: string | null; waiting?: number; aiWarning?: string | null }
   overview: { wanted: number; linked: number; withError: number; errors: { code: string; name: string; error: string | null; at: string | null }[] }
 }
 
@@ -212,14 +212,14 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
               <div>
                 <Label htmlFor="sh-ai">Organizar o cadastro com o Gemini</Label>
                 <p className="text-xs text-muted-foreground">
-                  Título limpo, descrição em seções (aplicação, código original, especificações), linha, modelos, SEO e tags, só com o que está na Magazord: a IA não inventa aplicação, medida nem código. Usa a chave do Gemini do Assistente ML. Até 60 produtos por rodada.
+                  A loja é em espanhol: a IA traduz e organiza o cadastro da Magazord (produto novo só entra depois de traduzido). Título limpo, descrição em seções (aplicação, código original, especificações), linha, modelos, SEO e tags, só com o que está na Magazord: a IA não inventa aplicação, medida nem código. Usa a chave do Gemini do Assistente ML. Até 60 produtos por rodada.
                 </p>
               </div>
               <Switch id="sh-ai" checked={form.aiEnabled} onCheckedChange={(v) => set('aiEnabled', v)} disabled={!canEdit} />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label htmlFor="sh-lang">Idioma dos textos</Label>
+                <Label htmlFor="sh-lang">Idioma da loja</Label>
                 <select id="sh-lang" className={select} value={form.language} onChange={(e) => set('language', e.target.value as ShopifyConfig['language'])} disabled={!canEdit || !form.aiEnabled}>
                   <option value="es">Espanhol</option>
                   <option value="en">Inglês</option>
@@ -231,7 +231,7 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <Label htmlFor="sh-col">Coleções por marca e linha</Label>
-                <p className="text-xs text-muted-foreground">Cria e preenche sozinho as coleções da marca (ex.: Caterpillar) e da linha da marca (ex.: Elétrico - Caterpillar). Fabricante = marca; Tipo = linha; tags com a marca, a linha, os modelos e o código original.</p>
+                <p className="text-xs text-muted-foreground">Cria e preenche sozinho as coleções da marca (ex.: Caterpillar) e da linha da marca (ex.: Eléctrico - Caterpillar). Fabricante = marca; Tipo = linha; tags com a marca, a linha, os modelos e o código original.</p>
               </div>
               <Switch id="sh-col" checked={form.collections} onCheckedChange={(v) => set('collections', v)} disabled={!canEdit} />
             </div>
@@ -385,6 +385,8 @@ function Status({ config }: { config: ShopifyConfig }) {
             </div>
           )}
         </dl>
+        {st.aiWarning && <p className="rounded-md border border-amber-500/50 p-2 text-xs text-amber-700 dark:text-amber-300">{st.aiWarning}</p>}
+        {!!st.waiting && !st.aiWarning && <p className="text-xs text-muted-foreground">{st.waiting} produtos novos esperando o cadastro em espanhol pela IA (vão nas próximas rodadas).</p>}
         {st.lastError && <p className="rounded-md border border-destructive/50 p-2 text-xs text-destructive">{st.lastError}</p>}
         {o.errors.length > 0 && (
           <div className="space-y-1">

@@ -10,6 +10,31 @@ export type Language = 'pt' | 'es' | 'en'
 /** Linhas da Usaparts (o "Tipo" no Shopify). */
 export const LINES = ['Material Rodante', 'Motor', 'Filtros', 'Vedações e Reparos', 'Hidráulico', 'Elétrico', 'Transmissão', 'Coroa de Giro', 'Motor de Tração e Giro', 'Lâminas', 'FPS (Unhas, Dentes e Suportes)', 'Cabine e Acabamento', 'Outros'] as const
 
+/** Nome da linha na loja internacional (espanhol, para a América Latina) e em inglês. */
+const LINE_NAMES: Record<string, { es: string; en: string }> = {
+  'Material Rodante': { es: 'Tren de Rodaje', en: 'Undercarriage' },
+  Motor: { es: 'Motor', en: 'Engine' },
+  Filtros: { es: 'Filtros', en: 'Filters' },
+  'Vedações e Reparos': { es: 'Sellos y Kits de Reparación', en: 'Seals and Repair Kits' },
+  Hidráulico: { es: 'Hidráulico', en: 'Hydraulic' },
+  Elétrico: { es: 'Eléctrico', en: 'Electrical' },
+  Transmissão: { es: 'Transmisión', en: 'Transmission' },
+  'Coroa de Giro': { es: 'Corona de Giro', en: 'Swing Bearing' },
+  'Motor de Tração e Giro': { es: 'Motor de Traslación y Giro', en: 'Travel and Swing Motor' },
+  Lâminas: { es: 'Cuchillas', en: 'Blades and Cutting Edges' },
+  'FPS (Unhas, Dentes e Suportes)': { es: 'Dientes, Adaptadores y Puntas', en: 'Teeth, Adapters and Tips' },
+  'Cabine e Acabamento': { es: 'Cabina y Acabados', en: 'Cab and Trim' },
+  Outros: { es: 'Otros', en: 'Other' },
+}
+
+/** Linha no idioma da loja (a IA escolhe entre as linhas em português; a loja mostra no idioma escolhido). */
+export function lineIn(line: string | null, lang: Language): string | null {
+  if (!line) return null
+  if (lang === 'pt') return line
+  const key = Object.keys(LINE_NAMES).find((k) => k.toLowerCase() === line.toLowerCase())
+  return key ? LINE_NAMES[key]![lang] : line
+}
+
 export interface SourceProduct {
   code: string
   name: string
