@@ -21,6 +21,7 @@ interface ShopifyConfig {
   hasToken: boolean
   priceMode: 'NAO_ENVIAR' | 'REGRA'
   exchangeRate: number
+  rateSource: 'PTAX' | 'MANUAL'
   exchangeRateAt: string | null
   markupPct: number
   rounding: 'CENTAVOS' | 'NOVENTA' | 'INTEIRO'
@@ -94,6 +95,7 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
         ...(secret.trim() ? { clientSecret: secret.trim() } : {}),
         priceMode: form.priceMode,
         exchangeRate: Number(form.exchangeRate) || 0,
+        rateSource: form.rateSource,
         markupPct: Number(form.markupPct) || 0,
         rounding: form.rounding,
         brands: brandsText.split(',').map((t) => t.trim()).filter(Boolean),
@@ -117,6 +119,20 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
       setError(errorMessage(err))
     } finally {
       setBusy(false)
+    }
+  }
+
+  const [ptaxBusy, setPtaxBusy] = useState(false)
+  const fetchPtax = async () => {
+    setPtaxBusy(true)
+    try {
+      const p = await api.get<{ rate: number; at: string }>('/integracoes/shopify/ptax')
+      set('exchangeRate', p.rate)
+      toast.success(`PTAX de ${formatDateTime(p.at)}: R$ ${p.rate.toLocaleString('pt-BR', { minimumFractionDigits: 4 })}. Salve para usar.`)
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setPtaxBusy(false)
     }
   }
 
@@ -184,8 +200,23 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <Label htmlFor="sh-rate">Câmbio (R$ por US$ 1)</Label>
-                  <Input id="sh-rate" type="number" step="0.0001" min={0} value={form.exchangeRate || ''} onChange={(e) => set('exchangeRate', Number(e.target.value))} disabled={!canEdit} />
-                  <p className="text-xs text-muted-foreground">{initial.exchangeRateAt ? `Informado em ${formatDateTime(initial.exchangeRateAt)}` : 'Ainda não informado'}</p>
+                  <select aria-label="Origem do câmbio" className={select} value={form.rateSource} onChange={(e) => set('rateSource', e.target.value as ShopifyConfig['rateSource'])} disabled={!canEdit}>
+                    <option value="PTAX">Automático: PTAX do Banco Central</option>
+                    <option value="MANUAL">Informado à mão</option>
+                  </select>
+                  <div className="flex gap-1">
+                    <Input id="sh-rate" type="number" step="0.0001" min={0} value={form.exchangeRate || ''} onChange={(e) => set('exchangeRate', Number(e.target.value))} disabled={!canEdit || form.rateSource === 'PTAX'} />
+                    <Button type="button" variant="outline" size="sm" onClick={() => void fetchPtax()} disabled={!canEdit || ptaxBusy} title="Buscar o último fechamento PTAX (venda) do Banco Central">
+                      {ptaxBusy ? <Loader2Icon className="animate-spin" /> : 'PTAX'}
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {form.rateSource === 'PTAX'
+                      ? `PTAX de venda do Banco Central, atualizada sozinha todo dia útil depois do fechamento (por volta das 13h); os preços são refeitos na rodada seguinte.${initial.exchangeRateAt ? ` Atual: fechamento de ${formatDateTime(initial.exchangeRateAt)}.` : ''}`
+                      : initial.exchangeRateAt
+                        ? `Informado em ${formatDateTime(initial.exchangeRateAt)}. O botão PTAX preenche com o último fechamento do Banco Central (confira e salve).`
+                        : 'O botão PTAX preenche com o último fechamento do Banco Central (confira e salve).'}
+                  </p>
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="sh-markup">Margem (%)</Label>
@@ -202,7 +233,7 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
               </div>
             )}
             <p className="text-xs text-muted-foreground">
-              {example !== null ? `Exemplo: produto de R$ 100,00 na Magazord fica US$ ${example.toFixed(2)} no Shopify. O "preço de" (riscado) segue a mesma regra. Ao mudar o câmbio ou a margem, todos os preços são refeitos na próxima rodada; confira antes em "Prévia dos preços".` : 'Informe o câmbio do dólar: todos os preços da loja são calculados a partir dele. Sem câmbio, os produtos novos entram sem preço.'}
+              {example !== null ? `Exemplo: produto de R$ 100,00 na Magazord fica US$ ${example.toFixed(2)} no Shopify. O "preço de" (riscado) segue a mesma regra. Ao mudar o câmbio ou a margem, todos os preços são refeitos na próxima rodada; confira antes em "Prévia dos preços".` : 'Escolha o câmbio (PTAX automática ou informado): todos os preços da loja são calculados a partir dele.'}
             </p>
           </div>
 

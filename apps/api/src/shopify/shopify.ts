@@ -19,6 +19,8 @@ export interface ShopifySettings {
   priceMode: PriceMode
   /** Reais por dólar (câmbio usado na conversão). */
   exchangeRate: number
+  /** De onde vem o câmbio: PTAX de venda do Banco Central (todo dia útil, sozinho) ou o número digitado. */
+  rateSource: 'PTAX' | 'MANUAL'
   /** Quando o câmbio foi informado (todos os preços são refeitos a partir dele). */
   exchangeRateAt: string | null
   /** Margem sobre o preço convertido, em %. Pode ser negativa (desconto). */
@@ -55,6 +57,7 @@ export const DEFAULT_SHOPIFY: ShopifySettings = {
   tokenEnc: null,
   priceMode: 'REGRA',
   exchangeRate: 0,
+  rateSource: 'PTAX',
   exchangeRateAt: null,
   markupPct: 0,
   rounding: 'CENTAVOS',
@@ -354,3 +357,21 @@ export const CREATE_COLLECTION = `mutation ($collection: CollectionCreateInput!)
 export const SEARCH_CATEGORIES = `query ($q: String!) {
   taxonomy { categories(first: 15, search: $q) { nodes { id fullName isLeaf } } }
 }`
+
+/** API pública do Banco Central (Olinda): fechamento PTAX do dólar num período (datas MM-DD-AAAA). */
+export function ptaxUrl(now: Date) {
+  const fmt = (d: Date) => `'${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}-${d.getUTCFullYear()}'`
+  const from = new Date(now.getTime() - 10 * 86_400_000)
+  return `https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/CotacaoDolarPeriodo(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)?@dataInicial=${fmt(from)}&@dataFinalCotacao=${fmt(now)}&$format=json`
+}
+
+/** Último fechamento PTAX (venda) da resposta do BC: { rate, at (AAAA-MM-DDTHH:mm, horário de Brasília) }. */
+export function lastPtax(body: unknown): { rate: number; at: string } | null {
+  const list = (body as { value?: { cotacaoVenda?: unknown; dataHoraCotacao?: unknown }[] } | null)?.value
+  if (!Array.isArray(list)) return null
+  const ok = list
+    .map((v) => ({ rate: Number(v.cotacaoVenda), at: typeof v.dataHoraCotacao === 'string' ? v.dataHoraCotacao.slice(0, 16).replace(' ', 'T') : '' }))
+    .filter((v) => v.rate > 1 && v.rate < 50 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v.at))
+    .sort((a, b) => a.at.localeCompare(b.at))
+  return ok.at(-1) ?? null
+}

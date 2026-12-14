@@ -20,6 +20,8 @@ import {
   LIST_PRODUCTS,
   FIND_SKU,
   hashOf,
+  lastPtax,
+  ptaxUrl,
   imageList,
   onlineStorePublication,
   PRODUCT_SET,
@@ -198,6 +200,38 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
 
   // ---------- Sincronização ----------
 
+  /** Último fechamento PTAX (venda) do Banco Central; guardado 1 hora. */
+  private ptaxCache: { at: number; value: { rate: number; at: string } } | null = null
+  async ptax(force = false) {
+    if (!force && this.ptaxCache && Date.now() - this.ptaxCache.at < 3_600_000) return this.ptaxCache.value
+    let res: Response
+    try {
+      res = await fetch(ptaxUrl(new Date()), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
+    } catch {
+      throw new ShopifyError('O site do Banco Central não respondeu. Tente de novo em alguns minutos.')
+    }
+    const value = lastPtax(await res.json().catch(() => null))
+    if (!res.ok || !value) throw new ShopifyError('O Banco Central não devolveu a cotação PTAX.')
+    this.ptaxCache = { at: Date.now(), value }
+    return value
+  }
+
+  /** Câmbio automático: PTAX mais nova que a salva → atualiza (os preços são refeitos na rodada). */
+  private async refreshRate(tenantId: string, s: ShopifySettings): Promise<ShopifySettings> {
+    if (s.rateSource !== 'PTAX') return s
+    try {
+      const p = await this.ptax()
+      if (s.exchangeRate === p.rate && s.exchangeRateAt === p.at) return s
+      const next = { ...s, exchangeRate: p.rate, exchangeRateAt: p.at }
+      await this.settings.set(tenantId, 'shopify', next)
+      this.logger.log(`Shopify: câmbio atualizado pela PTAX de ${p.at}: R$ ${p.rate}`)
+      return next
+    } catch (err) {
+      this.logger.warn(`Shopify: PTAX não lida (segue com o câmbio salvo): ${(err as Error).message}`)
+      return s
+    }
+  }
+
   async tick() {
     for (const row of await this.prisma.tenantSetting.findMany({ where: { key: 'shopify' } })) {
       const s = { ...DEFAULT_SHOPIFY, ...(row.value as Partial<ShopifySettings>) }
@@ -229,7 +263,8 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  private async run(tenantId: string, s: ShopifySettings) {
+  private async run(tenantId: string, given: ShopifySettings) {
+    const s = await this.refreshRate(tenantId, given)
     await this.magazord.quickProducts(tenantId).catch((e: unknown) => this.logger.warn(`Shopify: cópia rápida da Magazord falhou (segue com a última cópia): ${(e as Error).message}`))
     const setup = await this.gql<{ locations: { nodes: { id: string }[] }; publications: { nodes: { id: string; catalog?: { title?: string | null } | null }[] } }>(tenantId, s, SETUP)
     const locationId = s.locationId || setup.locations.nodes[0]?.id || null
