@@ -64,6 +64,10 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
   ) {
     this.chat.clientOf = () => this.client
     if (this.client) this.client.onSessionDead = (instanceName) => void this.markDead(instanceName)
+    if (this.client) {
+      this.client.onSlow = (i) =>
+        this.logger.warn(`WhatsApp demorou ${(i.ms / 1000).toFixed(1)} s para ${i.ok ? 'enviar' : 'falhar'} (${i.path}, instância ${i.instanceName}${i.retried ? ', com reconexão (Connection Closed)' : ''}).`)
+    }
   }
 
   /** Testes encurtam a espera depois de reiniciar a conexão. */
