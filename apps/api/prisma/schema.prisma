@@ -110,6 +110,7 @@ model Tenant {
   carts                EcommerceCart[]
   orders               EcommerceOrder[]
   products             StoreProduct[]
+  shopifyProducts      ShopifyProduct[]
   forms                CaptureForm[]
   popups               CapturePopup[]
   whatsapps            CaptureWhatsapp[]
@@ -859,12 +860,53 @@ model StoreProduct {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  tenant  Tenant          @relation(fields: [tenantId], references: [id])
+  shopify ShopifyProduct?
 
   @@unique([tenantId, externalId])
   @@index([tenantId, active, name])
   @@index([tenantId, path])
   @@map("store_products")
+}
+
+/// Produto da Magazord levado para a loja Shopify (loja internacional): ids do Shopify e o que foi enviado por último.
+model ShopifyProduct {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  storeProductId   String    @unique @db.Uuid
+  shopifyProductId String?
+  variantId        String?
+  inventoryItemId  String?
+  /// Resumo do que foi enviado (título, preço, fotos...): só reenvia quando muda.
+  contentHash      String?
+  /// Último estoque enviado (o estoque vai separado, mais vezes).
+  stockSent        Int?
+  /// Preço em dólar enviado por último.
+  priceSent        Decimal?  @db.Decimal(12, 2)
+  /// Descrição e fotos do detalhe da Magazord, relidos de tempos em tempos.
+  detailAt         DateTime?
+  description      String?
+  images           Json?
+  /// Categorias e atributos da Magazord (para a linha, as coleções e o cadastro com IA).
+  categories       Json?
+  attributes       Json?
+  /// Cadastro organizado pelo Gemini (título, descrição, linha, código original, modelos, SEO, tags).
+  ai               Json?
+  /// Resumo do cadastro de origem + idioma usado na IA (muda → refaz).
+  aiHash           String?
+  aiAt             DateTime?
+  aiError          String?
+  syncedAt         DateTime?
+  error            String?
+  errorAt          DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id])
+  product StoreProduct @relation(fields: [storeProductId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, error])
+  @@map("shopify_products")
 }
 
 /// Avisos recebidos de integrações (Meta Lead Ads e, depois, Magazord). A chave única impede processar
