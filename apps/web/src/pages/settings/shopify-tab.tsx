@@ -30,7 +30,7 @@ interface ShopifyConfig {
   vendor: string
   everyMin: number
   locationId: string
-  state: { running: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; created: number; updated: number; stocks: number; errors: number; publicationId: string | null }
+  state: { running: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; created: number; updated: number; stocks: number; errors: number; publicationId: string | null; purging: boolean; purged: number; purgeError: string | null }
   overview: { wanted: number; linked: number; withError: number; errors: { code: string; name: string; error: string | null; at: string | null }[] }
 }
 
@@ -50,7 +50,7 @@ export function ShopifyTab() {
   const q = useQuery({
     queryKey: KEY,
     queryFn: () => api.get<ShopifyConfig>('/integracoes/shopify'),
-    refetchInterval: (query) => (query.state.data?.state.running ? 5_000 : 60_000),
+    refetchInterval: (query) => (query.state.data?.state.running || query.state.data?.state.purging ? 5_000 : 60_000),
   })
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   if (!q.data) return <TableSkeleton rows={6} />
@@ -211,7 +211,7 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
             <div className="space-y-2">
               <Label htmlFor="sh-every">Atualizar preço e estoque a cada</Label>
               <select id="sh-every" className={select} value={form.everyMin} onChange={(e) => set('everyMin', Number(e.target.value))} disabled={!canEdit}>
-                {[30, 60, 120, 240, 720, 1440].map((m) => (
+                {[15, 30, 60, 120, 240, 720, 1440].map((m) => (
                   <option key={m} value={m}>
                     {m < 60 ? `${m} minutos` : m === 60 ? '1 hora' : m === 1440 ? '1 dia' : `${m / 60} horas`}
                   </option>
@@ -358,6 +358,9 @@ function Status({ config }: { config: ShopifyConfig }) {
             </ul>
           </div>
         )}
+        {st.purging && <p className="rounded-md border p-2 text-xs">Apagando os produtos do Shopify… {st.purged} apagados até agora.</p>}
+        {st.purgeError && <p className="rounded-md border border-destructive/50 p-2 text-xs text-destructive">A limpeza parou depois de {st.purged} produtos: {st.purgeError}</p>}
+        {can('configuracoes', 'delete') && config.shop && !st.purging && <Purge />}
       </CardContent>
       {can('configuracoes', 'edit') && config.enabled && (
         <CardFooter className="mt-4">
@@ -427,5 +430,51 @@ function PricePreview() {
         )}
       </CardContent>
     </Card>
+  )
+}
+
+/** Apagar todos os produtos do Shopify para recadastrar pela Magazord: só com a palavra APAGAR. */
+function Purge() {
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [word, setWord] = useState('')
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    try {
+      await api.post('/integracoes/shopify/apagar-tudo', { confirm: word })
+      toast.success('Limpeza iniciada. Depois dela, a próxima rodada recadastra os produtos pela Magazord.')
+      setOpen(false)
+      setWord('')
+      void qc.invalidateQueries({ queryKey: KEY })
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!open)
+    return (
+      <Button variant="outline" size="sm" className="text-destructive" onClick={() => setOpen(true)}>
+        Apagar todos os produtos do Shopify e recadastrar
+      </Button>
+    )
+  return (
+    <div className="space-y-2 rounded-md border border-destructive/50 p-3 text-xs">
+      <p className="font-medium text-destructive">Isto apaga TODOS os produtos da loja Shopify, inclusive os cadastrados à mão. Não tem volta.</p>
+      <p className="text-muted-foreground">
+        Os pedidos antigos continuam no Shopify. Os endereços antigos dos produtos deixam de abrir (o Google leva um tempo para atualizar). Com a integração ligada, os produtos são recadastrados pela Magazord logo depois, aos poucos (até 300 por rodada).
+      </p>
+      <Label htmlFor="sh-purge">Digite APAGAR para confirmar</Label>
+      <Input id="sh-purge" value={word} onChange={(e) => setWord(e.target.value)} autoComplete="off" />
+      <div className="flex gap-2">
+        <Button size="sm" variant="destructive" disabled={word !== 'APAGAR' || busy} onClick={() => void run()}>
+          {busy && <Loader2Icon className="animate-spin" />} Apagar tudo
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Cancelar
+        </Button>
+      </div>
+    </div>
   )
 }

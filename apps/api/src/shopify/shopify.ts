@@ -257,3 +257,11 @@ export function userErrorsText(errs: { field?: string[] | null; message?: string
 export function onlineStorePublication(nodes: { id: string; catalog?: { title?: string | null } | null }[] | null | undefined) {
   return (nodes ?? []).find((n) => /online store|loja (virtual|on-?line)|tienda (en )?l[ií]nea/i.test(n.catalog?.title ?? ''))?.id ?? null
 }
+
+export const LIST_PRODUCTS = `query ($after: String) {
+  products(first: 100, after: $after) { nodes { id } pageInfo { hasNextPage endCursor } }
+}`
+
+export const DELETE_PRODUCT = `mutation ($id: ID!) {
+  productDelete(input: { id: $id }) { deletedProductId userErrors { field message } }
+}`

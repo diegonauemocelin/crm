@@ -8,6 +8,8 @@ import {
   API_VERSION,
   contentOf,
   DEFAULT_SHOPIFY,
+  DELETE_PRODUCT,
+  LIST_PRODUCTS,
   FIND_SKU,
   hashOf,
   imageList,
@@ -35,15 +37,19 @@ export interface ShopifyState {
   stocks: number
   errors: number
   publicationId: string | null
+  /** Limpeza da loja (apagar todos os produtos do Shopify para recadastrar pela Magazord). */
+  purging: boolean
+  purged: number
+  purgeError: string | null
 }
 
-const DEFAULT_STATE: ShopifyState = { running: false, lastRunAt: null, lastOkAt: null, lastError: null, created: 0, updated: 0, stocks: 0, errors: 0, publicationId: null }
+const DEFAULT_STATE: ShopifyState = { running: false, lastRunAt: null, lastOkAt: null, lastError: null, created: 0, updated: 0, stocks: 0, errors: 0, publicationId: null, purging: false, purged: 0, purgeError: null }
 
 /** Roda a cada 5 min; cada empresa só sincroniza quando passou o intervalo dela (everyMin). */
 const TICK_MS = 5 * 60_000
 /** Descrição e fotos relidas da Magazord a cada 7 dias (e na primeira vez), no máximo tantas por rodada. */
 const DETAIL_DAYS = 7
-const DETAILS_PER_RUN = 150
+const DETAILS_PER_RUN = 300
 /** Produtos criados ou atualizados por rodada (o resto fica para a próxima). */
 const PRODUCTS_PER_RUN = 300
 
@@ -65,7 +71,8 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async onApplicationBootstrap() {
     for (const row of await this.prisma.tenantSetting.findMany({ where: { key: 'shopify_state' } })) {
-      if ((row.value as Partial<ShopifyState>).running) await this.saveState(row.tenantId, { running: false })
+      const v = row.value as Partial<ShopifyState>
+      if (v.running || v.purging) await this.saveState(row.tenantId, { running: false, purging: false })
     }
     this.timer = setInterval(() => void this.tick(), TICK_MS)
     this.timer.unref()
@@ -315,6 +322,40 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
       stocks += part.length
     }
     return { created, updated, stocks, errors }
+  }
+
+  /**
+   * Apaga TODOS os produtos da loja Shopify (não tem volta) e zera os vínculos, para a próxima rodada recadastrar tudo
+   * pela Magazord. Roda em segundo plano, com a sincronização desligada até terminar.
+   */
+  async purge(tenantId: string) {
+    const s = await this.config(tenantId)
+    if (!s.shop) throw new ShopifyError('Configure a loja antes.')
+    if (this.running.has(tenantId)) throw new ShopifyError('Uma sincronização está rodando. Espere terminar.')
+    this.running.add(tenantId)
+    await this.saveState(tenantId, { purging: true, purged: 0, purgeError: null })
+    void (async () => {
+      let purged = 0
+      try {
+        for (let round = 0; round < 2000; round++) {
+          const page = await this.gql<{ products: { nodes: { id: string }[]; pageInfo: { hasNextPage: boolean } } }>(tenantId, s, LIST_PRODUCTS, { after: null })
+          if (!page.products.nodes.length) break
+          for (const n of page.products.nodes) {
+            const r = await this.gql<{ productDelete: { deletedProductId: string | null; userErrors: { field?: string[]; message?: string }[] } }>(tenantId, s, DELETE_PRODUCT, { id: n.id })
+            if (r.productDelete.userErrors.length) throw new ShopifyError(`Produto não apagado: ${userErrorsText(r.productDelete.userErrors)}`)
+            purged++
+          }
+          await this.saveState(tenantId, { purged })
+        }
+        await this.prisma.shopifyProduct.deleteMany({ where: { tenantId } })
+        await this.saveState(tenantId, { purging: false, purged, lastRunAt: null })
+        this.logger.log(`Shopify: ${purged} produtos apagados; a próxima rodada recadastra pela Magazord.`)
+      } catch (err) {
+        await this.saveState(tenantId, { purging: false, purged, purgeError: (err as Error).message.slice(0, 400) })
+      } finally {
+        this.running.delete(tenantId)
+      }
+    })()
   }
 
   /** Preços em dólar pela regra salva, dos produtos que vão para a loja (os 300 primeiros por nome). */

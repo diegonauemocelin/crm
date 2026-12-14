@@ -29,6 +29,10 @@ class ShopifyDto {
   @ApiProperty() @IsString() @MaxLength(120) locationId!: string
 }
 
+class PurgeDto {
+  @ApiProperty() @IsString() @MaxLength(20) confirm!: string
+}
+
 function view(s: ShopifySettings) {
   const { clientSecretEnc, tokenEnc, ...rest } = s
   return { ...rest, hasSecret: !!clientSecretEnc, hasToken: !!tokenEnc }
@@ -92,6 +96,22 @@ export class ShopifyController {
   @RequirePermission('configuracoes', 'view')
   prices(@CurrentUser() user: AuthUser) {
     return this.shopify.pricePreview(user.tenantId)
+  }
+
+  /** Apaga todos os produtos do Shopify para recadastrar pela Magazord (pede a palavra APAGAR). */
+  @Post('apagar-tudo')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 2, ttl: 60_000 } })
+  @RequirePermission('configuracoes', 'delete')
+  async purge(@CurrentUser() user: AuthUser, @Body() dto: PurgeDto, @ReqContext() ctx: RequestCtx) {
+    if (dto.confirm !== 'APAGAR') throw new BadRequestException('Digite APAGAR para confirmar.')
+    await this.audit.byUser(user, ctx, 'shopify.purge_requested', 'settings', 'shopify')
+    try {
+      await this.shopify.purge(user.tenantId)
+    } catch (err) {
+      throw new BadRequestException((err as Error).message)
+    }
+    return { ok: true }
   }
 
   @Post('testar')
