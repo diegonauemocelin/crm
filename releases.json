@@ -2,6 +2,33 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.37",
+      "date": "2026-12-14",
+      "title": "Loja internacional no Shopify integrada à Magazord",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Configurações › Integrações › Loja internacional (Shopify): todo produto ativo da Magazord vai para a loja Shopify com título, descrição, fotos, SKU, peso, marca (Fabricante), linha (Tipo), categoria do Shopify, coleções por marca e linha, tags e SEO; estoque e preço atualizados a cada 15 minutos (ou no intervalo escolhido)."
+        },
+        {
+          "type": "novo",
+          "text": "Loja em espanhol para a América Latina: o Gemini traduz e organiza o cadastro de cada produto (título, descrição em seções, código original, modelos, SEO e tags) só com o que está na Magazord, sem inventar aplicação, medida ou código; produto novo só entra depois de traduzido."
+        },
+        {
+          "type": "novo",
+          "text": "Preço em dólar sempre pelo câmbio informado na tela (com margem e arredondamento): ao mudar o câmbio, todos os preços são refeitos; a Prévia dos preços mostra o valor em real, o novo em dólar e o enviado antes."
+        },
+        {
+          "type": "novo",
+          "text": "Botão para apagar todos os produtos do Shopify (com a palavra APAGAR) e recadastrar tudo pela Magazord; produto já existente com o mesmo SKU é aproveitado, sem duplicar, e produto que sai da Magazord fica com estoque zero."
+        },
+        {
+          "type": "correcao",
+          "text": "Reativação de clientes: a janela de envio cabe na tela (rola por dentro, com o botão Colocar na fila sempre visível)."
+        }
+      ]
+    },
+    {
       "version": "3.1.36",
       "date": "2026-12-14",
       "title": "Chat envia sem travar a tela",
