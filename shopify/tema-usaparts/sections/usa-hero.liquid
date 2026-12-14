@@ -1,0 +1,50 @@
+{%- comment -%} Banner de entrada (como na prévia): fundo escuro, título com destaque amarelo, texto, botão e até 3 produtos. {%- endcomment -%}
+<div class="usa-hero color-{{ section.settings.color_scheme }}">
+  <div class="usa-hero__inner page-width">
+    <div class="usa-hero__text">
+      <h1 class="usa-hero__title">
+        {{ section.settings.title | escape }}
+        {%- if section.settings.highlight != blank %} <em>{{ section.settings.highlight | escape }}</em>{% endif -%}
+      </h1>
+      {%- if section.settings.text != blank -%}
+        <p class="usa-hero__sub">{{ section.settings.text | escape }}</p>
+      {%- endif -%}
+      {%- if section.settings.button_label != blank -%}
+        <a class="button usa-hero__btn" href="{{ section.settings.button_link | default: routes.all_products_collection_url }}">{{ section.settings.button_label | escape }}</a>
+      {%- endif -%}
+    </div>
+    <div class="usa-hero__products">
+      {%- for i in (1..3) -%}
+        {%- liquid
+          assign key = 'product_' | append: i
+          assign p = section.settings[key]
+        -%}
+        {%- if p != blank and p.featured_image -%}
+          <a href="{{ p.url }}" class="usa-hero__product">
+            {{ p.featured_image | image_url: width: 400 | image_tag: loading: 'eager', alt: p.title }}
+          </a>
+        {%- endif -%}
+      {%- endfor -%}
+    </div>
+  </div>
+</div>
+
+{% schema %}
+{
+  "name": "Banner Usaparts",
+  "tag": "section",
+  "class": "section",
+  "settings": [
+    { "type": "text", "id": "title", "label": "Título", "default": "Su importadora de repuestos" },
+    { "type": "text", "id": "highlight", "label": "Palabra en amarillo", "default": "multimarca" },
+    { "type": "textarea", "id": "text", "label": "Texto", "default": "Repuestos y filtros para excavadoras, retroexcavadoras, cargadoras, topadoras y motoniveladoras." },
+    { "type": "text", "id": "button_label", "label": "Botón", "default": "Ver productos" },
+    { "type": "url", "id": "button_link", "label": "Enlace del botón" },
+    { "type": "product", "id": "product_1", "label": "Producto 1" },
+    { "type": "product", "id": "product_2", "label": "Producto 2" },
+    { "type": "product", "id": "product_3", "label": "Producto 3" },
+    { "type": "color_scheme", "id": "color_scheme", "label": "Esquema de colores", "default": "scheme-3" }
+  ],
+  "presets": [{ "name": "Banner Usaparts" }]
+}
+{% endschema %}

@@ -1,0 +1,316 @@
+/* Usaparts LATAM: visual de usaparts.com.br (oscuro + amarillo, Montserrat) sobre Dawn. */
+:root {
+  --usa-yellow: #ffab0f;
+  --usa-yellow-dark: #f29e38;
+  --usa-dark: #1e1e1e;
+  --usa-ink: #0d0d0d;
+}
+
+/* Títulos de sección con la línea amarilla debajo */
+.usa-underline .title,
+.usa-underline .collection-hero__title,
+.usa-underline h2.title {
+  position: relative;
+  padding-bottom: 1rem;
+}
+body.usa-underline .section-header .title::after,
+body.usa-underline .collection__title .title::after,
+body.usa-underline .rich-text__heading::after,
+body.usa-underline .collection-list-title::after {
+  content: '';
+  display: block;
+  width: 5.6rem;
+  height: 0.3rem;
+  margin: 0.8rem auto 0;
+  background: var(--usa-yellow);
+  border-radius: 2px;
+}
+body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::after {
+  margin-left: 0;
+}
+.title-wrapper-with-link,
+.collection__title {
+  text-align: center;
+  justify-content: center;
+}
+
+/* Botones más fuertes, como en la tienda de Brasil */
+.button,
+.shopify-payment-button__button--unbranded {
+  font-family: var(--font-heading-family);
+  font-weight: 700;
+  letter-spacing: 0.02rem;
+}
+
+/* Marca del producto en la tarjeta (arriba a la izquierda) */
+.card__inner {
+  position: relative;
+}
+.usa-vendor-badge {
+  position: absolute;
+  top: 0.8rem;
+  left: 0.8rem;
+  z-index: 2;
+  max-width: 70%;
+  padding: 0.2rem 0.8rem;
+  border-radius: 0.4rem;
+  background: var(--usa-dark);
+  color: #fff;
+  font-family: var(--font-heading-family);
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.8rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.usa-vendor-badge::before {
+  content: '| ';
+  color: var(--usa-yellow);
+}
+.card__heading {
+  font-weight: 700;
+  text-transform: none;
+}
+.card-wrapper:hover .card {
+  box-shadow: 0 0.6rem 1.8rem rgba(0, 0, 0, 0.12);
+}
+.price-item--sale,
+.price-item--regular {
+  font-weight: 700;
+}
+
+/* Franja de advertencia (amarillo y negro) debajo del banner */
+.usa-hazard {
+  height: var(--usa-hazard-height, 1rem);
+  background: repeating-linear-gradient(135deg, var(--usa-yellow) 0 1.6rem, var(--usa-ink) 1.6rem 3.2rem);
+}
+
+/* Barra de marcas */
+.usa-brands {
+  background: var(--usa-yellow);
+}
+.usa-brands__list {
+  display: flex;
+  gap: 0.4rem 2.4rem;
+  align-items: center;
+  justify-content: space-between;
+  overflow-x: auto;
+  scrollbar-width: none;
+  list-style: none;
+  margin: 0 auto;
+  padding: 0.8rem 1.5rem;
+  max-width: var(--page-width);
+}
+.usa-brands__list::-webkit-scrollbar {
+  display: none;
+}
+.usa-brands__item a {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  color: var(--usa-dark);
+  text-decoration: none;
+  font-family: var(--font-heading-family);
+  font-size: 1.5rem;
+  white-space: nowrap;
+}
+.usa-brands__item a:hover {
+  text-decoration: underline;
+}
+.usa-brands__item img {
+  height: 2.8rem;
+  width: auto;
+}
+
+/* Ventajas (franja amarilla con 4 columnas) */
+.usa-benefits__grid {
+  display: grid;
+  grid-template-columns: repeat(var(--usa-cols, 4), minmax(0, 1fr));
+  gap: 1.6rem;
+  margin: 0 auto;
+  padding: 1.6rem 1.5rem;
+  max-width: var(--page-width);
+  text-align: center;
+}
+.usa-benefits__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+}
+.usa-benefits__item img {
+  height: 3.2rem;
+  width: auto;
+  margin-bottom: 0.4rem;
+}
+.usa-benefits__title {
+  margin: 0;
+  font-family: var(--font-heading-family);
+  font-weight: 700;
+  font-size: 1.6rem;
+  text-transform: uppercase;
+}
+.usa-benefits__text {
+  margin: 0;
+  font-size: 1.35rem;
+}
+@media screen and (max-width: 749px) {
+  .usa-benefits__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Categorías en círculo */
+.usa-circles__list {
+  display: flex;
+  gap: 2.4rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  list-style: none;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+  max-width: var(--page-width);
+}
+.usa-circles__item a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8rem;
+  width: 12rem;
+  color: rgb(var(--color-foreground));
+  text-decoration: none;
+  font-family: var(--font-heading-family);
+  font-weight: 700;
+  font-size: 1.4rem;
+  text-align: center;
+}
+.usa-circles__img {
+  width: 11rem;
+  height: 11rem;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 0.3rem solid transparent;
+  transition: border-color 0.2s;
+  background: #f2f2f2;
+}
+.usa-circles__item a:hover .usa-circles__img {
+  border-color: var(--usa-yellow);
+}
+.usa-circles__img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media screen and (max-width: 749px) {
+  .usa-circles__list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+  .usa-circles__item a {
+    width: 9rem;
+  }
+  .usa-circles__img {
+    width: 8.5rem;
+    height: 8.5rem;
+  }
+}
+
+/* Botón flotante de WhatsApp */
+.usa-whatsapp {
+  position: fixed;
+  right: 2rem;
+  bottom: 2rem;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 1.2rem 2rem;
+  border-radius: 4rem;
+  background: #25d366;
+  color: #fff;
+  font-family: var(--font-heading-family);
+  font-weight: 700;
+  font-size: 1.5rem;
+  text-decoration: none;
+  box-shadow: 0 0.6rem 1.8rem rgba(0, 0, 0, 0.25);
+}
+.usa-whatsapp svg {
+  width: 2.4rem;
+  height: 2.4rem;
+  fill: currentColor;
+}
+@media screen and (max-width: 749px) {
+  .usa-whatsapp span {
+    display: none;
+  }
+  .usa-whatsapp {
+    padding: 1.4rem;
+    right: 1.4rem;
+    bottom: 1.4rem;
+  }
+}
+
+/* Banner de entrada */
+.usa-hero {
+  background: radial-gradient(circle at 75% 50%, #3a3a3a, var(--usa-dark) 60%);
+}
+.usa-hero__inner {
+  display: flex;
+  align-items: center;
+  gap: 3rem;
+  min-height: 40rem;
+  padding-top: 3rem;
+  padding-bottom: 3rem;
+}
+.usa-hero__text {
+  flex: 1;
+}
+.usa-hero__title {
+  margin: 0 0 1.6rem;
+  font-size: clamp(3rem, 4.2vw, 5.4rem);
+  font-weight: 800;
+  line-height: 1.1;
+  color: #fff;
+}
+.usa-hero__title em {
+  color: var(--usa-yellow);
+  font-style: italic;
+  text-decoration: underline;
+}
+.usa-hero__sub {
+  max-width: 52rem;
+  font-size: 1.8rem;
+  color: #ddd;
+}
+.usa-hero__btn {
+  margin-top: 1.4rem;
+}
+.usa-hero__products {
+  display: flex;
+  gap: 1.4rem;
+}
+.usa-hero__product {
+  display: block;
+  width: 18rem;
+  height: 18rem;
+  border: 0.3rem solid var(--usa-yellow);
+  border-radius: 1rem;
+  background: #fff;
+  overflow: hidden;
+}
+.usa-hero__product img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+@media screen and (max-width: 989px) {
+  .usa-hero__products {
+    display: none;
+  }
+  .usa-hero__inner {
+    min-height: 0;
+  }
+}
