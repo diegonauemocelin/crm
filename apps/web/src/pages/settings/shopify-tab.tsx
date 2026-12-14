@@ -30,6 +30,11 @@ interface ShopifyConfig {
   vendor: string
   everyMin: number
   locationId: string
+  aiEnabled: boolean
+  language: 'pt' | 'es' | 'en'
+  categoryId: string
+  categoryName: string
+  collections: boolean
   state: { running: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; created: number; updated: number; stocks: number; errors: number; publicationId: string | null; purging: boolean; purged: number; purgeError: string | null }
   overview: { wanted: number; linked: number; withError: number; errors: { code: string; name: string; error: string | null; at: string | null }[] }
 }
@@ -97,6 +102,11 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
         vendor: form.vendor.trim(),
         everyMin: Number(form.everyMin) || 60,
         locationId: form.locationId,
+        aiEnabled: form.aiEnabled,
+        language: form.language,
+        categoryId: form.categoryId,
+        categoryName: form.categoryName,
+        collections: form.collections,
       })
       qc.setQueryData(KEY, saved)
       setSecret('')
@@ -194,6 +204,37 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
             <p className="text-xs text-muted-foreground">
               {example !== null ? `Exemplo: produto de R$ 100,00 na Magazord fica US$ ${example.toFixed(2)} no Shopify. O "preço de" (riscado) segue a mesma regra. Ao mudar o câmbio ou a margem, todos os preços são refeitos na próxima rodada; confira antes em "Prévia dos preços".` : 'Informe o câmbio do dólar: todos os preços da loja são calculados a partir dele. Sem câmbio, os produtos novos entram sem preço.'}
             </p>
+          </div>
+
+          <div className="space-y-3 rounded-md border p-3">
+            <p className="text-sm font-medium">Cadastro no Shopify</p>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <Label htmlFor="sh-ai">Organizar o cadastro com o Gemini</Label>
+                <p className="text-xs text-muted-foreground">
+                  Título limpo, descrição em seções (aplicação, código original, especificações), linha, modelos, SEO e tags, só com o que está na Magazord: a IA não inventa aplicação, medida nem código. Usa a chave do Gemini do Assistente ML. Até 60 produtos por rodada.
+                </p>
+              </div>
+              <Switch id="sh-ai" checked={form.aiEnabled} onCheckedChange={(v) => set('aiEnabled', v)} disabled={!canEdit} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="sh-lang">Idioma dos textos</Label>
+                <select id="sh-lang" className={select} value={form.language} onChange={(e) => set('language', e.target.value as ShopifyConfig['language'])} disabled={!canEdit || !form.aiEnabled}>
+                  <option value="es">Espanhol</option>
+                  <option value="en">Inglês</option>
+                  <option value="pt">Português</option>
+                </select>
+              </div>
+              <CategoryPicker id={form.categoryId} name={form.categoryName} onPick={(id, name) => setForm((f) => ({ ...f, categoryId: id, categoryName: name }))} disabled={!canEdit || !initial.shop} />
+            </div>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <Label htmlFor="sh-col">Coleções por marca e linha</Label>
+                <p className="text-xs text-muted-foreground">Cria e preenche sozinho as coleções da marca (ex.: Caterpillar) e da linha da marca (ex.: Elétrico - Caterpillar). Fabricante = marca; Tipo = linha; tags com a marca, a linha, os modelos e o código original.</p>
+              </div>
+              <Switch id="sh-col" checked={form.collections} onCheckedChange={(v) => set('collections', v)} disabled={!canEdit} />
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -475,6 +516,47 @@ function Purge() {
           Cancelar
         </Button>
       </div>
+    </div>
+  )
+}
+
+function CategoryPicker({ id, name, onPick, disabled }: { id: string; name: string; onPick: (id: string, name: string) => void; disabled: boolean }) {
+  const [q, setQ] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [list, setList] = useState<{ id: string; fullName: string }[] | null>(null)
+  const search = async () => {
+    if (!q.trim()) return
+    setBusy(true)
+    try {
+      setList(await api.get<{ id: string; fullName: string }[]>(`/integracoes/shopify/categorias?busca=${encodeURIComponent(q.trim())}`))
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-1">
+      <Label htmlFor="sh-cat">Categoria do Shopify</Label>
+      <p className="truncate text-xs">{name || <span className="text-muted-foreground">Nenhuma escolhida</span>}</p>
+      <div className="flex gap-2">
+        <Input id="sh-cat" placeholder="ex.: heavy machinery" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void search())} disabled={disabled} />
+        <Button type="button" variant="outline" size="sm" onClick={() => void search()} disabled={disabled || busy}>
+          {busy ? <Loader2Icon className="animate-spin" /> : 'Buscar'}
+        </Button>
+      </div>
+      {list && (
+        <ul className="max-h-40 overflow-y-auto rounded-md border text-xs">
+          {list.length === 0 && <li className="p-2 text-muted-foreground">Nada encontrado. Tente em inglês (ex.: heavy machinery parts).</li>}
+          {list.map((c) => (
+            <li key={c.id}>
+              <button type="button" className={`w-full p-2 text-left hover:bg-muted ${c.id === id ? 'font-medium' : ''}`} onClick={() => (onPick(c.id, c.fullName), setList(null))}>
+                {c.fullName}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
+import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
 import { decrypt } from '../common/crypto'
 import { MagazordService } from '../integracoes/magazord.service'
+import { geminiGrounded } from '../mercado/ia'
 import { PrismaService } from '../prisma/prisma.service'
 import { SettingsService } from '../settings/settings.service'
 import {
   API_VERSION,
+  collectionTitles,
+  CREATE_COLLECTION,
+  type Enrichment,
+  FIND_COLLECTION,
+  handleOf,
+  SEARCH_CATEGORIES,
   contentOf,
   DEFAULT_SHOPIFY,
   DELETE_PRODUCT,
@@ -25,6 +33,7 @@ import {
   userErrorsText,
   usdPrice,
 } from './shopify'
+import { aiPrompt, keepOnlyKnown, parseAi, type SourceProduct, sourceHash } from './shopify-ia'
 
 export interface ShopifyState {
   running: boolean
@@ -52,6 +61,8 @@ const DETAIL_DAYS = 7
 const DETAILS_PER_RUN = 300
 /** Produtos criados ou atualizados por rodada (o resto fica para a próxima). */
 const PRODUCTS_PER_RUN = 300
+/** Cadastros feitos pelo Gemini por rodada (o plano gratuito tem limite por minuto e por dia). */
+const AI_PER_RUN = 60
 
 export class ShopifyError extends Error {}
 
@@ -227,6 +238,9 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
     let created = 0
     let updated = 0
     let details = 0
+    let aiCalls = 0
+    /** Chave do Gemini (undefined = ainda não lida; null = não tem ou foi recusada). */
+    let aiKey: string | null | undefined
     let errors = 0
     const stockQueue: { inventoryItemId: string; quantity: number; linkId: string }[] = []
 
@@ -248,13 +262,38 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
           const d = await this.magazord.productDetail(tenantId, p.code).catch(() => null)
           row = await this.prisma.shopifyProduct.update({
             where: { id: row.id },
-            data: { detailAt: new Date(), ...(d ? { description: d.description, images: imageList(d.images, null) } : {}) },
+            data: { detailAt: new Date(), ...(d ? { description: d.description, images: imageList(d.images, null), categories: d.categories, attributes: d.attributes } : {}) },
           })
         }
         // Produto novo só vai com a descrição e as fotos lidas (senão espera a próxima rodada).
         if (!row.shopifyProductId && !row.detailAt) continue
+        // Cadastro com o Gemini: na primeira vez e quando o cadastro da Magazord (ou o idioma) muda, aos poucos.
+        const source: SourceProduct = { code: p.code, name: p.name, brand: p.brand, categories: (row.categories as string[] | null) ?? [], attributes: (row.attributes as { name: string; value: string }[] | null) ?? [], description: row.description }
+        const srcHash = sourceHash(source, s.language)
+        if (s.aiEnabled && row.detailAt && row.aiHash !== srcHash && aiCalls < AI_PER_RUN) {
+          aiCalls++
+          const key = aiKey === undefined ? (aiKey = await this.geminiKey(tenantId)) : aiKey
+          if (key) {
+            try {
+              const r = await geminiGrounded(key, GEMINI_MODELS, aiPrompt(source, s.language), [], { search: false, timeoutMs: 90_000, maxTries: 3 })
+              const parsed = parseAi(r.text)
+              if (!parsed) throw new Error('a IA não devolveu o cadastro no formato esperado')
+              row = await this.prisma.shopifyProduct.update({ where: { id: row.id }, data: { ai: keepOnlyKnown(parsed, source) as object, aiHash: srcHash, aiAt: new Date(), aiError: null } })
+            } catch (err) {
+              const msg = (err as Error).message.slice(0, 300)
+              // Chave recusada: para de chamar nesta rodada.
+              if (/recusou a chave/.test(msg)) aiKey = null
+              row = await this.prisma.shopifyProduct.update({ where: { id: row.id }, data: { aiHash: srcHash, aiAt: new Date(), aiError: msg } })
+            }
+          }
+        }
+        // Produto novo com a IA ligada espera o cadastro da IA (ou o erro dela) para não ser criado e logo reescrito.
+        if (!row.shopifyProductId && s.aiEnabled && aiKey !== null && !row.aiAt) continue
+        const ai = s.aiEnabled ? ((row.ai as Enrichment['ai']) ?? null) : null
+        const line = ai?.line ?? source.categories[0] ?? null
+        const collections = s.collections ? await this.collectionIds(tenantId, s, collectionTitles(p.brand, line), publicationId) : null
         const images = imageList(((row.images as string[] | null) ?? []).map((url) => ({ url })), p.image)
-        const content = contentOf(p, { description: row.description, images }, s)
+        const content = contentOf(p, { description: row.description, images }, s, { ai, line, collections })
         const hash = hashOf(content)
         const stock = stockOf(p.stock)
         let ids = { productId: row.shopifyProductId, variantId: row.variantId, inventoryItemId: row.inventoryItemId }
@@ -322,6 +361,49 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
       stocks += part.length
     }
     return { created, updated, stocks, errors }
+  }
+
+  /** Chave do Gemini cadastrada no Assistente ML (ou a do e-mail marketing). */
+  private async geminiKey(tenantId: string): Promise<string | null> {
+    const read = (enc: string | null | undefined) => {
+      try {
+        return enc ? decrypt(enc) : null
+      } catch {
+        return null
+      }
+    }
+    return read((await this.settings.get<{ enc?: string }>(tenantId, SECRET_KEY('gemini'), {})).enc) ?? read((await this.settings.get<{ apiKeyEnc?: string | null }>(tenantId, 'email_ia', {})).apiKeyEnc)
+  }
+
+  /** Ids das coleções pelo título: procura pelo endereço (handle) e cria (publicada na Loja Online) se não existir. */
+  private readonly collectionCache = new Map<string, string>()
+  private async collectionIds(tenantId: string, s: ShopifySettings, titles: string[], publicationId: string | null) {
+    const ids: string[] = []
+    for (const title of titles) {
+      const handle = handleOf(title, '').replace(/-+$/, '')
+      const cacheKey = `${tenantId}:${handle}`
+      let id = this.collectionCache.get(cacheKey)
+      if (!id) {
+        const found = await this.gql<{ collectionByIdentifier: { id: string } | null }>(tenantId, s, FIND_COLLECTION, { handle })
+        id = found.collectionByIdentifier?.id
+        if (!id) {
+          const r = await this.gql<{ collectionCreate: { collection: { id: string } | null; userErrors: { field?: string[]; message?: string }[] } }>(tenantId, s, CREATE_COLLECTION, { collection: { title, handle } })
+          if (!r.collectionCreate.collection) throw new ShopifyError(`Coleção "${title}" não criada: ${userErrorsText(r.collectionCreate.userErrors)}`)
+          id = r.collectionCreate.collection.id
+          if (publicationId) await this.gql(tenantId, s, PUBLISH, { id, input: [{ publicationId }] }).catch(() => undefined)
+        }
+        this.collectionCache.set(cacheKey, id)
+      }
+      ids.push(id)
+    }
+    return ids
+  }
+
+  /** Busca na taxonomia do Shopify (para escolher a categoria dos produtos). */
+  async searchCategories(tenantId: string, q: string) {
+    const s = await this.config(tenantId)
+    const r = await this.gql<{ taxonomy: { categories: { nodes: { id: string; fullName: string; isLeaf: boolean }[] } } }>(tenantId, s, SEARCH_CATEGORIES, { q })
+    return r.taxonomy.categories.nodes
   }
 
   /**

@@ -36,6 +36,15 @@ export interface ShopifySettings {
   everyMin: number
   /** Local de estoque no Shopify (vazio = o primeiro ativo). */
   locationId: string
+  /** Cadastro organizado pelo Gemini (título, descrição, linha, código original, SEO, tags). */
+  aiEnabled: boolean
+  /** Idioma dos textos que a IA escreve. */
+  language: 'pt' | 'es' | 'en'
+  /** Categoria da taxonomia do Shopify (ex.: Peças e acessórios para maquinaria pesada). */
+  categoryId: string
+  categoryName: string
+  /** Coleções por marca (ex.: Caterpillar) e linha da marca (ex.: Elétrico - Caterpillar), criadas sozinhas. */
+  collections: boolean
 }
 
 export const DEFAULT_SHOPIFY: ShopifySettings = {
@@ -55,6 +64,11 @@ export const DEFAULT_SHOPIFY: ShopifySettings = {
   vendor: '',
   everyMin: 60,
   locationId: '',
+  aiEnabled: true,
+  language: 'pt',
+  categoryId: '',
+  categoryName: '',
+  collections: true,
 }
 
 /** "Usaparts.myshopify.com", "https://usaparts.myshopify.com/admin" → "usaparts.myshopify.com"; outro domínio → null. */
@@ -140,29 +154,87 @@ export interface ProductContent {
   compareAtPrice: number | null
   weightKg: number | null
   images: string[]
+  seoTitle: string
+  seoDescription: string
+  categoryId: string | null
+  /** Coleções (ids do Shopify); null = não mexe. */
+  collections: string[] | null
+}
+
+export interface Enrichment {
+  /** Do Gemini (null = sem IA: vai o cadastro da Magazord). */
+  ai: { title: string; descriptionHtml: string; line: string; oem: string | null; models: string[]; seoTitle: string; seoDescription: string; tags: string[] } | null
+  /** Linha: da IA ou da primeira categoria da Magazord. */
+  line: string | null
+  collections: string[] | null
 }
 
 export function contentOf(
   p: { code: string; name: string; brand: string | null; price: unknown; priceFrom: unknown; weightKg: unknown },
   detail: { description: string | null; images: string[] },
   s: ShopifySettings,
+  e: Enrichment = { ai: null, line: null, collections: null },
 ): ProductContent {
   const price = usdPrice(num(p.price), s)
   const from = usdPrice(num(p.priceFrom), s)
   const weight = num(p.weightKg)
+  const brand = brandName(p.brand)
+  const title = (e.ai?.title || p.name).trim().slice(0, 255)
+  const tags = [
+    ...(brand ? [brand.toUpperCase()] : []),
+    ...(brand && e.line ? [`${brand.toUpperCase()} > ${e.line}`] : []),
+    ...(e.ai?.oem ? [e.ai.oem] : []),
+    ...(e.ai?.models ?? []),
+    ...(e.ai?.tags ?? []),
+  ]
   return {
-    title: p.name.trim().slice(0, 255),
+    title,
     handle: handleOf(p.name, p.code),
-    descriptionHtml: safeHtml(detail.description),
-    vendor: (s.vendor.trim() || p.brand?.trim() || 'Usaparts').slice(0, 255),
-    productType: '',
-    tags: ['magazord', ...(p.brand ? [p.brand.trim()] : [])].slice(0, 10),
+    descriptionHtml: safeHtml(e.ai?.descriptionHtml || detail.description),
+    vendor: (s.vendor.trim() || brand || 'Usaparts').slice(0, 255),
+    productType: (e.line ?? '').slice(0, 255),
+    tags: uniqueTags(tags),
     sku: p.code,
     price,
     compareAtPrice: price !== null && from !== null && from > price ? from : null,
     weightKg: weight && weight > 0 ? weight : null,
     images: detail.images,
+    seoTitle: (e.ai?.seoTitle || title).slice(0, 70),
+    seoDescription: e.ai?.seoDescription ?? '',
+    categoryId: s.categoryId || null,
+    collections: e.collections,
   }
+}
+
+/** Marca com a grafia certa (o cadastro às vezes vem em CAIXA ALTA ou com erro de digitação). */
+export function brandName(b: string | null | undefined): string | null {
+  const v = (b ?? '').trim()
+  if (!v) return null
+  const fixed: Record<string, string> = { 'jhon deere': 'John Deere', 'john deere': 'John Deere', caterpilar: 'Caterpillar', catepillar: 'Caterpillar', caterpillar: 'Caterpillar', jcb: 'JCB', xcmg: 'XCMG', 'case new holland': 'Case New Holland', cnh: 'CNH' }
+  const k = norm(v)
+  if (fixed[k]) return fixed[k]
+  return v === v.toUpperCase() && v.length > 4 ? v.toLowerCase().replace(/(^|[\s\-/])(\p{L})/gu, (_, sp: string, c: string) => sp + c.toUpperCase()) : v
+}
+
+/** Tags sem repetir (sem diferenciar maiúsculas), até 40 caracteres cada, no máximo 20. */
+export function uniqueTags(list: string[]) {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const t of list.map((x) => x.replace(/,/g, ' ').trim().slice(0, 40)).filter(Boolean)) {
+    const k = t.toLowerCase()
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push(t)
+    if (out.length >= 20) break
+  }
+  return out
+}
+
+/** Coleções do produto: a marca e a linha da marca (como a loja já usa: "Elétrico - Caterpillar"). */
+export function collectionTitles(brand: string | null, line: string | null) {
+  const b = brandName(brand)
+  if (!b) return []
+  return line ? [b, `${line} - ${b}`] : [b]
 }
 
 const num = (v: unknown) => {
@@ -239,8 +311,13 @@ export function productSetVars(c: ProductContent, ids: Ids, o: { status: 'DRAFT'
     productOptions: [{ name: 'Title', values: [{ name: 'Default Title' }] }],
     variants: [variant],
   }
+  if (c.productType) input.productType = c.productType
+  input.seo = { title: c.seoTitle, description: c.seoDescription }
+  if (c.categoryId) input.category = c.categoryId
+  if (c.collections) input.collections = c.collections
+  input.tags = c.tags
   if (c.images.length) input.files = c.images.map((u) => ({ originalSource: u, contentType: 'IMAGE', alt: c.title.slice(0, 120) }))
-  if (isNew) Object.assign(input, { handle: c.handle, status: o.status, tags: c.tags })
+  if (isNew) Object.assign(input, { handle: c.handle, status: o.status })
   return { identifier: isNew ? { handle: c.handle } : { id: ids.productId }, input }
 }
 
@@ -264,4 +341,16 @@ export const LIST_PRODUCTS = `query ($after: String) {
 
 export const DELETE_PRODUCT = `mutation ($id: ID!) {
   productDelete(input: { id: $id }) { deletedProductId userErrors { field message } }
+}`
+
+export const FIND_COLLECTION = `query ($handle: String!) {
+  collectionByIdentifier(identifier: { handle: $handle }) { id }
+}`
+
+export const CREATE_COLLECTION = `mutation ($collection: CollectionCreateInput!) {
+  collectionCreate(collection: $collection) { collection { id } userErrors { field message } }
+}`
+
+export const SEARCH_CATEGORIES = `query ($q: String!) {
+  taxonomy { categories(first: 15, search: $q) { nodes { id fullName isLeaf } } }
 }`

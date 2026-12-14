@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Post, Put } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, HttpCode, Post, Put, Query } from '@nestjs/common'
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import { Type } from 'class-transformer'
@@ -27,6 +27,15 @@ class ShopifyDto {
   @ApiProperty() @IsString() @MaxLength(120) vendor!: string
   @ApiProperty() @Type(() => Number) @IsInt() @Min(15) @Max(1440) everyMin!: number
   @ApiProperty() @IsString() @MaxLength(120) locationId!: string
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() aiEnabled?: boolean
+  @ApiPropertyOptional() @IsOptional() @IsIn(['pt', 'es', 'en']) language?: 'pt' | 'es' | 'en'
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) categoryId?: string
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) categoryName?: string
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() collections?: boolean
+}
+
+class CategoryQueryDto {
+  @IsString() @MaxLength(80) busca!: string
 }
 
 class PurgeDto {
@@ -68,6 +77,11 @@ export class ShopifyController {
       brands: [...new Set(dto.brands.map((b) => b.trim()).filter(Boolean))],
       vendor: dto.vendor.trim(),
       locationId: dto.locationId.trim(),
+      aiEnabled: dto.aiEnabled ?? current.aiEnabled,
+      language: dto.language ?? current.language,
+      categoryId: dto.categoryId === undefined ? current.categoryId : dto.categoryId.trim(),
+      categoryName: dto.categoryName === undefined ? current.categoryName : dto.categoryName.trim(),
+      collections: dto.collections ?? current.collections,
       exchangeRateAt: dto.exchangeRate !== current.exchangeRate ? new Date().toISOString() : current.exchangeRateAt,
       clientSecretEnc: clientSecret?.trim() ? encrypt(clientSecret.trim()) : current.clientSecretEnc,
       tokenEnc: clearToken ? null : token?.trim() ? encrypt(token.trim()) : current.tokenEnc,
@@ -112,6 +126,18 @@ export class ShopifyController {
       throw new BadRequestException((err as Error).message)
     }
     return { ok: true }
+  }
+
+  /** Categorias da taxonomia do Shopify (ex.: "heavy machinery"). */
+  @Get('categorias')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @RequirePermission('configuracoes', 'edit')
+  async categories(@CurrentUser() user: AuthUser, @Query() q: CategoryQueryDto) {
+    try {
+      return await this.shopify.searchCategories(user.tenantId, q.busca.trim())
+    } catch (err) {
+      throw new BadRequestException((err as Error).message)
+    }
   }
 
   @Post('testar')

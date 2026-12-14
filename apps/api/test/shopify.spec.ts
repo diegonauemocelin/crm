@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanShop, contentOf, DEFAULT_SHOPIFY, handleOf, imageList, onlineStorePublication, productSetVars, safeHtml, selected, stockOf, usdPrice } from '../src/shopify/shopify'
+import { brandName, collectionTitles, cleanShop, contentOf, DEFAULT_SHOPIFY, handleOf, imageList, onlineStorePublication, productSetVars, safeHtml, selected, stockOf, usdPrice } from '../src/shopify/shopify'
 
 const rule = { priceMode: 'REGRA' as const, exchangeRate: 5, markupPct: 20, rounding: 'CENTAVOS' as const }
 
@@ -46,14 +46,14 @@ describe('Shopify: conteúdo do produto', () => {
     const n = productSetVars(c, { productId: null, variantId: null }, { status: 'DRAFT', locationId: 'gid://shopify/Location/1', stock: 4 })
     expect(n.identifier).toEqual({ handle: 'reparo-jd-ah1' })
     expect(n.input.status).toBe('DRAFT')
-    expect(n.input.tags).toEqual(['magazord', 'John Deere'])
+    expect(n.input.tags).toEqual(['JOHN DEERE'])
     const v = (n.input.variants as Record<string, unknown>[])[0]!
     expect(v.price).toBe('24.00')
     expect(v.inventoryQuantities).toEqual([{ locationId: 'gid://shopify/Location/1', name: 'available', quantity: 4 }])
     const u = productSetVars({ ...c, price: null }, { productId: 'gid://shopify/Product/9', variantId: 'gid://shopify/ProductVariant/8' }, { status: 'ACTIVE', locationId: 'L', stock: 4 })
     expect(u.identifier).toEqual({ id: 'gid://shopify/Product/9' })
     expect(u.input.status).toBeUndefined()
-    expect(u.input.tags).toBeUndefined()
+    expect(u.input.tags).toEqual(['JOHN DEERE'])
     const uv = (u.input.variants as Record<string, unknown>[])[0]!
     expect(uv.id).toBe('gid://shopify/ProductVariant/8')
     expect(uv.price).toBeUndefined()
@@ -63,5 +63,29 @@ describe('Shopify: conteúdo do produto', () => {
   it('acha a publicação da Loja Online', () => {
     expect(onlineStorePublication([{ id: 'a', catalog: { title: 'Point of Sale' } }, { id: 'b', catalog: { title: 'Loja virtual' } }])).toBe('b')
     expect(onlineStorePublication([])).toBeNull()
+  })
+})
+
+describe('Shopify: marca, coleções e cadastro com IA', () => {
+  it('marca com a grafia certa e coleções da marca e da linha', () => {
+    expect(brandName('JHON DEERE')).toBe('John Deere')
+    expect(brandName('CATERPILLAR')).toBe('Caterpillar')
+    expect(brandName('KOMATSU')).toBe('Komatsu')
+    expect(brandName('JCB')).toBe('JCB')
+    expect(collectionTitles('CATERPILLAR', 'Elétrico')).toEqual(['Caterpillar', 'Elétrico - Caterpillar'])
+    expect(collectionTitles(null, 'Elétrico')).toEqual([])
+  })
+
+  it('usa o cadastro da IA: título, linha, tags, SEO, categoria e coleções', () => {
+    const ai = { title: 'Alavanca de Reversão Caterpillar 416E – 2612207', descriptionHtml: '<p>Alavanca</p>', line: 'Elétrico', oem: '2612207', models: ['416E'], seoTitle: 'Alavanca 416E', seoDescription: 'Alavanca de reversão', tags: ['alavanca', '416E'] }
+    const c = contentOf({ code: '034161', name: 'ALAVANCA REVERSAO', brand: 'CATERPILLAR', price: 100, priceFrom: null, weightKg: 2.3 }, { description: null, images: [] }, { ...DEFAULT_SHOPIFY, categoryId: 'gid://shopify/TaxonomyCategory/x' }, { ai, line: 'Elétrico', collections: ['c1', 'c2'] })
+    expect(c.title).toBe(ai.title)
+    expect(c.vendor).toBe('Caterpillar')
+    expect(c.productType).toBe('Elétrico')
+    expect(c.tags).toEqual(['CATERPILLAR', 'CATERPILLAR > Elétrico', '2612207', '416E', 'alavanca'])
+    const v = productSetVars(c, { productId: 'p', variantId: 'v' }, { status: 'DRAFT', locationId: null, stock: 0 })
+    expect(v.input.category).toBe('gid://shopify/TaxonomyCategory/x')
+    expect(v.input.collections).toEqual(['c1', 'c2'])
+    expect(v.input.seo).toEqual({ title: 'Alavanca 416E', description: 'Alavanca de reversão' })
   })
 })
