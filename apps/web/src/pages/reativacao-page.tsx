@@ -739,23 +739,37 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
   const toggle = (s: Status) => setStatuses((v) => (v.includes(s) ? v.filter((x) => x !== s) : [...v, s]))
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Enviar mensagem · {list.name}</DialogTitle>
           <DialogDescription>As mensagens saem uma por vez em cada número, respeitando os limites de envio (por dia e intervalo), de segunda a sexta, das 8h às 18h. A resposta do cliente cai no número que enviou. Se der erro 3 vezes seguidas, a fila pausa sozinha.</DialogDescription>
         </DialogHeader>
-        <div className="min-w-0 space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="rs-number">Número que envia</Label>
-            <select id="rs-number" className="h-9 w-full rounded-md border bg-transparent px-2 text-sm" value={numberId} onChange={(e) => setNumberId(e.target.value)}>
-              <option value="">O número do vendedor de cada cliente</option>
-              {numbers.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.status === 'CONECTADO' ? n.name : `${n.name} (desconectado)`}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-muted-foreground">{numberId ? 'Todos os clientes recebem por este número, uma mensagem por vez (com muitos clientes, o envio leva mais tempo).' : 'Cada cliente recebe pelo WhatsApp do vendedor dele, e a resposta cai direto para o vendedor.'}</p>
+        <div className="-mx-1 min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto px-1">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="rs-number">Número que envia</Label>
+              <select id="rs-number" className="h-9 w-full rounded-md border bg-transparent px-2 text-sm" value={numberId} onChange={(e) => setNumberId(e.target.value)}>
+                <option value="">O número do vendedor de cada cliente</option>
+                {numbers.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.status === 'CONECTADO' ? n.name : `${n.name} (desconectado)`}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">{numberId ? 'Todos os clientes recebem por este número, uma mensagem por vez (com muitos clientes, o envio leva mais tempo).' : 'Cada cliente recebe pelo WhatsApp do vendedor dele, e a resposta cai direto para o vendedor.'}</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="rs-start">Início dos envios</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input id="rs-start" type="datetime-local" className="w-full sm:w-auto" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
+                {startAt && (
+                  <Button size="sm" variant="ghost" onClick={() => setStartAt('')}>
+                    Começar já
+                  </Button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">{startAt ? 'A fila espera até esta data e hora; depois segue o horário comercial (segunda a sexta, 8h às 18h).' : 'Em branco: começa já (dentro do horário comercial).'}</p>
+            </div>
           </div>
           <div className="space-y-1.5">
             <p className="text-sm font-medium">Para quem</p>
@@ -769,20 +783,8 @@ function SendDialog({ list, numbers, onClose }: { list: ListRow; numbers: NonNul
             <p className="text-xs text-muted-foreground">{numberId ? 'Só clientes com WhatsApp recebem.' : 'Só clientes com WhatsApp e com vendedor que tem número no CRM recebem.'}</p>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="rs-start">Início dos envios</Label>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input id="rs-start" type="datetime-local" className="w-auto" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
-              {startAt && (
-                <Button size="sm" variant="ghost" onClick={() => setStartAt('')}>
-                  Começar já
-                </Button>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground">{startAt ? 'A fila espera até esta data e hora; depois segue o horário comercial (segunda a sexta, 8h às 18h).' : 'Em branco: começa já (dentro do horário comercial).'}</p>
-          </div>
-          <div className="space-y-1.5">
             <Label htmlFor="rs-text">Mensagem</Label>
-            <Textarea id="rs-text" rows={6} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
+            <Textarea id="rs-text" rows={7} className="max-h-[40vh]" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
             <p className="text-xs text-muted-foreground">Variáveis: {'{nome}'} (primeiro nome do cliente) e {'{vendedor}'} (primeiro nome do vendedor). Mensagem curta e pessoal tem mais resposta; evite muitos links.</p>
             <label className="flex items-start gap-2 text-xs">
               <input type="checkbox" className="mt-0.5" checked={optOutLine} onChange={(e) => setOptOutLine(e.target.checked)} />
