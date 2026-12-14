@@ -19,6 +19,8 @@ export interface ShopifySettings {
   priceMode: PriceMode
   /** Reais por dólar (câmbio usado na conversão). */
   exchangeRate: number
+  /** Quando o câmbio foi informado (todos os preços são refeitos a partir dele). */
+  exchangeRateAt: string | null
   /** Margem sobre o preço convertido, em %. Pode ser negativa (desconto). */
   markupPct: number
   rounding: Rounding
@@ -42,8 +44,9 @@ export const DEFAULT_SHOPIFY: ShopifySettings = {
   clientId: '',
   clientSecretEnc: null,
   tokenEnc: null,
-  priceMode: 'NAO_ENVIAR',
+  priceMode: 'REGRA',
   exchangeRate: 0,
+  exchangeRateAt: null,
   markupPct: 0,
   rounding: 'CENTAVOS',
   brands: [],
@@ -175,3 +178,82 @@ export function hashOf(c: ProductContent) {
 
 /** Estoque que vai para o Shopify: inteiro, nunca negativo. */
 export const stockOf = (v: number | null | undefined) => Math.max(0, Math.trunc(v ?? 0))
+
+/** Versão da Admin API (estável em 12/2026; sai uma por trimestre, com suporte de 12 meses). */
+export const API_VERSION = '2026-10'
+
+export const PRODUCT_SET = `mutation ($identifier: ProductSetIdentifiers, $input: ProductSetInput!) {
+  productSet(synchronous: true, identifier: $identifier, input: $input) {
+    product { id handle variants(first: 5) { nodes { id sku inventoryItem { id } } } }
+    userErrors { field message code }
+  }
+}`
+
+export const SET_QUANTITIES = `mutation ($input: InventorySetQuantitiesInput!, $key: String!) {
+  inventorySetQuantities(input: $input) @idempotent(key: $key) {
+    userErrors { code field message }
+  }
+}`
+
+export const PUBLISH = `mutation ($id: ID!, $input: [PublicationInput!]!) {
+  publishablePublish(id: $id, input: $input) { userErrors { field message } }
+}`
+
+export const FIND_SKU = `query ($q: String!) {
+  productVariants(first: 10, query: $q) { nodes { id sku product { id } inventoryItem { id } } }
+}`
+
+export const SETUP = `query {
+  shop { name currencyCode }
+  locations(first: 50) { nodes { id name } }
+  publications(first: 20) { nodes { id catalog { title } } }
+}`
+
+export interface Ids {
+  productId: string | null
+  variantId: string | null
+}
+
+/**
+ * Variáveis do productSet. Produto novo: status escolhido, tags e estoque inicial. Produto que já existe: não mexe no
+ * status (quem despublicou à mão continua despublicado) nem nas tags (a lista mandada substituiria as do Shopify).
+ * Sem regra de preço, o preço não vai (fica o do Shopify).
+ */
+export function productSetVars(c: ProductContent, ids: Ids, o: { status: 'DRAFT' | 'ACTIVE'; locationId: string | null; stock: number }) {
+  const isNew = !ids.productId
+  const variant: Record<string, unknown> = {
+    optionValues: [{ optionName: 'Title', name: 'Default Title' }],
+    sku: c.sku,
+    inventoryItem: { sku: c.sku, tracked: true, ...(c.weightKg ? { measurement: { weight: { value: c.weightKg, unit: 'KILOGRAMS' } } } : {}) },
+  }
+  if (ids.variantId) variant.id = ids.variantId
+  if (c.price !== null) {
+    variant.price = c.price.toFixed(2)
+    variant.compareAtPrice = c.compareAtPrice !== null ? c.compareAtPrice.toFixed(2) : null
+  }
+  if (isNew && o.locationId) variant.inventoryQuantities = [{ locationId: o.locationId, name: 'available', quantity: o.stock }]
+  const input: Record<string, unknown> = {
+    title: c.title,
+    descriptionHtml: c.descriptionHtml,
+    vendor: c.vendor,
+    productOptions: [{ name: 'Title', values: [{ name: 'Default Title' }] }],
+    variants: [variant],
+  }
+  if (c.images.length) input.files = c.images.map((u) => ({ originalSource: u, contentType: 'IMAGE', alt: c.title.slice(0, 120) }))
+  if (isNew) Object.assign(input, { handle: c.handle, status: o.status, tags: c.tags })
+  return { identifier: isNew ? { handle: c.handle } : { id: ids.productId }, input }
+}
+
+/** Erros do Shopify (userErrors) em uma frase. */
+export function userErrorsText(errs: { field?: string[] | null; message?: string }[] | null | undefined) {
+  return (errs ?? [])
+    .map((e) => `${e.field?.length ? `${e.field.join('.')}: ` : ''}${e.message ?? ''}`)
+    .filter(Boolean)
+    .join('; ')
+    .slice(0, 400)
+}
+
+/** Publicação da Loja Online (o título pode vir em português). */
+export function onlineStorePublication(nodes: { id: string; catalog?: { title?: string | null } | null }[] | null | undefined) {
+  return (nodes ?? []).find((n) => /online store|loja (virtual|on-?line)|tienda (en )?l[ií]nea/i.test(n.catalog?.title ?? ''))?.id ?? null
+}

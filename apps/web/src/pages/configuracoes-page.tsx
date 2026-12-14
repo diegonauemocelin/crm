@@ -34,6 +34,7 @@ import {
   ListChecksIcon,
   ChartColumnBigIcon,
   WorkflowIcon,
+  GlobeIcon,
 } from 'lucide-react'
 import { lazy, type ReactNode, Suspense, useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
@@ -79,6 +80,7 @@ const PrivacyCard = lazyNamed(() => import('./captura-page'), 'PrivacyCard')
 const AdsTagCard = lazyNamed(() => import('./captura-page'), 'AdsTagCard')
 const TrackingTab = lazyNamed(() => import('./settings/tracking-tab'), 'TrackingTab')
 const MagazordTab = lazyNamed(() => import('./settings/magazord-tab'), 'MagazordTab')
+const ShopifyTab = lazyNamed(() => import('./settings/shopify-tab'), 'ShopifyTab')
 const MarketingSettingsTab = lazyNamed(() => import('./settings/marketing-tab'), 'MarketingSettingsTab')
 const MetaTab = lazyNamed(() => import('./settings/meta-tab'), 'MetaTab')
 const Ga4Tab = lazyNamed(() => import('./settings/ga4-tab'), 'Ga4Tab')
@@ -198,6 +200,7 @@ const SECTIONS: Section[] = [
   { id: 'smtp', group: 'Integrações', title: 'Servidor de e-mail (SMTP)', description: 'Servidor que envia os e-mails do sistema e das campanhas.', icon: ServerIcon, module: 'configuracoes', keywords: 'smtp locaweb envio email senha', render: () => <SmtpTab /> },
   { id: 'rastreamento', group: 'Integrações', title: 'Rastreamento do site', description: 'Script de visitas do site e do app, domínios, consentimento e prazo de guarda.', icon: RadarIcon, module: 'configuracoes', keywords: 'script visitas utm cookies', render: () => <TrackingTab /> },
   { id: 'loja', group: 'Integrações', title: 'Loja virtual (Magazord)', description: 'Pedidos, carrinhos e catálogo da loja virtual.', icon: ShoppingBagIcon, module: 'configuracoes', keywords: 'ecommerce magazord pedidos carrinho', render: () => <MagazordTab /> },
+  { id: 'shopify', group: 'Integrações', title: 'Loja internacional (Shopify)', description: 'Produtos, fotos, preço em dólar e estoque da Magazord no Shopify.', icon: GlobeIcon, module: 'configuracoes', keywords: 'shopify internacional exportacao dolar usapartsbrasil', render: () => <ShopifyTab /> },
   { id: 'meta', group: 'Integrações', title: 'Meta Lead Ads', description: 'Leads dos formulários do Facebook e do Instagram.', icon: WorkflowIcon, module: 'configuracoes', keywords: 'facebook instagram formulário', render: () => <MetaTab /> },
   { id: 'ga4', group: 'Integrações', title: 'Google Analytics', description: 'Dados do GA4 nos relatórios.', icon: ChartLineIcon, module: 'configuracoes', keywords: 'analytics ga4 relatórios', render: () => <Ga4Tab /> },
   { id: 'google-ads', group: 'Integrações', title: 'Google Ads', description: 'Conversões dos atendimentos enviadas às campanhas.', icon: TargetIcon, module: 'configuracoes', keywords: 'conversões offline campanhas', render: () => <GoogleAdsTab /> },
