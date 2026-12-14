@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.36",
+      "date": "2026-12-14",
+      "title": "Chat envia sem travar a tela",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Chat (computador e app no celular): ao enviar, a caixa limpa na hora e dá para continuar escrevendo enquanto o WhatsApp responde; as mensagens saem uma de cada vez, na ordem, e se uma falhar o texto e os anexos voltam para a caixa."
+        },
+        {
+          "type": "infra",
+          "text": "O servidor passa a registrar no log todo envio pelo WhatsApp que demore mais de 5 segundos, dizendo se houve queda e reconexão do número, para achar a causa da demora."
+        }
+      ]
+    },
+    {
       "version": "3.1.35",
       "date": "2026-12-11",
       "title": "Prazo das cidades com preço próprio e login do SSW",

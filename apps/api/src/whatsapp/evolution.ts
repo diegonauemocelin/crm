@@ -155,6 +155,9 @@ export function parseNumberChecks(data: unknown): NumberCheck[] {
   })
 }
 
+/** Envio que passa disso vai para o log do servidor. */
+export const SLOW_SEND_MS = 5_000
+
 export class EvolutionClient {
   constructor(
     private readonly cfg: EvolutionConfig,
@@ -166,6 +169,9 @@ export class EvolutionClient {
   /** Avisado quando um envio falha duas vezes com "Connection Closed" (a sessão do número morreu). */
   onSessionDead: ((instanceName: string) => void) | null = null
 
+  /** Avisado quando um envio demora mais que SLOW_SEND_MS (para achar a causa de "fica pensando para enviar"). */
+  onSlow: ((info: { instanceName: string; path: string; ms: number; retried: boolean; ok: boolean }) => void) | null = null
+
   /** Reinicia a conexão do número no serviço de WhatsApp (sem pedir QR Code se a sessão ainda vale). */
   restart(instanceName: string) {
     return this.call('POST', `/instance/restart/${encodeURIComponent(instanceName)}`, undefined, 20_000)
@@ -176,10 +182,24 @@ export class EvolutionClient {
    * uma vez. Caindo de novo, devolve a explicação do que fazer.
    */
   private async send<T>(instanceName: string, path: string, body: unknown, timeoutMs: number, method = 'POST'): Promise<T> {
+    const started = Date.now()
+    const state = { retried: false, ok: false }
+    try {
+      const r = await this.sendOnce<T>(instanceName, path, body, timeoutMs, method, state)
+      state.ok = true
+      return r
+    } finally {
+      const ms = Date.now() - started
+      if (ms >= SLOW_SEND_MS) this.onSlow?.({ instanceName, path: path.split('/').slice(0, 3).join('/'), ms, ...state })
+    }
+  }
+
+  private async sendOnce<T>(instanceName: string, path: string, body: unknown, timeoutMs: number, method: string, state: { retried: boolean }): Promise<T> {
     try {
       return await this.call<T>(method, path, body, timeoutMs)
     } catch (err) {
       if (!(err instanceof EvolutionError) || !isConnectionClosed(err.message)) throw err
+      state.retried = true
       await this.afterClosed(instanceName)
       try {
         return await this.call<T>(method, path, body, timeoutMs)

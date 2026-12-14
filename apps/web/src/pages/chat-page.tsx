@@ -1737,44 +1737,54 @@ function Composer({ thread, replyTo, onClearReply, dropped, onDroppedUsed, compa
   }
   const slash = novo && !file && !replyFile && text.startsWith('/') && !text.includes('\n') ? text.slice(1).trim().toLowerCase() : null
   const slashList = slash === null ? [] : (replies.data ?? []).filter((r) => !slash || r.title.toLowerCase().includes(slash) || r.preview.toLowerCase().includes(slash)).slice(0, 8)
-  /** Um arquivo por vez, na ordem; a legenda vai no primeiro. Falhando no meio, os que não foram continuam anexados. */
-  const sendFiles = async () => {
-    for (let i = 0; i < files.length; i++) {
+  /**
+   * Envio sem prender a tela: a caixa limpa na hora e a mensagem vai numa fila (uma de cada vez, na ordem). Se o
+   * WhatsApp demorar, dá para continuar digitando; se falhar, o texto e os anexos voltam para a caixa.
+   */
+  type Draft = { text: string; files: File[]; replyFile: { id: string; fileName: string } | null; replyTo: Message | null; mentions: ReturnType<typeof withMentions> }
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  const [sending, setSending] = useState(0)
+  /** Um arquivo por vez, na ordem; a legenda vai no primeiro. Falhando no meio, os que não foram voltam como anexo. */
+  const sendFiles = async (d: Draft) => {
+    for (let i = 0; i < d.files.length; i++) {
       const fd = new FormData()
-      fd.append('file', files[i]!)
-      if (i === 0 && text.trim()) fd.append('legenda', text.trim())
+      fd.append('file', d.files[i]!)
+      if (i === 0 && d.text.trim()) fd.append('legenda', d.text.trim())
       try {
         await api.post(`/chat/conversas/${id}/arquivos`, fd)
       } catch (err) {
-        if (i > 0) {
-          setText('')
-          setFiles(files.slice(i))
-          void qc.invalidateQueries({ queryKey: ['chat-conversa', id] })
-          throw new Error(`${i} de ${files.length} arquivos enviados. Os que faltam continuam anexados: ${errorMessage(err)}`)
-        }
+        if (i > 0) throw Object.assign(new Error(`${i} de ${d.files.length} arquivos enviados. Os que faltam voltaram como anexo: ${errorMessage(err)}`), { rest: { ...d, text: '', files: d.files.slice(i) } })
         throw err
       }
     }
   }
-  const send = useMutation({
-    mutationFn: () => {
-      if (replyFile) return api.post(`/chat/conversas/${id}/respostas/${replyFile.id}/enviar`, { legenda: text.trim() || undefined })
-      if (files.length) return sendFiles()
-      const out = withMentions(text)
-      return api.post(`/chat/conversas/${id}/mensagens`, { text: out.text, ...(replyTo ? { quotedId: replyTo.id } : {}), ...(out.mentions.length ? { mentions: out.mentions } : {}) })
-    },
-    onSuccess: () => {
-      setText('')
-      setTagged([])
-      setMentionQ(null)
-      setFiles([])
-      setReplyFile(null)
-      onClearReply?.()
-      void qc.invalidateQueries({ queryKey: ['chat-conversa', id] })
-      void qc.invalidateQueries({ queryKey: ['chat-conversas'] })
-    },
-    onError: (err) => toast.error(errorMessage(err)),
-  })
+  const sendDraft = (d: Draft) => {
+    if (d.replyFile) return api.post(`/chat/conversas/${id}/respostas/${d.replyFile.id}/enviar`, { legenda: d.text.trim() || undefined })
+    if (d.files.length) return sendFiles(d)
+    return api.post(`/chat/conversas/${id}/mensagens`, { text: d.mentions.text, ...(d.replyTo ? { quotedId: d.replyTo.id } : {}), ...(d.mentions.mentions.length ? { mentions: d.mentions.mentions } : {}) })
+  }
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['chat-conversa', id] })
+    void qc.invalidateQueries({ queryKey: ['chat-conversas'] })
+  }
+  /** Devolve o que não foi para a caixa, sem apagar o que a pessoa já começou a digitar de novo. */
+  const restore = (d: Draft) => {
+    setText((t) => (t.trim() ? t : d.text))
+    setFiles((f) => (f.length ? f : d.files))
+    setReplyFile((r) => r ?? d.replyFile)
+  }
+  const send = (d: Draft) => {
+    setSending((n) => n + 1)
+    queue.current = queue.current
+      .then(() => sendDraft(d))
+      .then(refresh, (err: unknown) => {
+        const rest = (err as { rest?: Draft }).rest
+        restore(rest ?? d)
+        if (rest) refresh()
+        toast.error(`Mensagem não enviada: ${errorMessage(err)}`, { duration: 10_000 })
+      })
+      .finally(() => setSending((n) => n - 1))
+  }
   const box = useRef<HTMLTextAreaElement>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   /** Emoji entra onde está o cursor (ou no fim), e o cursor fica depois dele. */
@@ -1803,8 +1813,14 @@ function Composer({ thread, replyTo, onClearReply, dropped, onDroppedUsed, compa
   }
   const submit = (e?: FormEvent) => {
     e?.preventDefault()
-    if (send.isPending || (!text.trim() && !file && !replyFile)) return
-    send.mutate()
+    if (!text.trim() && !file && !replyFile) return
+    send({ text, files, replyFile, replyTo: replyTo ?? null, mentions: withMentions(text) })
+    setText('')
+    setTagged([])
+    setMentionQ(null)
+    setFiles([])
+    setReplyFile(null)
+    onClearReply?.()
   }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (mentionList.length > 0) {
@@ -2057,8 +2073,8 @@ function Composer({ thread, replyTo, onClearReply, dropped, onDroppedUsed, compa
             {voice.sending ? <Loader2Icon className="animate-spin" /> : <MicIcon />}
           </Button>
         ) : (
-          <Button type="submit" size="icon" className={cn(compact && ROUND_SEND)} disabled={send.isPending} aria-label="Enviar mensagem">
-            {send.isPending ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
+          <Button type="submit" size="icon" className={cn(compact && ROUND_SEND)} aria-label={sending ? 'Enviando… (pode continuar escrevendo)' : 'Enviar mensagem'} title={sending ? 'Enviando… (pode continuar escrevendo)' : undefined}>
+            {sending ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
           </Button>
         )}
       </div>
