@@ -89,3 +89,16 @@ describe('Shopify: marca, coleções e cadastro com IA', () => {
     expect(v.input.seo).toEqual({ title: 'Alavanca 416E', description: 'Alavanca de reversão' })
   })
 })
+
+describe('Shopify: câmbio pela PTAX do Banco Central', () => {
+  it('monta o endereço do período e pega o último fechamento de venda', async () => {
+    const { ptaxUrl, lastPtax } = await import('../src/shopify/shopify')
+    const u = ptaxUrl(new Date('2026-12-14T18:00:00Z'))
+    expect(u).toContain("@dataInicial='12-04-2026'")
+    expect(u).toContain("@dataFinalCotacao='12-14-2026'")
+    const body = { value: [{ cotacaoCompra: 5.74, cotacaoVenda: 5.7407, dataHoraCotacao: '2026-12-11 13:09:20.232493' }, { cotacaoCompra: 5.768, cotacaoVenda: 5.7686, dataHoraCotacao: '2026-12-14 13:02:24.838967' }] }
+    expect(lastPtax(body)).toEqual({ rate: 5.7686, at: '2026-12-14T13:02' })
+    expect(lastPtax({ value: [] })).toBeNull()
+    expect(lastPtax(null)).toBeNull()
+  })
+})

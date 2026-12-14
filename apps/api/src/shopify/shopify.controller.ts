@@ -27,6 +27,7 @@ class ShopifyDto {
   @ApiProperty() @IsString() @MaxLength(120) vendor!: string
   @ApiProperty() @Type(() => Number) @IsInt() @Min(15) @Max(1440) everyMin!: number
   @ApiProperty() @IsString() @MaxLength(120) locationId!: string
+  @ApiPropertyOptional() @IsOptional() @IsIn(['PTAX', 'MANUAL']) rateSource?: 'PTAX' | 'MANUAL'
   @ApiPropertyOptional() @IsOptional() @IsBoolean() aiEnabled?: boolean
   @ApiPropertyOptional() @IsOptional() @IsIn(['pt', 'es', 'en']) language?: 'pt' | 'es' | 'en'
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) categoryId?: string
@@ -77,6 +78,7 @@ export class ShopifyController {
       brands: [...new Set(dto.brands.map((b) => b.trim()).filter(Boolean))],
       vendor: dto.vendor.trim(),
       locationId: dto.locationId.trim(),
+      rateSource: dto.rateSource ?? current.rateSource,
       aiEnabled: dto.aiEnabled ?? current.aiEnabled,
       language: dto.language ?? current.language,
       categoryId: dto.categoryId === undefined ? current.categoryId : dto.categoryId.trim(),
@@ -88,6 +90,14 @@ export class ShopifyController {
     }
     if (next.enabled && (!next.shop || (!next.tokenEnc && (!next.clientId || !next.clientSecretEnc)))) {
       throw new BadRequestException('Para ligar, informe o endereço da loja e o Client ID e o Client secret do app (ou o token de um app antigo).')
+    }
+    // Câmbio automático: o número vem do Banco Central (o que veio da tela não vale).
+    if (next.rateSource === 'PTAX') {
+      next.exchangeRate = current.rateSource === 'PTAX' ? current.exchangeRate : 0
+      next.exchangeRateAt = current.rateSource === 'PTAX' ? current.exchangeRateAt : null
+      const p = await this.shopify.ptax().catch(() => null)
+      if (p) Object.assign(next, { exchangeRate: p.rate, exchangeRateAt: p.at })
+      else if (!(next.exchangeRate > 0)) throw new BadRequestException('O Banco Central não respondeu agora. Tente salvar de novo em alguns minutos ou use o câmbio informado à mão.')
     }
     if (next.priceMode === 'REGRA' && !(next.exchangeRate > 0)) throw new BadRequestException('Para enviar preços, informe o câmbio (reais por dólar).')
     await this.shopify.save(user.tenantId, next)
@@ -135,6 +145,18 @@ export class ShopifyController {
   async categories(@CurrentUser() user: AuthUser, @Query() q: CategoryQueryDto) {
     try {
       return await this.shopify.searchCategories(user.tenantId, q.busca.trim())
+    } catch (err) {
+      throw new BadRequestException((err as Error).message)
+    }
+  }
+
+  /** Último fechamento PTAX (venda) do Banco Central, para o botão "Buscar PTAX". */
+  @Get('ptax')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @RequirePermission('configuracoes', 'view')
+  async ptax() {
+    try {
+      return await this.shopify.ptax(true)
     } catch (err) {
       throw new BadRequestException((err as Error).message)
     }
