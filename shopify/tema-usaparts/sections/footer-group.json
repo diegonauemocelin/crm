@@ -1,0 +1,97 @@
+{
+  "name": "t:sections.footer.name",
+  "type": "footer",
+  "sections": {
+    "benefits": {
+      "type": "usa-benefits",
+      "settings": {
+        "color_scheme": "scheme-5"
+      },
+      "blocks": {
+        "f1": {
+          "type": "benefit",
+          "settings": {
+            "title": "Atención",
+            "text": "Lunes a viernes, 8 h a 18 h (hora de Brasil)"
+          }
+        },
+        "f2": {
+          "type": "benefit",
+          "settings": {
+            "title": "WhatsApp",
+            "text": "+55 49 98863-2548"
+          }
+        },
+        "f3": {
+          "type": "benefit",
+          "settings": {
+            "title": "Envíos",
+            "text": "A toda América Latina, consulte plazos"
+          }
+        },
+        "f4": {
+          "type": "benefit",
+          "settings": {
+            "title": "Soporte técnico",
+            "text": "Le ayudamos a encontrar el repuesto correcto"
+          }
+        }
+      },
+      "block_order": [
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ]
+    },
+    "footer": {
+      "type": "footer",
+      "settings": {
+        "color_scheme": "scheme-3",
+        "newsletter_enable": true,
+        "newsletter_heading": "Reciba novedades y ofertas",
+        "enable_follow_on_shop": false,
+        "show_social": true,
+        "enable_country_selector": true,
+        "enable_language_selector": false,
+        "payment_enable": true,
+        "show_policy": true,
+        "margin_top": 0,
+        "padding_top": 40,
+        "padding_bottom": 32
+      },
+      "blocks": {
+        "t1": {
+          "type": "text",
+          "settings": {
+            "heading": "Usaparts",
+            "subtext": "<p>Importadora y distribuidora de repuestos y filtros para maquinaria pesada desde 1997.</p><p>Rod. BR 282, km 606, Industrial, Maravilha/SC, Brasil · 89874-000</p>"
+          }
+        },
+        "t2": {
+          "type": "text",
+          "settings": {
+            "heading": "Contacto",
+            "subtext": "<p>WhatsApp: +55 49 98863-2548</p><p>Teléfono: +55 49 3664-0888</p><p>vendas@usaparts.com.br</p>"
+          }
+        },
+        "m1": {
+          "type": "link_list",
+          "settings": {
+            "heading": "Información",
+            "menu": "footer"
+          }
+        }
+      },
+      "block_order": [
+        "t1",
+        "t2",
+        "m1"
+      ]
+    }
+  },
+  "order": [
+    "benefits",
+    "footer"
+  ]
+}

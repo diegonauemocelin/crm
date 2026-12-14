@@ -233,11 +233,11 @@ export function uniqueTags(list: string[]) {
   return out
 }
 
-/** Coleções do produto: a marca e a linha da marca (como a loja já usa: "Elétrico - Caterpillar"). */
+/** Coleções do produto: a marca, a linha (todas as marcas) e a linha da marca (ex.: "Eléctrico - Caterpillar"). */
 export function collectionTitles(brand: string | null, line: string | null) {
   const b = brandName(brand)
   if (!b) return []
-  return line ? [b, `${line} - ${b}`] : [b]
+  return line ? [b, line, `${line} - ${b}`] : [b]
 }
 
 const num = (v: unknown) => {

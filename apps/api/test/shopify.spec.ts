@@ -72,7 +72,7 @@ describe('Shopify: marca, coleções e cadastro com IA', () => {
     expect(brandName('CATERPILLAR')).toBe('Caterpillar')
     expect(brandName('KOMATSU')).toBe('Komatsu')
     expect(brandName('JCB')).toBe('JCB')
-    expect(collectionTitles('CATERPILLAR', 'Elétrico')).toEqual(['Caterpillar', 'Elétrico - Caterpillar'])
+    expect(collectionTitles('CATERPILLAR', 'Elétrico')).toEqual(['Caterpillar', 'Elétrico', 'Elétrico - Caterpillar'])
     expect(collectionTitles(null, 'Elétrico')).toEqual([])
   })
 
