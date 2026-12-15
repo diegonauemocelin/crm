@@ -61,7 +61,7 @@
           class="card__inner {% if settings.card_style == 'standard' %}color-{{ settings.card_color_scheme }} gradient{% endif %}{% if card_product.featured_media or settings.card_style == 'standard' %} ratio{% endif %}"
           style="--ratio-percent: {{ 1 | divided_by: ratio | times: 100 }}%;"
         >
-          {%- if settings.usa_vendor_badge and card_product.vendor != blank -%}
+          {%- if card_product.vendor != blank -%}
             <span class="usa-vendor-badge">{{ card_product.vendor | escape }}</span>
           {%- endif -%}
           {%- if card_product.featured_media -%}

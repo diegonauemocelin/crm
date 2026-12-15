@@ -1,74 +1,11 @@
 [
   {
     "name": "theme_info",
-    "theme_name": "Usaparts LATAM",
+    "theme_name": "Dawn",
     "theme_version": "16.2.0",
-    "theme_author": "Usaparts (sobre Dawn, de Shopify)",
+    "theme_author": "Shopify",
     "theme_documentation_url": "https://help.shopify.com/manual/online-store/themes",
     "theme_support_url": "https://support.shopify.com/"
-  },
-  {
-    "name": "Usaparts",
-    "settings": [
-      {
-        "type": "header",
-        "content": "CRM Usaparts"
-      },
-      {
-        "type": "paragraph",
-        "content": "Cole aqui o código do site do CRM (Configurações › Rastreamento do site). Ele traz as visitas e as origens para o CRM e mostra os pop-ups, os formulários e o botão de WhatsApp configurados no CRM."
-      },
-      {
-        "type": "textarea",
-        "id": "usa_crm_snippet",
-        "label": "Código do CRM (script)"
-      },
-      {
-        "type": "header",
-        "content": "WhatsApp"
-      },
-      {
-        "type": "checkbox",
-        "id": "usa_whatsapp_enable",
-        "label": "Botón de WhatsApp",
-        "default": true,
-        "info": "Desligue se usar o botão de WhatsApp do CRM (para não aparecerem dois)."
-      },
-      {
-        "type": "text",
-        "id": "usa_whatsapp_number",
-        "label": "Número (con código del país, solo números)",
-        "default": "5549988632548"
-      },
-      {
-        "type": "text",
-        "id": "usa_whatsapp_label",
-        "label": "Texto del botón",
-        "default": "Hable por WhatsApp"
-      },
-      {
-        "type": "text",
-        "id": "usa_whatsapp_message",
-        "label": "Mensaje inicial",
-        "default": "Hola, quiero una cotización de repuestos."
-      },
-      {
-        "type": "header",
-        "content": "Productos"
-      },
-      {
-        "type": "checkbox",
-        "id": "usa_vendor_badge",
-        "label": "Mostrar la marca en la tarjeta del producto",
-        "default": true
-      },
-      {
-        "type": "checkbox",
-        "id": "usa_title_underline",
-        "label": "Línea amarilla debajo de los títulos de las secciones",
-        "default": true
-      }
-    ]
   },
   {
     "name": "t:settings_schema.logo.name",

@@ -322,7 +322,7 @@
     </script>
   </head>
 
-  <body class="gradient{% if settings.usa_title_underline %} usa-underline{% endif %}{% if settings.animations_hover_elements != 'none' %} animate--hover-{{ settings.animations_hover_elements }}{% endif %}">
+  <body class="gradient usa-underline{% if settings.animations_hover_elements != 'none' %} animate--hover-{{ settings.animations_hover_elements }}{% endif %}">
     <a class="skip-to-content-link button visually-hidden" href="#MainContent">
       {{ 'accessibility.skip_to_text' | t }}
     </a>
@@ -402,7 +402,5 @@
     {%- if settings.cart_type == 'drawer' -%}
       <script src="{{ 'cart-drawer.js' | asset_url }}" defer="defer"></script>
     {%- endif -%}
-    {%- render 'usa-whatsapp' -%}
-    {%- if settings.usa_crm_snippet contains '/api/public/rastreamento/script.js' -%}{{ settings.usa_crm_snippet }}{%- endif -%}
   </body>
 </html>

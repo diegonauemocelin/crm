@@ -88,10 +88,21 @@
         "t2",
         "m1"
       ]
+    },
+    "whatsapp": {
+      "type": "usa-whatsapp",
+      "settings": {
+        "enable": true,
+        "number": "5549988632548",
+        "label": "Hable por WhatsApp",
+        "message": "Hola, quiero una cotización de repuestos.",
+        "crm_snippet": ""
+      }
     }
   },
   "order": [
     "benefits",
-    "footer"
+    "footer",
+    "whatsapp"
   ]
 }
