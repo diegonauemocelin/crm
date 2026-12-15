@@ -19,7 +19,7 @@
           "type": "benefit",
           "settings": {
             "title": "WhatsApp",
-            "text": "+55 49 98863-2548"
+            "text": "+55 49 98886-1936"
           }
         },
         "f3": {
@@ -72,7 +72,7 @@
           "type": "text",
           "settings": {
             "heading": "Contacto",
-            "subtext": "<p>WhatsApp: +55 49 98863-2548</p><p>Teléfono: +55 49 3664-0888</p><p>vendas@usaparts.com.br</p>"
+            "subtext": "<p>WhatsApp: +55 49 98886-1936</p><p>Teléfono: +55 49 3664-0888</p><p>vendas@usaparts.com.br</p>"
           }
         },
         "m1": {
@@ -93,7 +93,7 @@
       "type": "usa-whatsapp",
       "settings": {
         "enable": true,
-        "number": "5549988632548",
+        "number": "5549988861936",
         "label": "Hable por WhatsApp",
         "message": "Hola, quiero una cotización de repuestos.",
         "crm_snippet": ""
