@@ -632,3 +632,52 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
 .thumbnail-list .thumbnail:hover {
   border-color: var(--usa-yellow);
 }
+
+/* Menu amarelo: espaço para a setinha dos submenus (não fica por cima do texto) */
+@media screen and (min-width: 990px) {
+  .header__inline-menu .list-menu--inline > li > details > summary.header__menu-item,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary.header__menu-item {
+    padding-right: 2.8rem;
+  }
+  .header__inline-menu .list-menu--inline > li > details > summary .icon-caret,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary .icon-caret {
+    right: 0.9rem;
+  }
+}
+
+/* Cards sempre alinhados: mesma altura na linha, título em até 3 linhas e preço e botão no pé do quadro */
+.product-grid .grid__item,
+.product-grid .card-wrapper {
+  height: 100%;
+}
+.product-grid .card-wrapper .card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.product-grid .card > .card__content {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.product-grid .card__content .card__information {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.product-grid .card__information .card__heading {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: calc(1.35em * 3);
+}
+.product-grid .card__information .card-information {
+  margin-top: auto;
+}
+.product-grid .card__content .quick-add {
+  margin-top: 0.8rem;
+}
+.product-grid .quick-add__submit {
+  width: 100%;
+}
