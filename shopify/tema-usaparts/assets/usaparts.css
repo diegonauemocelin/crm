@@ -483,8 +483,11 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
 
 /* ---------- Listas de produtos (coleção, busca, vitrines): cada produto num quadro separado ---------- */
 .product-grid {
-  row-gap: 1.6rem;
-  column-gap: 1.6rem;
+  /* O Dawn calcula a largura de cada coluna por estas variáveis: mudar o espaço por elas (e não por gap) mantém as 4 colunas */
+  --grid-desktop-horizontal-spacing: 1.6rem;
+  --grid-desktop-vertical-spacing: 1.6rem;
+  --grid-mobile-horizontal-spacing: 1rem;
+  --grid-mobile-vertical-spacing: 1rem;
 }
 .product-grid .card-wrapper .card {
   border: 1px solid #e6e6e6;
