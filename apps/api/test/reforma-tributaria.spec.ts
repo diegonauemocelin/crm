@@ -40,13 +40,14 @@ describe('alíquotas de referência por período', () => {
   it('2026 teste, 2027 IBS 0,05 + 0,05 e CBS pendente', async () => {
     const { aliquotasEm } = await import('../src/fiscal/reforma')
     expect(aliquotasEm('2026-06-01')).toMatchObject({ cbs: 0.9, ibsUf: 0.1 })
-    expect(aliquotasEm('2027-03-01')).toMatchObject({ cbs: null, ibsUf: 0.05, ibsMun: 0.05 })
+    expect(aliquotasEm('2027-03-01')).toMatchObject({ cbs: 10.4, ibsUf: 0.05, ibsMun: 0.05 })
+    expect(aliquotasEm('2028-03-01')).toMatchObject({ cbs: null })
     expect(aliquotasEm('2035-01-01')).toBeNull()
   })
 })
 
 describe('frete: CBS/IBS por fora só a partir de 01/01/2027', () => {
-  it('2026 não muda; 2027 soma o IBS (e avisa a CBS pendente); tabela "já inclui" não soma', async () => {
+  it('2026 não muda; 2027 soma CBS 10,4% e IBS; 2028 avisa a CBS pendente; tabela "já inclui" não soma', async () => {
     const { DEFAULT_COMPONENTS, DEFAULT_SETTINGS } = await import('../src/fretes/catalogo')
     const { calculate, measure } = await import('../src/fretes/motor')
     const rule = { cepStart: null, cepEnd: null, uf: 'SP', city: null, weightMin: 0, weightMax: null, deadlineDays: null, restricted: false, values: { freight: 100 } }
@@ -55,9 +56,12 @@ describe('frete: CBS/IBS por fora só a partir de 01/01/2027', () => {
     expect(run('2026-12-31').total).toBe(100)
     const y27 = run('2027-01-01')
     expect(y27.components.find((c) => c.code === 'IBS')?.value).toBe(0.1)
-    expect(y27.components.find((c) => c.code === 'CBS')).toBeUndefined()
-    expect(y27.total).toBe(100.1)
-    expect(y27.warnings.join(' ')).toMatch(/CBS não calculada/)
+    expect(y27.components.find((c) => c.code === 'CBS')?.value).toBe(10.4)
+    expect(y27.total).toBe(110.5)
+    expect(y27.warnings.join(' ')).not.toMatch(/CBS não calculada/)
     expect(run('2027-01-01', 'INCLUSO').total).toBe(100)
+    const y28 = run('2028-01-01')
+    expect(y28.components.find((c) => c.code === 'CBS')).toBeUndefined()
+    expect(y28.warnings.join(' ')).toMatch(/CBS não calculada/)
   })
 })

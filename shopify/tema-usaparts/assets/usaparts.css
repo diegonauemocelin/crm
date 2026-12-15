@@ -314,3 +314,169 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
     min-height: 0;
   }
 }
+
+/* Menu principal como faixa amarela de ponta a ponta (logo no centro superior, como na loja do Brasil) */
+@media screen and (min-width: 990px) {
+  .header--top-center {
+    padding-bottom: 0 !important;
+  }
+  .header--top-center .header__inline-menu {
+    justify-self: stretch;
+    margin-top: 1.2rem;
+    background: var(--usa-yellow);
+    box-shadow: 0 0 0 100vmax var(--usa-yellow);
+    clip-path: inset(0 -100vmax);
+  }
+  .header--top-center .header__inline-menu > .list-menu--inline {
+    justify-content: space-between;
+    flex-wrap: nowrap;
+  }
+  .header__inline-menu .list-menu--inline > li > .header__menu-item,
+  .header__inline-menu .list-menu--inline > li > details > summary.header__menu-item,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary.header__menu-item {
+    color: var(--usa-dark);
+    font-family: var(--font-heading-family);
+    font-weight: 600;
+    font-size: 1.4rem;
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+    padding-top: 1.1rem;
+    padding-bottom: 1.1rem;
+  }
+  .header__inline-menu .list-menu--inline > li > .header__menu-item span,
+  .header__inline-menu .list-menu--inline > li > details > summary .icon-caret,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary .icon-caret {
+    color: var(--usa-dark);
+  }
+  .header__inline-menu .list-menu--inline > li > .header__menu-item span,
+  .header__inline-menu .list-menu--inline > li > details > summary span,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary span {
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .header__inline-menu .list-menu--inline > li > .header__menu-item:hover span,
+  .header__inline-menu .list-menu--inline > li > details > summary:hover span,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary:hover span,
+  .header__inline-menu .list-menu--inline > li > details[open] > summary span,
+  .header__inline-menu .list-menu--inline > li > header-menu > details[open] > summary span {
+    text-decoration: underline;
+    text-decoration-color: var(--usa-dark);
+    text-underline-offset: 0.4rem;
+  }
+}
+
+/* Carrusel personalizado */
+.usa-carrossel {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: var(--usa-dark);
+}
+.usa-carrossel--stripes {
+  border-top: 0.6rem solid transparent;
+  border-bottom: 0.6rem solid transparent;
+  border-image: repeating-linear-gradient(135deg, var(--usa-yellow) 0 1.6rem, var(--usa-ink) 1.6rem 3.2rem) 6;
+}
+.usa-carrossel__track {
+  position: relative;
+  height: var(--usa-h-desk);
+}
+/* Altura pela proporção da imagem: o banner aparece inteiro em qualquer largura de tela */
+.usa-carrossel--adapt .usa-carrossel__track {
+  height: auto;
+  aspect-ratio: var(--usa-ratio-desk, 4.8);
+}
+.usa-carrossel__slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.6s ease, visibility 0.6s;
+}
+.usa-carrossel__slide.is-active {
+  opacity: 1;
+  visibility: visible;
+}
+.usa-carrossel__slide img,
+.usa-carrossel__slide .placeholder-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--usa-fit, cover);
+  object-position: var(--usa-pos, center);
+}
+.usa-carrossel__link {
+  display: block;
+  height: 100%;
+}
+.usa-carrossel__arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4.4rem;
+  height: 4.4rem;
+  margin-top: -2.2rem;
+  border: 0;
+  border-radius: 50%;
+  background: var(--usa-yellow);
+  color: var(--usa-dark);
+  cursor: pointer;
+  box-shadow: 0 0.4rem 1.2rem rgba(0, 0, 0, 0.3);
+}
+.usa-carrossel__arrow svg {
+  width: 2.2rem;
+  height: 2.2rem;
+}
+.usa-carrossel__arrow--prev {
+  left: 1.6rem;
+}
+.usa-carrossel__arrow--next {
+  right: 1.6rem;
+}
+.usa-carrossel__dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1.2rem;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  gap: 0.8rem;
+}
+.usa-carrossel__dot {
+  width: 1rem;
+  height: 1rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+}
+.usa-carrossel__dot.is-active {
+  background: var(--usa-yellow);
+  width: 2.4rem;
+  border-radius: 1rem;
+}
+@media screen and (max-width: 749px) {
+  .usa-carrossel__track {
+    height: var(--usa-h-mob);
+  }
+  .usa-carrossel--adapt .usa-carrossel__track {
+    height: auto;
+    aspect-ratio: var(--usa-ratio-mob, var(--usa-ratio-desk, 4.8));
+  }
+  .usa-carrossel__arrow {
+    width: 3.4rem;
+    height: 3.4rem;
+    margin-top: -1.7rem;
+  }
+  .usa-carrossel__arrow--prev {
+    left: 0.8rem;
+  }
+  .usa-carrossel__arrow--next {
+    right: 0.8rem;
+  }
+}

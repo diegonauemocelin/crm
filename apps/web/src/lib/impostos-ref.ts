@@ -35,7 +35,11 @@ export const PIS_COFINS: Record<Exclude<TaxRegime, 'SIMPLES'>, number> = { PRESU
  * 01/01/2027 o PIS/COFINS acaba e entram a CBS e o IBS. CBS null = alíquota do período ainda não publicada.
  */
 export const REFORMA_INICIO = '2027-01-01'
-const ALIQUOTAS_REFORMA = [{ from: '2027-01-01', to: '2028-12-31', cbs: null as number | null, ibs: 0.1 }]
+/** CBS de 2027: referência 10,5% (Senado, PRS 76/2026) menos 0,1 p.p. enquanto o IBS é 0,1% = 10,4%. 2028 aguarda o Senado. */
+const ALIQUOTAS_REFORMA = [
+  { from: '2027-01-01', to: '2027-12-31', cbs: 10.4 as number | null, ibs: 0.1 },
+  { from: '2028-01-01', to: '2028-12-31', cbs: null as number | null, ibs: 0.1 },
+]
 const todayBr = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10)
 
 /** Tributo federal sobre a venda no dia: PIS/COFINS até 2026; CBS + IBS a partir de 2027 (CBS estimada pelo PIS/COFINS enquanto não publicada). */

@@ -148,7 +148,8 @@ export interface AliquotasReferencia {
  */
 export const ALIQUOTAS_REFERENCIA: AliquotasReferencia[] = [
   { from: '2026-01-01', to: '2026-12-31', cbs: 0.9, ibsUf: 0.1, ibsMun: 0, fundamento: 'ano de teste (LC 214/2025): não cobrado' },
-  { from: '2027-01-01', to: '2028-12-31', cbs: null, ibsUf: 0.05, ibsMun: 0.05, fundamento: 'EC 132/2023, ADCT art. 127; CBS aguardando resolução do Senado' },
+  { from: '2027-01-01', to: '2027-12-31', cbs: 10.4, ibsUf: 0.05, ibsMun: 0.05, fundamento: 'Resolução do Senado (PRS 76/2026, aprovada em 09/12/2026): CBS de referência 10,5% menos 0,1 p.p. em 2027 = 10,4%; IBS 0,1% (EC 132/2023, ADCT art. 127)' },
+  { from: '2028-01-01', to: '2028-12-31', cbs: null, ibsUf: 0.05, ibsMun: 0.05, fundamento: 'EC 132/2023, ADCT art. 127; CBS de 2028 aguardando resolução do Senado' },
 ]
 
 /** Alíquotas do dia (AAAA-MM-DD ou data). null fora dos períodos conhecidos. */

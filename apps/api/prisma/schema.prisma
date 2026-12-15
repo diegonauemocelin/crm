@@ -896,6 +896,8 @@ model ShopifyProduct {
   aiHash           String?
   aiAt             DateTime?
   aiError          String?
+  /// Quando foi publicado na Loja Online e nos catálogos dos mercados (sem isso não aparece no site).
+  publishedAt      DateTime?
   syncedAt         DateTime?
   error            String?
   errorAt          DateTime?

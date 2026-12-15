@@ -31,6 +31,7 @@ import {
   selected,
   SET_QUANTITIES,
   SETUP,
+  sitePublications,
   type ShopifySettings,
   stockOf,
   userErrorsText,
@@ -59,9 +60,11 @@ export interface ShopifyState {
   /** Cadastros feitos e falhos pelo Gemini na última rodada. */
   aiDone: number
   aiFailed: number
+  /** Produtos publicados na Loja Online na última rodada. */
+  published: number
 }
 
-const DEFAULT_STATE: ShopifyState = { running: false, lastRunAt: null, lastOkAt: null, lastError: null, created: 0, updated: 0, stocks: 0, errors: 0, publicationId: null, purging: false, purged: 0, purgeError: null, waiting: 0, aiWarning: null, aiDone: 0, aiFailed: 0 }
+const DEFAULT_STATE: ShopifyState = { running: false, lastRunAt: null, lastOkAt: null, lastError: null, created: 0, updated: 0, stocks: 0, errors: 0, publicationId: null, purging: false, purged: 0, purgeError: null, waiting: 0, aiWarning: null, aiDone: 0, aiFailed: 0, published: 0 }
 
 /** Roda a cada 5 min; cada empresa só sincroniza quando passou o intervalo dela (everyMin). */
 const TICK_MS = 5 * 60_000
@@ -72,6 +75,8 @@ const DETAILS_PER_RUN = 300
 const PRODUCTS_PER_RUN = 300
 /** Cadastros feitos pelo Gemini por rodada (o plano gratuito tem limite por minuto e por dia). */
 const AI_PER_RUN = 60
+/** Produtos publicados na Loja Online por rodada. */
+const PUBLISH_PER_RUN = 400
 /** Claude mais barato (decisão: IA paga sempre no Haiku). */
 const CLAUDE_MODEL = 'claude-haiku-5-5'
 /** Intervalo entre cadastros pelo Gemini (o plano gratuito limita as chamadas por minuto). */
@@ -274,11 +279,13 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
   private async run(tenantId: string, given: ShopifySettings) {
     const s = await this.refreshRate(tenantId, given)
     await this.magazord.quickProducts(tenantId).catch((e: unknown) => this.logger.warn(`Shopify: cópia rápida da Magazord falhou (segue com a última cópia): ${(e as Error).message}`))
-    const setup = await this.gql<{ locations: { nodes: { id: string }[] }; publications: { nodes: { id: string; catalog?: { title?: string | null } | null }[] } }>(tenantId, s, SETUP)
+    const setup = await this.gql<{ locations: { nodes: { id: string }[] }; publications: { nodes: { id: string; catalog?: { __typename?: string; title?: string | null } | null }[] } }>(tenantId, s, SETUP)
     const locationId = s.locationId || setup.locations.nodes[0]?.id || null
     if (!locationId) throw new ShopifyError('A loja Shopify não tem nenhum local de estoque ativo.')
     const publicationId = onlineStorePublication(setup.publications.nodes)
+    const sitePubs = sitePublications(setup.publications.nodes)
     await this.saveState(tenantId, { publicationId })
+    let published = 0
 
     const products = await this.prisma.storeProduct.findMany({ where: { tenantId }, include: { shopify: true }, orderBy: { name: 'asc' } })
     let created = 0
@@ -374,10 +381,6 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
           if (r.productSet.userErrors.length || !r.productSet.product) throw new ShopifyError(userErrorsText(r.productSet.userErrors) || 'O Shopify não devolveu o produto.')
           const v = r.productSet.product.variants.nodes[0]
           ids = { productId: r.productSet.product.id, variantId: v?.id ?? ids.variantId, inventoryItemId: v?.inventoryItem?.id ?? ids.inventoryItemId }
-          if (isNew && s.newStatus === 'ACTIVE' && publicationId) {
-            const pub = await this.gql<{ publishablePublish: { userErrors: { field?: string[]; message?: string }[] } }>(tenantId, s, PUBLISH, { id: ids.productId, input: [{ publicationId }] })
-            if (pub.publishablePublish.userErrors.length) this.logger.warn(`Shopify: produto ${p.code} não publicado na Loja Online: ${userErrorsText(pub.publishablePublish.userErrors)}`)
-          }
           if (isNew) created++
           else updated++
           row = await this.prisma.shopifyProduct.update({
@@ -395,6 +398,13 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
               errorAt: null,
             },
           })
+        }
+        // Na Loja Online e nos catálogos dos mercados (uma vez por produto): sem isso o produto ativo não aparece no site.
+        if (row.shopifyProductId && !row.publishedAt && sitePubs.length && published < PUBLISH_PER_RUN) {
+          const pub = await this.gql<{ publishablePublish: { userErrors: { field?: string[]; message?: string }[] } }>(tenantId, s, PUBLISH, { id: row.shopifyProductId, input: sitePubs.map((publicationId) => ({ publicationId })) })
+          if (pub.publishablePublish.userErrors.length) throw new ShopifyError(`Não publicado na Loja Online: ${userErrorsText(pub.publishablePublish.userErrors)}`)
+          row = await this.prisma.shopifyProduct.update({ where: { id: row.id }, data: { publishedAt: new Date() } })
+          published++
         }
         if (row.inventoryItemId && row.stockSent !== stock) stockQueue.push({ inventoryItemId: row.inventoryItemId, quantity: stock, linkId: row.id })
       } catch (err) {
@@ -431,7 +441,7 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
         : aiFail && !aiOk && lastAiError
           ? `A IA (${s.aiProvider === 'claude' ? 'Claude' : 'Gemini'}) não fez nenhum cadastro nesta rodada (${aiFail} tentativas). Último erro: ${lastAiError}`
           : null
-    return { created, updated, stocks, errors, waiting, aiWarning, aiDone: aiOk, aiFailed: aiFail }
+    return { created, updated, stocks, errors, waiting, aiWarning, aiDone: aiOk, aiFailed: aiFail, published }
   }
 
   /** Chave da IA escolhida, cadastrada no Assistente ML (Gemini também pode ser a do e-mail marketing). */

@@ -1,0 +1,167 @@
+{%- comment -%}
+  Carrossel personalizado (como o da loja do Brasil): banners em largura total, imagem própria para o celular,
+  setas amarelas redondas, bolinhas e troca automática. Sem bibliotecas externas.
+{%- endcomment -%}
+{%- liquid
+  assign sid = section.id
+  assign count = section.blocks.size
+-%}
+{%- liquid
+  assign first = section.blocks.first
+  assign ratio_desk = 4.8
+  if first.settings.image != blank
+    assign ratio_desk = first.settings.image.aspect_ratio
+  endif
+  assign ratio_mob = ratio_desk
+  if first.settings.image_mobile != blank
+    assign ratio_mob = first.settings.image_mobile.aspect_ratio
+  endif
+-%}
+<style>
+  #UsaCarrossel-{{ sid }} {
+    --usa-h-desk: {{ section.settings.height_desktop }}px;
+    --usa-h-mob: {{ section.settings.height_mobile }}px;
+    --usa-ratio-desk: {{ ratio_desk }};
+    --usa-ratio-mob: {{ ratio_mob }};
+    --usa-fit: {{ section.settings.image_fit }};
+    --usa-pos: {{ section.settings.image_position }};
+  }
+</style>
+<usa-carrossel
+  id="UsaCarrossel-{{ sid }}"
+  class="usa-carrossel{% if section.settings.banner_size == 'adapt' %} usa-carrossel--adapt{% endif %}{% if section.settings.stripes %} usa-carrossel--stripes{% endif %}"
+  data-autoplay="{{ section.settings.autoplay }}"
+  data-speed="{{ section.settings.speed | times: 1000 }}"
+  role="region"
+  aria-roledescription="carrusel"
+  aria-label="{{ section.settings.label | escape }}"
+>
+  <div class="usa-carrossel__track">
+    {%- for block in section.blocks -%}
+      <div class="usa-carrossel__slide{% if forloop.first %} is-active{% endif %}" role="group" aria-roledescription="diapositiva" aria-label="{{ forloop.index }} / {{ count }}" {{ block.shopify_attributes }}>
+        {%- liquid
+          assign loading = 'lazy'
+          if forloop.first
+            assign loading = 'eager'
+          endif
+        -%}
+        {%- capture img -%}
+          <picture>
+            {%- if block.settings.image_mobile != blank -%}
+              <source media="(max-width: 749px)" srcset="{{ block.settings.image_mobile | image_url: width: 750 }} 750w, {{ block.settings.image_mobile | image_url: width: 1100 }} 1100w">
+            {%- endif -%}
+            {%- if block.settings.image != blank -%}
+              {{ block.settings.image | image_url: width: 1920 | image_tag: widths: '750, 1100, 1500, 1920, 2400', sizes: '100vw', loading: loading, alt: block.settings.alt | default: block.settings.image.alt }}
+            {%- else -%}
+              {{ 'hero-apparel-1' | placeholder_svg_tag: 'placeholder-svg' }}
+            {%- endif -%}
+          </picture>
+        {%- endcapture -%}
+        {%- if block.settings.link != blank -%}
+          <a href="{{ block.settings.link }}" class="usa-carrossel__link">{{ img }}</a>
+        {%- else -%}
+          {{ img }}
+        {%- endif -%}
+      </div>
+    {%- endfor -%}
+  </div>
+  {%- if count > 1 -%}
+    <button type="button" class="usa-carrossel__arrow usa-carrossel__arrow--prev" aria-label="Anterior">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" class="usa-carrossel__arrow usa-carrossel__arrow--next" aria-label="Siguiente">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="usa-carrossel__dots">
+      {%- for block in section.blocks -%}
+        <button type="button" class="usa-carrossel__dot{% if forloop.first %} is-active{% endif %}" aria-label="Ir a {{ forloop.index }}"></button>
+      {%- endfor -%}
+    </div>
+  {%- endif -%}
+</usa-carrossel>
+
+<script>
+  if (!customElements.get('usa-carrossel')) {
+    customElements.define(
+      'usa-carrossel',
+      class extends HTMLElement {
+        connectedCallback() {
+          this.slides = [...this.querySelectorAll('.usa-carrossel__slide')];
+          this.dots = [...this.querySelectorAll('.usa-carrossel__dot')];
+          this.index = 0;
+          if (this.slides.length < 2) return;
+          this.querySelector('.usa-carrossel__arrow--prev').addEventListener('click', () => this.go(this.index - 1, true));
+          this.querySelector('.usa-carrossel__arrow--next').addEventListener('click', () => this.go(this.index + 1, true));
+          this.dots.forEach((d, i) => d.addEventListener('click', () => this.go(i, true)));
+          let x = null;
+          this.addEventListener('touchstart', (e) => (x = e.touches[0].clientX), { passive: true });
+          this.addEventListener('touchend', (e) => {
+            if (x === null) return;
+            const dx = e.changedTouches[0].clientX - x;
+            if (Math.abs(dx) > 40) this.go(this.index + (dx < 0 ? 1 : -1), true);
+            x = null;
+          });
+          this.addEventListener('mouseenter', () => this.stop());
+          this.addEventListener('mouseleave', () => this.play());
+          this.addEventListener('shopify:block:select', (e) => {
+            this.stop();
+            this.go(this.slides.indexOf(e.target), false);
+          });
+          this.play();
+        }
+        disconnectedCallback() {
+          this.stop();
+        }
+        go(i, user) {
+          const n = this.slides.length;
+          this.index = (i + n) % n;
+          this.slides.forEach((s, k) => s.classList.toggle('is-active', k === this.index));
+          this.dots.forEach((d, k) => d.classList.toggle('is-active', k === this.index));
+          if (user) this.play();
+        }
+        play() {
+          this.stop();
+          const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          if (this.dataset.autoplay !== 'true' || reduce || Shopify.designMode) return;
+          this.timer = setInterval(() => this.go(this.index + 1, false), Number(this.dataset.speed) || 5000);
+        }
+        stop() {
+          clearInterval(this.timer);
+        }
+      }
+    );
+  }
+</script>
+
+{% schema %}
+{
+  "name": "Carrusel personalizado",
+  "tag": "section",
+  "class": "section",
+  "settings": [
+    { "type": "text", "id": "label", "label": "Nombre (accesibilidad)", "default": "Banners" },
+    { "type": "select", "id": "banner_size", "label": "Tamaño del banner", "options": [{ "value": "adapt", "label": "Ajustar a la imagen" }, { "value": "fixed", "label": "Altura fija" }], "default": "adapt" },
+    { "type": "select", "id": "image_fit", "label": "Encaje de la imagen", "options": [{ "value": "cover", "label": "Llenar (puede cortar)" }, { "value": "contain", "label": "Mostrar entera" }], "default": "cover" },
+    { "type": "select", "id": "image_position", "label": "Parte que no se corta", "options": [{ "value": "center", "label": "Centro" }, { "value": "left", "label": "Izquierda" }, { "value": "right", "label": "Derecha" }], "default": "center" },
+    { "type": "range", "id": "height_desktop", "label": "Altura en computadora", "min": 200, "max": 700, "step": 10, "unit": "px", "default": 400 },
+    { "type": "range", "id": "height_mobile", "label": "Altura en celular", "min": 120, "max": 600, "step": 10, "unit": "px", "default": 320 },
+    { "type": "checkbox", "id": "autoplay", "label": "Cambiar solo", "default": true },
+    { "type": "range", "id": "speed", "label": "Segundos por banner", "min": 3, "max": 10, "step": 1, "unit": "s", "default": 5 },
+    { "type": "checkbox", "id": "stripes", "label": "Franjas amarillas y negras arriba y abajo", "default": true }
+  ],
+  "blocks": [
+    {
+      "type": "banner",
+      "name": "Banner",
+      "settings": [
+        { "type": "image_picker", "id": "image", "label": "Imagen (computadora)", "info": "Sugerido: 1920 × 400 px." },
+        { "type": "image_picker", "id": "image_mobile", "label": "Imagen para celular (opcional)", "info": "Sugerido: 750 × 750 px." },
+        { "type": "url", "id": "link", "label": "Enlace" },
+        { "type": "text", "id": "alt", "label": "Descripción de la imagen" }
+      ]
+    }
+  ],
+  "max_blocks": 10,
+  "presets": [{ "name": "Carrusel personalizado", "blocks": [{ "type": "banner" }, { "type": "banner" }] }]
+}
+{% endschema %}

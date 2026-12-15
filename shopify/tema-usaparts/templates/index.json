@@ -58,7 +58,8 @@
       "type": "usa-hazard",
       "settings": {
         "height": 10
-      }
+      },
+      "disabled": true
     },
     "benefits": {
       "type": "usa-benefits",
@@ -347,10 +348,41 @@
         "button_label": "Ver productos",
         "button_link": "shopify://collections/all",
         "color_scheme": "scheme-3"
-      }
+      },
+      "disabled": true
+    },
+    "carrossel": {
+      "type": "usa-carrossel",
+      "settings": {
+        "label": "Banners",
+        "height_desktop": 400,
+        "height_mobile": 320,
+        "autoplay": true,
+        "speed": 5,
+        "stripes": true
+      },
+      "blocks": {
+        "b1": {
+          "type": "banner",
+          "settings": {
+            "alt": "Usaparts"
+          }
+        },
+        "b2": {
+          "type": "banner",
+          "settings": {
+            "alt": "Usaparts"
+          }
+        }
+      },
+      "block_order": [
+        "b1",
+        "b2"
+      ]
     }
   },
   "order": [
+    "carrossel",
     "hero",
     "slideshow",
     "hazard",
