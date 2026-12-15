@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.41",
+      "date": "2026-12-15",
+      "title": "Produtos do Shopify no site e CBS de 2027",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Loja internacional (Shopify): cada produto passa a ser publicado na Loja Online e nos catálogos dos mercados (países) do Shopify, inclusive os já criados; produtos ativos não apareciam no site porque não estavam no canal Loja virtual. A tela mostra quantos foram publicados em cada rodada."
+        },
+        {
+          "type": "melhoria",
+          "text": "Reforma tributária: a CBS de 2027 passa a valer 10,4% (alíquota de referência de 10,5% aprovada pelo Senado, menos 0,1 ponto enquanto o IBS é 0,1%). Fretes, margens e estimativas de imposto com data a partir de 01/01/2027 somam a CBS; 2028 continua aguardando a resolução do Senado."
+        }
+      ]
+    },
+    {
       "version": "3.1.40",
       "date": "2026-12-15",
       "title": "Shopify: escolha da IA do cadastro e ritmo do Gemini",
