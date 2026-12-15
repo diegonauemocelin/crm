@@ -39,7 +39,7 @@
       "settings": {
         "color_scheme": "scheme-3",
         "menu_color_scheme": "scheme-3",
-        "logo_position": "middle-left",
+        "logo_position": "top-center",
         "menu": "main-menu",
         "menu_type_desktop": "mega",
         "sticky_header_type": "on-scroll-up",
@@ -140,7 +140,8 @@
         "b7",
         "b8",
         "b9"
-      ]
+      ],
+      "disabled": true
     }
   },
   "order": [

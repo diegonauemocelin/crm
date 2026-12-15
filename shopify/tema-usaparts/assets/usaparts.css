@@ -314,3 +314,44 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
     min-height: 0;
   }
 }
+
+/* Menu principal como faixa amarela de ponta a ponta (logo no centro superior, como na loja do Brasil) */
+@media screen and (min-width: 990px) {
+  .header--top-center {
+    padding-bottom: 0 !important;
+  }
+  .header--top-center .header__inline-menu {
+    justify-self: stretch;
+    margin-top: 1.2rem;
+    background: var(--usa-yellow);
+    box-shadow: 0 0 0 100vmax var(--usa-yellow);
+    clip-path: inset(0 -100vmax);
+  }
+  .header--top-center .header__inline-menu > .list-menu--inline {
+    justify-content: space-between;
+    flex-wrap: nowrap;
+  }
+  .header__inline-menu .list-menu--inline > li > .header__menu-item,
+  .header__inline-menu .list-menu--inline > li > details > summary.header__menu-item,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary.header__menu-item {
+    color: var(--usa-dark);
+    font-family: var(--font-heading-family);
+    font-weight: 600;
+    font-size: 1.5rem;
+    padding-top: 1.1rem;
+    padding-bottom: 1.1rem;
+  }
+  .header__inline-menu .list-menu--inline > li > .header__menu-item span,
+  .header__inline-menu .list-menu--inline > li > details > summary .icon-caret,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary .icon-caret {
+    color: var(--usa-dark);
+  }
+  .header__inline-menu .list-menu--inline > li > .header__menu-item:hover span,
+  .header__inline-menu .list-menu--inline > li > details > summary:hover span,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary:hover span,
+  .header__inline-menu .header__active-menu-item {
+    text-decoration: underline;
+    text-decoration-color: var(--usa-dark);
+    text-underline-offset: 0.4rem;
+  }
+}
