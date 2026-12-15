@@ -284,7 +284,7 @@ export const FIND_SKU = `query ($q: String!) {
 export const SETUP = `query {
   shop { name currencyCode }
   locations(first: 50) { nodes { id name } }
-  publications(first: 20) { nodes { id catalog { title } } }
+  publications(first: 30) { nodes { id catalog { __typename title } } }
 }`
 
 export interface Ids {
@@ -339,6 +339,17 @@ export function userErrorsText(errs: { field?: string[] | null; message?: string
 /** Publicação da Loja Online (o título pode vir em português). */
 export function onlineStorePublication(nodes: { id: string; catalog?: { title?: string | null } | null }[] | null | undefined) {
   return (nodes ?? []).find((n) => /online store|loja (virtual|on-?line)|tienda (en )?l[ií]nea/i.test(n.catalog?.title ?? ''))?.id ?? null
+}
+
+/**
+ * Onde o produto precisa estar para aparecer no site: a Loja Online e os catálogos dos mercados (cada país/mercado
+ * do Shopify Markets pode ter um catálogo próprio).
+ */
+export function sitePublications(nodes: { id: string; catalog?: { __typename?: string; title?: string | null } | null }[] | null | undefined): string[] {
+  const list = nodes ?? []
+  const online = onlineStorePublication(list)
+  const markets = list.filter((n) => n.catalog?.__typename === 'MarketCatalog').map((n) => n.id)
+  return [...new Set([...(online ? [online] : []), ...markets])]
 }
 
 export const LIST_PRODUCTS = `query ($after: String) {

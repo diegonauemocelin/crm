@@ -102,3 +102,16 @@ describe('Shopify: câmbio pela PTAX do Banco Central', () => {
     expect(lastPtax(null)).toBeNull()
   })
 })
+
+describe('Shopify: publicação no site', () => {
+  it('Loja Online e catálogos dos mercados', async () => {
+    const { sitePublications } = await import('../src/shopify/shopify')
+    const nodes = [
+      { id: 'P1', catalog: { __typename: 'AppCatalog', title: 'Online Store' } },
+      { id: 'P2', catalog: { __typename: 'AppCatalog', title: 'Point of Sale' } },
+      { id: 'P3', catalog: { __typename: 'MarketCatalog', title: 'Argentina' } },
+    ]
+    expect(sitePublications(nodes)).toEqual(['P1', 'P3'])
+    expect(sitePublications([])).toEqual([])
+  })
+})
