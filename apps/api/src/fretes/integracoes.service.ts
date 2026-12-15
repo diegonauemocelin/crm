@@ -413,7 +413,8 @@ export class IntegracoesService {
     const base: OnlineQuote = { source: 'ALFA', serviceId: 'RODO', carrier: 'Alfa Transportes', service: 'Rodoviário', price: null, deadlineDays: null, error: null }
     // Chave da filial de origem (a Alfa pode dar uma por CNPJ); sem chave própria, a geral.
     const k = alfaKeyFor(c, d.unitId)
-    if (!k.keyEnc) return [{ ...base, error: 'Esta filial não tem chave da API da Alfa e não há chave geral (Logística e Fretes › Filiais e integrações).' }]
+    // Filial sem chave (nem geral): nessa filial a Alfa é cotada pela tabela; a cotação online não aparece (sem card de erro).
+    if (!k.keyEnc) return []
     const res = await fetch(ALFA_QUOTE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(alfaBody({ key: decrypt(k.keyEnc), from: d.from, to: d.to, senderDoc: d.senderDoc, recipientDoc: d.recipientDoc }, p)), signal: AbortSignal.timeout(TIMEOUT_MS) })
     const body = await res.json().catch(() => null)
     if (!body) return [{ ...base, error: `A Alfa não respondeu a cotação (HTTP ${res.status}).` }]
