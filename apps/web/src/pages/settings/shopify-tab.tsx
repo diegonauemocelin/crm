@@ -32,11 +32,12 @@ interface ShopifyConfig {
   everyMin: number
   locationId: string
   aiEnabled: boolean
+  aiProvider: 'gemini' | 'claude'
   language: 'pt' | 'es' | 'en'
   categoryId: string
   categoryName: string
   collections: boolean
-  state: { running: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; created: number; updated: number; stocks: number; errors: number; publicationId: string | null; purging: boolean; purged: number; purgeError: string | null; waiting?: number; aiWarning?: string | null }
+  state: { running: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; created: number; updated: number; stocks: number; errors: number; publicationId: string | null; purging: boolean; purged: number; purgeError: string | null; waiting?: number; aiWarning?: string | null; aiDone?: number; aiFailed?: number }
   overview: { wanted: number; linked: number; withError: number; errors: { code: string; name: string; error: string | null; at: string | null }[] }
 }
 
@@ -105,6 +106,7 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
         everyMin: Number(form.everyMin) || 60,
         locationId: form.locationId,
         aiEnabled: form.aiEnabled,
+        aiProvider: form.aiProvider,
         language: form.language,
         categoryId: form.categoryId,
         categoryName: form.categoryName,
@@ -243,12 +245,20 @@ function Editor({ initial }: { initial: ShopifyConfig }) {
               <div>
                 <Label htmlFor="sh-ai">Organizar o cadastro com o Gemini</Label>
                 <p className="text-xs text-muted-foreground">
-                  A loja é em espanhol: a IA traduz e organiza o cadastro da Magazord (produto novo só entra depois de traduzido). Título limpo, descrição em seções (aplicação, código original, especificações), linha, modelos, SEO e tags, só com o que está na Magazord: a IA não inventa aplicação, medida nem código. Usa a chave do Gemini do Assistente ML. Até 60 produtos por rodada.
+                  A loja é em espanhol: a IA traduz e organiza o cadastro da Magazord (produto novo só entra depois de traduzido). Título limpo, descrição em seções (aplicação, código original, especificações), linha, modelos, SEO e tags, só com o que está na Magazord: a IA não inventa aplicação, medida nem código. Escolha a IA ao lado (Gemini gratuito ou Claude Haiku, o Claude mais barato).
                 </p>
               </div>
               <Switch id="sh-ai" checked={form.aiEnabled} onCheckedChange={(v) => set('aiEnabled', v)} disabled={!canEdit} />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1">
+                <Label htmlFor="sh-ai-p">IA que faz o cadastro</Label>
+                <select id="sh-ai-p" className={select} value={form.aiProvider} onChange={(e) => set('aiProvider', e.target.value as ShopifyConfig['aiProvider'])} disabled={!canEdit || !form.aiEnabled}>
+                  <option value="gemini">Gemini (gratuito, até 60 por rodada)</option>
+                  <option value="claude">Claude Haiku (pago, o mais barato; até 300 por rodada)</option>
+                </select>
+                <p className="text-xs text-muted-foreground">Usa a chave cadastrada em Marketplaces › Assistente ML › Configurações.</p>
+              </div>
               <div className="space-y-1">
                 <Label htmlFor="sh-lang">Idioma da loja</Label>
                 <select id="sh-lang" className={select} value={form.language} onChange={(e) => set('language', e.target.value as ShopifyConfig['language'])} disabled={!canEdit || !form.aiEnabled}>
@@ -411,7 +421,7 @@ function Status({ config }: { config: ShopifyConfig }) {
             <div className="flex justify-between gap-2">
               <dt className="text-muted-foreground">Na última rodada</dt>
               <dd>
-                {st.created} criados · {st.updated} atualizados · {st.stocks} estoques
+                {st.created} criados · {st.updated} atualizados · {st.stocks} estoques{st.aiDone || st.aiFailed ? ` · IA: ${st.aiDone ?? 0} traduzidos${st.aiFailed ? `, ${st.aiFailed} com erro` : ''}` : ''}
               </dd>
             </div>
           )}

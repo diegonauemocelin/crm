@@ -1,0 +1,363 @@
+{
+  "sections": {
+    "slideshow": {
+      "type": "slideshow",
+      "settings": {
+        "layout": "full_bleed",
+        "slide_height": "medium",
+        "slider_visual": "dots",
+        "auto_rotate": true,
+        "change_slides_speed": 5,
+        "image_behavior": "none",
+        "show_text_below": false,
+        "accessibility_info": "Banner"
+      },
+      "blocks": {
+        "s1": {
+          "type": "slide",
+          "settings": {
+            "image_overlay_opacity": 30,
+            "heading": "Su importadora de repuestos <em>multimarca</em>",
+            "heading_size": "h0",
+            "subheading": "Repuestos y filtros para excavadoras, retroexcavadoras, cargadoras, topadoras y motoniveladoras.",
+            "button_label": "Ver productos",
+            "link": "shopify://collections/all",
+            "button_style_secondary": false,
+            "box_align": "middle-left",
+            "show_text_box": false,
+            "text_alignment": "left",
+            "color_scheme": "scheme-4",
+            "text_alignment_mobile": "center"
+          }
+        },
+        "s2": {
+          "type": "slide",
+          "settings": {
+            "image_overlay_opacity": 30,
+            "heading": "Hable con un especialista",
+            "heading_size": "h1",
+            "subheading": "Envíenos el modelo de su máquina y el código de la pieza por WhatsApp.",
+            "button_label": "Cotizar por WhatsApp",
+            "link": "https://wa.me/5549988632548",
+            "button_style_secondary": false,
+            "box_align": "middle-left",
+            "show_text_box": false,
+            "text_alignment": "left",
+            "color_scheme": "scheme-4",
+            "text_alignment_mobile": "center"
+          }
+        }
+      },
+      "block_order": [
+        "s1",
+        "s2"
+      ],
+      "disabled": true
+    },
+    "hazard": {
+      "type": "usa-hazard",
+      "settings": {
+        "height": 10
+      }
+    },
+    "benefits": {
+      "type": "usa-benefits",
+      "settings": {
+        "color_scheme": "scheme-5"
+      },
+      "blocks": {
+        "b1": {
+          "type": "benefit",
+          "settings": {
+            "title": "Importación directa",
+            "text": "Marcas líderes del mercado"
+          }
+        },
+        "b2": {
+          "type": "benefit",
+          "settings": {
+            "title": "Amplio stock",
+            "text": "Repuestos para maquinaria pesada"
+          }
+        },
+        "b3": {
+          "type": "benefit",
+          "settings": {
+            "title": "América Latina",
+            "text": "Consulte el envío a su país"
+          }
+        },
+        "b4": {
+          "type": "benefit",
+          "settings": {
+            "title": "Soporte técnico",
+            "text": "Atención especializada"
+          }
+        }
+      },
+      "block_order": [
+        "b1",
+        "b2",
+        "b3",
+        "b4"
+      ]
+    },
+    "circles": {
+      "type": "usa-category-circles",
+      "settings": {
+        "title": "",
+        "color_scheme": "scheme-1",
+        "padding_top": 32,
+        "padding_bottom": 12
+      },
+      "blocks": {
+        "c0": {
+          "type": "category",
+          "settings": {
+            "collection": "filtros",
+            "title": "Filtros"
+          }
+        },
+        "c1": {
+          "type": "category",
+          "settings": {
+            "collection": "tren-de-rodaje",
+            "title": "Tren de Rodaje"
+          }
+        },
+        "c2": {
+          "type": "category",
+          "settings": {
+            "collection": "sellos-y-kits-de-reparacion",
+            "title": "Sellos y Kits"
+          }
+        },
+        "c3": {
+          "type": "category",
+          "settings": {
+            "collection": "motor",
+            "title": "Motor"
+          }
+        },
+        "c4": {
+          "type": "category",
+          "settings": {
+            "collection": "electrico",
+            "title": "Eléctrico"
+          }
+        },
+        "c5": {
+          "type": "category",
+          "settings": {
+            "collection": "hidraulico",
+            "title": "Hidráulico"
+          }
+        },
+        "c6": {
+          "type": "category",
+          "settings": {
+            "collection": "transmision",
+            "title": "Transmisión"
+          }
+        },
+        "c7": {
+          "type": "category",
+          "settings": {
+            "collection": "dientes-adaptadores-y-puntas",
+            "title": "Dientes y Adaptadores"
+          }
+        }
+      },
+      "block_order": [
+        "c0",
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "c6",
+        "c7"
+      ]
+    },
+    "novedades": {
+      "type": "featured-collection",
+      "settings": {
+        "title": "Novedades",
+        "heading_size": "h2",
+        "description": "",
+        "show_description": false,
+        "description_style": "body",
+        "collection": "all",
+        "products_to_show": 8,
+        "columns_desktop": 4,
+        "color_scheme": "scheme-1",
+        "full_width": false,
+        "show_view_all": true,
+        "view_all_style": "solid",
+        "enable_desktop_slider": true,
+        "swipe_on_mobile": true,
+        "image_ratio": "square",
+        "image_shape": "default",
+        "show_secondary_image": true,
+        "show_vendor": false,
+        "show_rating": false,
+        "quick_add": "standard",
+        "columns_mobile": "2",
+        "padding_top": 36,
+        "padding_bottom": 28
+      }
+    },
+    "about": {
+      "type": "rich-text",
+      "settings": {
+        "desktop_content_position": "center",
+        "content_alignment": "center",
+        "color_scheme": "scheme-3",
+        "full_width": true,
+        "padding_top": 48,
+        "padding_bottom": 48
+      },
+      "blocks": {
+        "h": {
+          "type": "heading",
+          "settings": {
+            "heading": "Usaparts – Repuestos para Maquinaria Pesada",
+            "heading_size": "h1"
+          }
+        },
+        "t": {
+          "type": "text",
+          "settings": {
+            "text": "<p>Desde 1997 importamos y distribuimos repuestos y filtros para maquinaria pesada de la línea amarilla: excavadoras, retroexcavadoras, cargadoras, topadoras, motoniveladoras, rodillos y miniexcavadoras. Con importación directa, amplio stock y soporte técnico, atendemos todo Brasil y América Latina.</p>"
+          }
+        },
+        "btn": {
+          "type": "button",
+          "settings": {
+            "button_label": "Cotizar por WhatsApp",
+            "button_link": "https://wa.me/5549988632548",
+            "button_style_secondary": false,
+            "button_label_2": "",
+            "button_link_2": "",
+            "button_style_secondary_2": false
+          }
+        }
+      },
+      "block_order": [
+        "h",
+        "t",
+        "btn"
+      ]
+    },
+    "marcas": {
+      "type": "collection-list",
+      "settings": {
+        "title": "Compre por marca",
+        "heading_size": "h2",
+        "image_ratio": "square",
+        "columns_desktop": 5,
+        "color_scheme": "scheme-2",
+        "show_view_all": false,
+        "columns_mobile": "2",
+        "swipe_on_mobile": true,
+        "padding_top": 36,
+        "padding_bottom": 36
+      },
+      "blocks": {
+        "m0": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "caterpillar"
+          }
+        },
+        "m1": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "john-deere"
+          }
+        },
+        "m2": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "case-new-holland"
+          }
+        },
+        "m3": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "hyundai"
+          }
+        },
+        "m4": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "jcb"
+          }
+        },
+        "m5": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "komatsu"
+          }
+        },
+        "m6": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "volvo"
+          }
+        },
+        "m7": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "xcmg"
+          }
+        },
+        "m8": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "liugong"
+          }
+        },
+        "m9": {
+          "type": "featured_collection",
+          "settings": {
+            "collection": "sany"
+          }
+        }
+      },
+      "block_order": [
+        "m0",
+        "m1",
+        "m2",
+        "m3",
+        "m4",
+        "m5",
+        "m6",
+        "m7",
+        "m8",
+        "m9"
+      ]
+    },
+    "hero": {
+      "type": "usa-hero",
+      "settings": {
+        "title": "Su importadora de repuestos",
+        "highlight": "multimarca",
+        "text": "Repuestos y filtros para excavadoras, retroexcavadoras, cargadoras, topadoras y motoniveladoras.",
+        "button_label": "Ver productos",
+        "button_link": "shopify://collections/all",
+        "color_scheme": "scheme-3"
+      }
+    }
+  },
+  "order": [
+    "hero",
+    "slideshow",
+    "hazard",
+    "benefits",
+    "circles",
+    "novedades",
+    "about",
+    "marcas"
+  ]
+}

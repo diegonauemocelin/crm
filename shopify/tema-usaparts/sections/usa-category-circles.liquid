@@ -1,0 +1,62 @@
+<div class="color-{{ section.settings.color_scheme }} gradient">
+  <div class="section-{{ section.id }}-padding" style="padding-top: {{ section.settings.padding_top }}px; padding-bottom: {{ section.settings.padding_bottom }}px;">
+    {%- if section.settings.title != blank -%}
+      <div class="page-width section-header title-wrapper-with-link">
+        <h2 class="title h2">{{ section.settings.title | escape }}</h2>
+      </div>
+    {%- endif -%}
+    <ul class="usa-circles__list">
+      {%- for block in section.blocks -%}
+        {%- assign c = block.settings.collection -%}
+        {%- assign img = block.settings.image | default: c.featured_image -%}
+        <li class="usa-circles__item" {{ block.shopify_attributes }}>
+          <a href="{{ c.url | default: '#' }}">
+            <span class="usa-circles__img">
+              {%- if img != blank -%}
+                {{ img | image_url: width: 300 | image_tag: loading: 'lazy', alt: c.title }}
+              {%- endif -%}
+            </span>
+            <span>{{ block.settings.title | default: c.title | escape }}</span>
+          </a>
+        </li>
+      {%- endfor -%}
+    </ul>
+  </div>
+</div>
+
+{% schema %}
+{
+  "name": "Categorías en círculo",
+  "tag": "section",
+  "class": "section",
+  "settings": [
+    { "type": "text", "id": "title", "label": "Título" },
+    { "type": "color_scheme", "id": "color_scheme", "label": "Esquema de colores", "default": "scheme-1" },
+    { "type": "range", "id": "padding_top", "label": "Espacio arriba", "min": 0, "max": 100, "step": 4, "unit": "px", "default": 28 },
+    { "type": "range", "id": "padding_bottom", "label": "Espacio abajo", "min": 0, "max": 100, "step": 4, "unit": "px", "default": 28 }
+  ],
+  "blocks": [
+    {
+      "type": "category",
+      "name": "Categoría",
+      "settings": [
+        { "type": "collection", "id": "collection", "label": "Colección" },
+        { "type": "image_picker", "id": "image", "label": "Imagen (vacío = la de la colección)" },
+        { "type": "text", "id": "title", "label": "Nombre (vacío = el de la colección)" }
+      ]
+    }
+  ],
+  "max_blocks": 12,
+  "presets": [
+    {
+      "name": "Categorías en círculo",
+      "blocks": [
+        { "type": "category", "settings": { "title": "Filtros" } },
+        { "type": "category", "settings": { "title": "Tren de Rodaje" } },
+        { "type": "category", "settings": { "title": "Motor" } },
+        { "type": "category", "settings": { "title": "Eléctrico" } }
+      ]
+    }
+  ]
+}
+{% endschema %}

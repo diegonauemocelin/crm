@@ -28,6 +28,7 @@ class ShopifyDto {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(15) @Max(1440) everyMin!: number
   @ApiProperty() @IsString() @MaxLength(120) locationId!: string
   @ApiPropertyOptional() @IsOptional() @IsIn(['PTAX', 'MANUAL']) rateSource?: 'PTAX' | 'MANUAL'
+  @ApiPropertyOptional() @IsOptional() @IsIn(['gemini', 'claude']) aiProvider?: 'gemini' | 'claude'
   @ApiPropertyOptional() @IsOptional() @IsBoolean() aiEnabled?: boolean
   @ApiPropertyOptional() @IsOptional() @IsIn(['pt', 'es', 'en']) language?: 'pt' | 'es' | 'en'
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) categoryId?: string
@@ -80,6 +81,7 @@ export class ShopifyController {
       locationId: dto.locationId.trim(),
       rateSource: dto.rateSource ?? current.rateSource,
       aiEnabled: dto.aiEnabled ?? current.aiEnabled,
+      aiProvider: dto.aiProvider ?? current.aiProvider,
       language: dto.language ?? current.language,
       categoryId: dto.categoryId === undefined ? current.categoryId : dto.categoryId.trim(),
       categoryName: dto.categoryName === undefined ? current.categoryName : dto.categoryName.trim(),
