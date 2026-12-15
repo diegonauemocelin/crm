@@ -174,11 +174,16 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': token },
         body: JSON.stringify({ query, variables }),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(120_000),
         redirect: 'error',
       })
     } catch {
-      throw new ShopifyError('O Shopify não respondeu.')
+      // Falha de rede ou demora (ex.: produto com muitas fotos): tenta de novo antes de desistir da rodada.
+      if (attempt < 2) {
+        await wait(5_000 * (attempt + 1))
+        return this.gql(tenantId, s, query, variables, attempt + 1)
+      }
+      throw new ShopifyError('O Shopify não respondeu (3 tentativas). A próxima rodada continua de onde parou.')
     }
     if (res.status === 401) this.tokens.delete(tenantId)
     const body = (await res.json().catch(() => null)) as {

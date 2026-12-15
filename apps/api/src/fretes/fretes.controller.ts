@@ -170,6 +170,7 @@ class AzulDto {
   @IsOptional() @IsBoolean() pickup?: boolean
   @IsOptional() @IsArray() @IsString({ each: true }) @MaxLength(20, { each: true }) services?: string[]
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(1000) cubageFactor?: number
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(10000) displacementFee?: number
 }
 
 class DhlDto {

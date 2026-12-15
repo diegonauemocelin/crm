@@ -11,6 +11,7 @@ import { SettingsService } from '../settings/settings.service'
 import { cleanText } from '../sugestoes/sugestoes'
 import { allowedUnits, assertCan } from './acesso'
 import { normalizeCep } from './cep'
+import { azulExpected, isDisplacement, packageOf } from './integracoes'
 import { type ExpectedRef, payerRoute, reconcile, type Tolerance } from './conciliacao'
 import { autoAdjustCampaign, SURCHARGE_AUTO_DAYS, SURCHARGE_MIN, suggestSurcharges, surchargeCampaignName } from './acrescimo'
 import { CAMPAIGNS_KEY } from './campanhas'
@@ -593,6 +594,50 @@ export class CteService implements OnApplicationBootstrap {
     // Transportadora cotada pela API (integração ligada) sem tabela no CRM, ou pedido cotado pela API: o frete é calculado
     // na hora pela própria transportadora; o CT-e fica conciliado e aprovado (decisão do usuário, 27/11/2026).
     const carrierName = c.carrierId ? (await this.prisma.freightCarrier.findUnique({ where: { id: c.carrierId }, select: { name: true, quoteName: true } })) : null
+    // Azul (decisão de 15/12/2026): sem tabela nem cotação no pedido, recota o CT-e na API da Azul e soma a taxa de
+    // deslocamento cadastrada quando o CT-e a cobra; a diferença aparece como em qualquer conferência.
+    if (!expected && !exp?.online && c.unitId && c.destZip && c.weight) {
+      const unit = await this.prisma.unit.findUnique({ where: { id: c.unitId }, select: { zip: true } })
+      if (unit?.zip) {
+        const rq = await this.online
+          .azulRequote(c.tenantId, [carrierName?.name, carrierName?.quoteName, c.emitName], { from: unit.zip, to: c.destZip }, packageOf({ realWeight: Number(c.weight) }, n(c.cargoValue) ?? 0))
+          .catch(() => null)
+        if (rq) {
+          const comps0 = (c.components as unknown as { name: string; value: number }[]) ?? []
+          const ds = comps0.filter((x) => isDisplacement(x.name)).reduce((t, x) => t + (Number(x.value) || 0), 0)
+          const ae = azulExpected(rq.quotes, Number(c.total), ds, rq.fee)
+          if (ae) {
+            expected = {
+              total: ae.total,
+              components: [],
+              icms: null,
+              weight: null,
+              label: `Recotação na API da Azul (${ae.service}, preço de hoje: R$ ${ae.price.toFixed(2).replace('.', ',')}${ae.displacement ? ` + deslocamento R$ ${ae.displacement.toFixed(2).replace('.', ',')}` : ''})`,
+            }
+            source = 'API'
+            const rr = reconcile(expected, { total: Number(c.total), components: [], icms: null, weight: null }, tol)
+            await this.prisma.freightCte.update({
+              where: { id },
+              data: {
+                recStatus: rr.status,
+                recTypes: rr.types,
+                recSource: source,
+                expectedTotal: rr.expectedTotal,
+                difference: rr.difference,
+                recDetail: { ...rr, reference: expected.label } as unknown as Prisma.InputJsonValue,
+                recAt: new Date(),
+                ...(rr.status === 'CONCILIADO' && !c.decision ? { decision: 'APROVADO', approvedValue: Number(c.total), decidedByName: 'Conciliação automática (API Azul)', decidedAt: new Date() } : {}),
+              },
+            })
+            if (shipment && rr.status === 'CONCILIADO' && shipment.status === 'AGUARDANDO_CONCILIACAO') {
+              await this.prisma.freightShipment.update({ where: { id: shipment.id }, data: { status: 'CONCILIADO' } })
+              await this.prisma.freightShipmentEvent.create({ data: { shipmentId: shipment.id, status: 'CONCILIADO', note: `CT-e ${c.number} conciliado (recotação na API da Azul)`, userName: 'Conciliação automática' } })
+            }
+            return
+          }
+        }
+      }
+    }
     const api = exp?.online ? exp.tableName || 'cotação online' : !expected ? await this.online.onlineFor(c.tenantId, carrierName?.name, carrierName?.quoteName, c.emitName).catch(() => null) : null
     if (api) {
       await this.prisma.freightCte.update({
