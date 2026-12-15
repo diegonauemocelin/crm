@@ -681,3 +681,27 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
 .product-grid .quick-add__submit {
   width: 100%;
 }
+
+/* Preço com altura fixa (com ou sem preço riscado), para os botões ficarem na mesma linha */
+.product-grid .card-information {
+  min-height: 4.8rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.product-grid .price--on-sale .price__sale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.8rem;
+}
+.product-grid .price--on-sale .price__sale s,
+.product-grid .price--on-sale .price-item--regular {
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: #8a8a8a;
+}
+/* Vitrines da página inicial sem carrossel: grade de 4 colunas na largura da página */
+.collection .product-grid.grid--4-col-desktop {
+  justify-content: flex-start;
+}
