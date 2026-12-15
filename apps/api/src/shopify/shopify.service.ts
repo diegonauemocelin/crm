@@ -4,6 +4,7 @@ import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
 import { decrypt } from '../common/crypto'
 import { MagazordService } from '../integracoes/magazord.service'
 import { geminiGrounded } from '../mercado/ia'
+import { aiWrite } from '../prospeccao/ia'
 import { PrismaService } from '../prisma/prisma.service'
 import { SettingsService } from '../settings/settings.service'
 import {
@@ -71,6 +72,8 @@ const DETAILS_PER_RUN = 300
 const PRODUCTS_PER_RUN = 300
 /** Cadastros feitos pelo Gemini por rodada (o plano gratuito tem limite por minuto e por dia). */
 const AI_PER_RUN = 60
+/** Claude mais barato (decisão: IA paga sempre no Haiku). */
+const CLAUDE_MODEL = 'claude-haiku-5-5'
 /** Intervalo entre cadastros pelo Gemini (o plano gratuito limita as chamadas por minuto). */
 const AI_PAUSE_MS = 6_000
 
@@ -284,6 +287,8 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
     let aiCalls = 0
     let waiting = 0
     let aiOk = 0
+    /** Claude (pago) aguenta bem mais por rodada que o Gemini gratuito. */
+    const aiLimit = s.aiProvider === 'claude' ? 300 : AI_PER_RUN
     let aiFail = 0
     let lastAiError: string | null = null
     /** Chave do Gemini (undefined = ainda não lida; null = não tem ou foi recusada). */
@@ -317,13 +322,13 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
         // Cadastro com o Gemini: na primeira vez e quando o cadastro da Magazord (ou o idioma) muda, aos poucos.
         const source: SourceProduct = { code: p.code, name: p.name, brand: p.brand, categories: (row.categories as string[] | null) ?? [], attributes: (row.attributes as { name: string; value: string }[] | null) ?? [], description: row.description }
         const srcHash = sourceHash(source, s.language)
-        if (s.aiEnabled && row.detailAt && row.aiHash !== srcHash && aiCalls < AI_PER_RUN) {
+        if (s.aiEnabled && row.detailAt && row.aiHash !== srcHash && aiCalls < aiLimit) {
           aiCalls++
-          const key = aiKey === undefined ? (aiKey = await this.geminiKey(tenantId)) : aiKey
+          const key = aiKey === undefined ? (aiKey = await this.aiKeyOf(tenantId, s.aiProvider)) : aiKey
           if (key) {
             try {
-              const r = await geminiGrounded(key, GEMINI_MODELS, aiPrompt(source, s.language), [], { search: false, timeoutMs: 90_000, maxTries: 3 })
-              const parsed = parseAi(r.text)
+              const text = s.aiProvider === 'claude' ? await aiWrite('claude', key, CLAUDE_MODEL, [], aiPrompt(source, s.language)) : (await geminiGrounded(key, GEMINI_MODELS, aiPrompt(source, s.language), [], { search: false, timeoutMs: 90_000, maxTries: 3 })).text
+              const parsed = parseAi(text)
               if (!parsed) throw new Error('a IA não devolveu o cadastro no formato esperado')
               row = await this.prisma.shopifyProduct.update({ where: { id: row.id }, data: { ai: keepOnlyKnown(parsed, source) as object, aiHash: srcHash, aiAt: new Date(), aiError: null } })
               aiOk++
@@ -332,14 +337,14 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
               aiFail++
               lastAiError = msg
               // Chave recusada: para de chamar nesta rodada.
-              if (/recusou a chave/.test(msg)) aiKey = null
+              if (/recusou a chave|authentication|invalid x-api-key|401|credit balance/i.test(msg)) aiKey = null
               // Cota do plano gratuito acabou: para nesta rodada (continua na próxima ou no dia seguinte).
-              if (/cota|quota|resource[_ ]exhausted|rate limit|429/i.test(msg)) aiCalls = AI_PER_RUN
+              if (/cota|quota|resource[_ ]exhausted|rate limit|429/i.test(msg)) aiCalls = aiLimit
               // Sem aiHash: tenta de novo na próxima rodada.
               row = await this.prisma.shopifyProduct.update({ where: { id: row.id }, data: { aiHash: null, aiAt: new Date(), aiError: msg } })
             }
             // Ritmo do plano gratuito do Gemini (poucas chamadas por minuto).
-            if (aiCalls < AI_PER_RUN) await wait(AI_PAUSE_MS)
+            if (aiCalls < aiLimit) await wait(s.aiProvider === 'claude' ? 500 : AI_PAUSE_MS)
           }
         }
         // Produto novo com a IA ligada espera o cadastro da IA: a loja é em espanhol (ou inglês) e o cadastro da Magazord
@@ -422,15 +427,15 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
     // Produtos esperando o cadastro da IA sem chave do Gemini: avisa na tela.
     const aiWarning =
       waiting && aiKey === null
-        ? `${waiting} produtos esperando o cadastro em espanhol: cadastre a chave do Gemini em Marketplaces › Assistente ML › Configurações.`
+        ? `${waiting} produtos esperando o cadastro em espanhol: cadastre a chave do ${s.aiProvider === 'claude' ? 'Claude (Anthropic)' : 'Gemini'} em Marketplaces › Assistente ML › Configurações.`
         : aiFail && !aiOk && lastAiError
-          ? `O Gemini não fez nenhum cadastro nesta rodada (${aiFail} tentativas). Último erro: ${lastAiError}`
+          ? `A IA (${s.aiProvider === 'claude' ? 'Claude' : 'Gemini'}) não fez nenhum cadastro nesta rodada (${aiFail} tentativas). Último erro: ${lastAiError}`
           : null
     return { created, updated, stocks, errors, waiting, aiWarning, aiDone: aiOk, aiFailed: aiFail }
   }
 
-  /** Chave do Gemini cadastrada no Assistente ML (ou a do e-mail marketing). */
-  private async geminiKey(tenantId: string): Promise<string | null> {
+  /** Chave da IA escolhida, cadastrada no Assistente ML (Gemini também pode ser a do e-mail marketing). */
+  private async aiKeyOf(tenantId: string, provider: 'gemini' | 'claude'): Promise<string | null> {
     const read = (enc: string | null | undefined) => {
       try {
         return enc ? decrypt(enc) : null
@@ -438,6 +443,7 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
         return null
       }
     }
+    if (provider === 'claude') return read((await this.settings.get<{ enc?: string }>(tenantId, SECRET_KEY('claude'), {})).enc)
     return read((await this.settings.get<{ enc?: string }>(tenantId, SECRET_KEY('gemini'), {})).enc) ?? read((await this.settings.get<{ apiKeyEnc?: string | null }>(tenantId, 'email_ia', {})).apiKeyEnc)
   }
 
