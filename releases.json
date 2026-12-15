@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.42",
+      "date": "2026-12-15",
+      "title": "CT-e da Azul conferido pela API e Shopify mais estável",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Fretes › CT-e: o CT-e da Azul Cargo Express (sem tabela no CRM nem cotação no pedido) passa a ser conferido pela recotação na API da Azul com a origem, o destino, o peso e o valor do CT-e, somando a taxa de deslocamento quando o CT-e a cobra; a diferença aparece como nas outras conferências. A taxa de deslocamento (valor fixo por CT-e) é cadastrada em Fretes › Integrações › Azul Cargo Express."
+        },
+        {
+          "type": "correcao",
+          "text": "Loja internacional (Shopify): quando o Shopify demora a responder, a integração tenta de novo (até 3 vezes) antes de parar a rodada."
+        }
+      ]
+    },
+    {
       "version": "3.1.41",
       "date": "2026-12-15",
       "title": "Produtos do Shopify no site e CBS de 2027",
