@@ -57,3 +57,19 @@ describe('fretes: Braspress com login por filial', () => {
     expect(braspressLoginFor({ ...c, units: undefined }, 'u1')).toMatchObject({ user: 'GERAL' })
   })
 })
+
+describe('fretes: conferência do CT-e da Azul pela recotação na API', () => {
+  it('escolhe o serviço mais perto do cobrado e soma o deslocamento cadastrado', async () => {
+    const { azulExpected, isDisplacement, isAzulCarrier } = await import('../src/fretes/integracoes')
+    expect(isDisplacement('DS/DESLOCAMENTO')).toBe(true)
+    expect(isDisplacement('FRETE')).toBe(false)
+    const quotes = [{ service: 'EXPRESSO', price: 95.1 }, { service: 'STANDARD', price: 74.2 }, { service: 'ECOMM', price: null }]
+    expect(azulExpected(quotes, 121.63, 45, 45)).toEqual({ service: 'STANDARD', price: 74.2, displacement: 45, total: 119.2 })
+    expect(azulExpected(quotes, 80, 0, 45)).toMatchObject({ service: 'STANDARD', displacement: 0, total: 74.2 })
+    expect(azulExpected([], 80, 0, 45)).toBeNull()
+    const cfg = { azul: { enabled: true, email: 'a', passwordEnc: 'x', sandbox: false, pickup: false, services: [], cubageFactor: 0 } }
+    expect(isAzulCarrier(cfg, 'AZUL LINHAS AEREAS BRASILEIRAS SA')).toBe(true)
+    expect(isAzulCarrier(cfg, 'Braspress')).toBe(false)
+    expect(isAzulCarrier({ azul: { ...cfg.azul, enabled: false } }, 'AZUL')).toBe(false)
+  })
+})

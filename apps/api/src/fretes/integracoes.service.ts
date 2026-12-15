@@ -51,6 +51,7 @@ import {
   AZUL_BASE,
   AZUL_SERVICES,
   azulBody,
+  isAzulCarrier,
   azulError,
   type AzulConfig,
   DEFAULT_AZUL,
@@ -89,7 +90,7 @@ export interface IntegrationsInput {
   braspress?: { enabled?: boolean; user?: string; password?: string | null; modal?: 'R' | 'A'; unit?: { unitId: string; user?: string; password?: string | null; remove?: boolean } }
   jadlog?: { enabled?: boolean; token?: string | null; cnpj?: string; account?: string; contract?: string; modalities?: { code: number; name: string }[]; delivery?: 'D' | 'R'; cubageFactor?: number }
   rodonaves?: { enabled?: boolean; user?: string; password?: string | null; cnpj?: string; contactName?: string; contactPhone?: string }
-  azul?: { enabled?: boolean; email?: string; password?: string | null; sandbox?: boolean; pickup?: boolean; services?: string[]; cubageFactor?: number }
+  azul?: { enabled?: boolean; email?: string; password?: string | null; sandbox?: boolean; pickup?: boolean; services?: string[]; cubageFactor?: number; displacementFee?: number }
   dhl?: { enabled?: boolean; apiKey?: string; apiSecret?: string | null; accountNumber?: string; sandbox?: boolean; scope?: DhlScope }
   /** index: 0 = a principal; 1 em diante = as outras transportadoras SSW (a próxima livre cria uma). remove: apaga (só as outras). */
   ssw?: { index?: number; remove?: boolean; enabled?: boolean; name?: string; domain?: string; login?: string; password?: string | null; cnpj?: string; goods?: number }
@@ -260,6 +261,7 @@ export class IntegracoesService {
       if (x.pickup !== undefined) az.pickup = x.pickup
       if (x.services !== undefined) az.services = [...new Set(x.services.map((v) => String(v).trim().toUpperCase()).filter((v) => (AZUL_SERVICES as readonly string[]).includes(v)))]
       if (x.cubageFactor !== undefined) az.cubageFactor = Number.isFinite(x.cubageFactor) && x.cubageFactor > 0 ? Math.min(1000, x.cubageFactor) : 0
+      if (x.displacementFee !== undefined) az.displacementFee = Number.isFinite(x.displacementFee) && x.displacementFee > 0 ? Math.round(Math.min(10_000, x.displacementFee) * 100) / 100 : 0
       if (x.enabled !== undefined) az.enabled = x.enabled
       if (az.enabled && (!az.email || !az.passwordEnc)) throw new BadRequestException('Para ligar a Azul Cargo, informe o e-mail e a senha da API (recebidos no cadastro do Integração Fácil).')
     }
@@ -535,6 +537,14 @@ export class IntegracoesService {
       if (res.status !== 401) break
     }
     return out
+  }
+
+  /** Recotação na Azul para conferir um CT-e (null = integração desligada ou CT-e de outra transportadora). */
+  async azulRequote(tenantId: string, names: (string | null | undefined)[], d: { from: string; to: string }, p: PackageInput) {
+    const c = await this.config(tenantId)
+    if (!isAzulCarrier(c, ...names)) return null
+    const az = { ...DEFAULT_AZUL, ...c.azul! }
+    return { quotes: await this.azul(tenantId, az, d, p), fee: az.displacementFee ?? 0 }
   }
 
   /** Cotação na Azul: um preço por serviço (EXPRESSO, STANDARD...). Token recusado: pede outro e tenta uma vez mais. */

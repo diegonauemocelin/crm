@@ -160,7 +160,7 @@ interface OnlineView {
   jadlog: { enabled: boolean; hasToken: boolean; cnpj: string; account: string; contract: string; modalities: { code: number; name: string }[]; delivery: 'D' | 'R'; cubageFactor: number }
   rodonaves?: { enabled: boolean; hasPassword: boolean; user: string; cnpj: string; contactName: string; contactPhone: string }
   dhl?: { enabled: boolean; hasSecret: boolean; apiKey: string; accountNumber: string; sandbox: boolean; scope: DhlScope }
-  azul?: { enabled: boolean; hasPassword: boolean; email: string; sandbox: boolean; pickup: boolean; services: string[]; cubageFactor: number }
+  azul?: { enabled: boolean; hasPassword: boolean; email: string; sandbox: boolean; pickup: boolean; services: string[]; cubageFactor: number; displacementFee?: number }
   azulServices?: string[]
   ssw?: SswView
   /** Outras transportadoras do sistema SSW (ex.: Fabris). */
@@ -665,7 +665,8 @@ function AzulForm({ v, services: all, editable, saving, onSave }: { v: NonNullab
   const [pickup, setPickup] = useState(v.pickup)
   const [services, setServices] = useState<string[]>(v.services)
   const [cubage, setCubage] = useState(v.cubageFactor ? String(v.cubageFactor) : '')
-  const body = (enabled: boolean) => ({ enabled, email, sandbox, pickup, services, cubageFactor: Number(cubage.replace(',', '.')) || 0, ...(password.trim() ? { password: password.trim() } : {}) })
+  const [fee, setFee] = useState(v.displacementFee ? String(v.displacementFee).replace('.', ',') : '')
+  const body = (enabled: boolean) => ({ enabled, email, sandbox, pickup, services, cubageFactor: Number(cubage.replace(',', '.')) || 0, displacementFee: Number(fee.replace(/\./g, '').replace(',', '.')) || 0, ...(password.trim() ? { password: password.trim() } : {}) })
   return (
     <div className="space-y-3 rounded-md border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -688,6 +689,13 @@ function AzulForm({ v, services: all, editable, saving, onSave }: { v: NonNullab
           <Label htmlFor="az-cub">Fator de cubagem (kg/m³)</Label>
           <Input id="az-cub" inputMode="decimal" placeholder="Vazio = a Azul calcula pelas medidas" value={cubage} onChange={(e) => setCubage(e.target.value)} disabled={!editable} />
         </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="az-ds">Taxa de deslocamento (R$ por CT-e)</Label>
+        <Input id="az-ds" inputMode="decimal" className="max-w-40" placeholder="ex.: 45,00" value={fee} onChange={(e) => setFee(e.target.value)} disabled={!editable} />
+        <p className="text-xs text-muted-foreground">
+          Valor fixo que a Azul cobra na entrega fora da base (DS/DESLOCAMENTO no CT-e). Na conciliação, o CT-e da Azul é recotado na API (origem, destino, peso e valor do CT-e) e, quando o CT-e traz o deslocamento, soma esta taxa. A recotação usa o preço de hoje da Azul.
+        </p>
       </div>
       <div className="space-y-1.5">
         <Label>Serviços na cotação</Label>

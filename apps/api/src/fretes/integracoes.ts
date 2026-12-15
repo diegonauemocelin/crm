@@ -554,9 +554,11 @@ export interface AzulConfig {
   services: string[]
   /** Fator de cubagem em kg/m³ informado pela Azul (PesoCubado); 0 = manda o peso real e as medidas. */
   cubageFactor: number
+  /** Taxa de deslocamento (DS) que a Azul cobra por CT-e na entrega fora da base; 0 = não cobra. */
+  displacementFee?: number
 }
 
-export const DEFAULT_AZUL: AzulConfig = { enabled: false, email: '', passwordEnc: null, sandbox: false, pickup: false, services: [], cubageFactor: 0 }
+export const DEFAULT_AZUL: AzulConfig = { enabled: false, email: '', passwordEnc: null, sandbox: false, pickup: false, services: [], cubageFactor: 0, displacementFee: 0 }
 
 export const AZUL_BASE = { prod: 'https://ediapi.onlineapp.com.br/toolkit', sandbox: 'https://hmg.onlineapp.com.br/EDIv2_API_INTEGRACAO_Toolkit' } as const
 /** Serviços da Azul (nomes atuais da documentação). */
@@ -847,4 +849,26 @@ export function onlineIntegrationFor(c: Partial<IntegrationsConfig> | null | und
     if (on(sw) && first && first.length >= 2 && new RegExp(`\\b${first}\\b`).test(text)) return sw.name
   }
   return null
+}
+
+/** CT-e emitido pela Azul (nome do emitente ou da transportadora) com a integração da Azul ligada? */
+export function isAzulCarrier(c: Partial<IntegrationsConfig> | null | undefined, ...names: (string | null | undefined)[]) {
+  const text = names.filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  return !!c?.azul?.enabled && !!c.azul.passwordEnc && /\bazul\b/.test(text)
+}
+
+/** Linha de deslocamento do CT-e da Azul ("DS/DESLOCAMENTO"). */
+export const isDisplacement = (name: string) => /desloc|^ds\b|^ds\//i.test(name.trim())
+
+/**
+ * Frete esperado do CT-e da Azul pela recotação na API: o serviço cujo preço fica mais perto do cobrado (o CT-e não diz
+ * o serviço), mais a taxa de deslocamento cadastrada quando o CT-e a cobra.
+ */
+export function azulExpected(quotes: { service: string; price: number | null }[], charged: number, chargedDisplacement: number, fee: number) {
+  const ok = quotes.filter((q) => q.price !== null && q.price > 0) as { service: string; price: number }[]
+  if (!ok.length) return null
+  const base = charged - chargedDisplacement
+  const best = ok.reduce((a, b) => (Math.abs(b.price - base) < Math.abs(a.price - base) ? b : a))
+  const ds = chargedDisplacement > 0 ? (fee > 0 ? fee : chargedDisplacement) : 0
+  return { service: best.service, price: best.price, displacement: ds, total: Math.round((best.price + ds) * 100) / 100 }
 }
