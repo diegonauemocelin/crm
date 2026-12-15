@@ -708,3 +708,24 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
 .collection .product-grid.grid--4-col-desktop {
   justify-content: flex-start;
 }
+
+/* "Marca:" antes do nome da marca nos cards (quando "Fabricante" está ligado na seção) */
+.card-information > .caption-with-letter-spacing.light::before {
+  content: 'Marca: ';
+  font-weight: 700;
+}
+.card-information > .caption-with-letter-spacing.light {
+  color: #4d4d4d;
+}
+/* Marca e código na página do produto */
+.usa-product-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.6rem;
+  margin: 0.4rem 0 0;
+  font-size: 1.4rem;
+  color: #4d4d4d;
+}
+.usa-product-meta b {
+  color: var(--usa-dark);
+}

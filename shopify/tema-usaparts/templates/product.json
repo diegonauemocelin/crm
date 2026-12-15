@@ -41,12 +41,6 @@
             "share_label": "Share"
           }
         },
-        "sku": {
-          "type": "sku",
-          "settings": {
-            "text_style": "uppercase"
-          }
-        },
         "whatsapp": {
           "type": "custom_liquid",
           "settings": {
@@ -58,12 +52,18 @@
           "settings": {
             "custom_liquid": "<div class=\"usa-quality\"><strong>Producto con inspección de calidad</strong><span>Repuestos para maquinaria pesada · Usaparts, importadora desde 1997</span></div>"
           }
+        },
+        "meta": {
+          "type": "custom_liquid",
+          "settings": {
+            "custom_liquid": "<p class=\"usa-product-meta\">{%- if product.vendor != blank -%}<span><b>Marca:</b> {{ product.vendor | escape }}</span>{%- endif -%}{%- if product.selected_or_first_available_variant.sku != blank -%}<span><b>Código:</b> {{ product.selected_or_first_available_variant.sku | escape }}</span>{%- endif -%}</p>"
+          }
         }
       },
       "block_order": [
         "vendor",
         "title",
-        "sku",
+        "meta",
         "price",
         "variant_picker",
         "quantity_selector",
