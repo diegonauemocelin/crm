@@ -36,7 +36,7 @@ interface ShopifyConfig {
   categoryId: string
   categoryName: string
   collections: boolean
-  state: { running: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; created: number; updated: number; stocks: number; errors: number; publicationId: string | null; purging: boolean; purged: number; purgeError: string | null; waiting?: number; aiWarning?: string | null }
+  state: { running: boolean; lastRunAt: string | null; lastOkAt: string | null; lastError: string | null; created: number; updated: number; stocks: number; errors: number; publicationId: string | null; purging: boolean; purged: number; purgeError: string | null; waiting?: number; aiWarning?: string | null; aiDone?: number; aiFailed?: number }
   overview: { wanted: number; linked: number; withError: number; errors: { code: string; name: string; error: string | null; at: string | null }[] }
 }
 
@@ -411,7 +411,7 @@ function Status({ config }: { config: ShopifyConfig }) {
             <div className="flex justify-between gap-2">
               <dt className="text-muted-foreground">Na última rodada</dt>
               <dd>
-                {st.created} criados · {st.updated} atualizados · {st.stocks} estoques
+                {st.created} criados · {st.updated} atualizados · {st.stocks} estoques{st.aiDone || st.aiFailed ? ` · IA: ${st.aiDone ?? 0} traduzidos${st.aiFailed ? `, ${st.aiFailed} com erro` : ''}` : ''}
               </dd>
             </div>
           )}
