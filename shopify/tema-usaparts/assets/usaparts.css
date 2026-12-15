@@ -337,7 +337,9 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
     color: var(--usa-dark);
     font-family: var(--font-heading-family);
     font-weight: 600;
-    font-size: 1.5rem;
+    font-size: 1.4rem;
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
     padding-top: 1.1rem;
     padding-bottom: 1.1rem;
   }
@@ -346,10 +348,17 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
   .header__inline-menu .list-menu--inline > li > header-menu > details > summary .icon-caret {
     color: var(--usa-dark);
   }
+  .header__inline-menu .list-menu--inline > li > .header__menu-item span,
+  .header__inline-menu .list-menu--inline > li > details > summary span,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary span {
+    text-decoration: none;
+    white-space: nowrap;
+  }
   .header__inline-menu .list-menu--inline > li > .header__menu-item:hover span,
   .header__inline-menu .list-menu--inline > li > details > summary:hover span,
   .header__inline-menu .list-menu--inline > li > header-menu > details > summary:hover span,
-  .header__inline-menu .header__active-menu-item {
+  .header__inline-menu .list-menu--inline > li > details[open] > summary span,
+  .header__inline-menu .list-menu--inline > li > header-menu > details[open] > summary span {
     text-decoration: underline;
     text-decoration-color: var(--usa-dark);
     text-underline-offset: 0.4rem;
@@ -372,6 +381,11 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
   position: relative;
   height: var(--usa-h-desk);
 }
+/* Altura pela proporção da imagem: o banner aparece inteiro em qualquer largura de tela */
+.usa-carrossel--adapt .usa-carrossel__track {
+  height: auto;
+  aspect-ratio: var(--usa-ratio-desk, 4.8);
+}
 .usa-carrossel__slide {
   position: absolute;
   inset: 0;
@@ -388,7 +402,8 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: var(--usa-fit, cover);
+  object-position: var(--usa-pos, center);
 }
 .usa-carrossel__link {
   display: block;
@@ -448,6 +463,10 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
 @media screen and (max-width: 749px) {
   .usa-carrossel__track {
     height: var(--usa-h-mob);
+  }
+  .usa-carrossel--adapt .usa-carrossel__track {
+    height: auto;
+    aspect-ratio: var(--usa-ratio-mob, var(--usa-ratio-desk, 4.8));
   }
   .usa-carrossel__arrow {
     width: 3.4rem;
