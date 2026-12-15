@@ -359,10 +359,7 @@
         "height_mobile": 320,
         "autoplay": true,
         "speed": 5,
-        "stripes": true,
-        "size": "adapt",
-        "fit": "cover",
-        "position": "center"
+        "stripes": true
       },
       "blocks": {
         "b1": {
