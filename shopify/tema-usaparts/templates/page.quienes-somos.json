@@ -1,0 +1,112 @@
+{
+  "sections": {
+    "main": {
+      "type": "usa-pagina",
+      "blocks": {
+        "b0": {
+          "type": "titulo",
+          "settings": {
+            "text": "Quiénes somos"
+          }
+        },
+        "b1": {
+          "type": "titulo",
+          "settings": {
+            "text": "El ADN de quien conoce la máquina por dentro"
+          }
+        },
+        "b2": {
+          "type": "texto",
+          "settings": {
+            "text": "<p>Usaparts nació de la experiencia práctica. Nuestra trayectoria comenzó en 2006, con la fundación de Maravimáquinas, prestando servicios de mecánica especializada. En 2015, esa experiencia evolucionó hacia la consolidación de Usaparts, una importadora y distribuidora creada para atender con precisión técnica la demanda de repuestos de alta calidad.</p><p>Hoy operamos con una infraestructura de 5.000 m², dividida entre un centro de servicios técnicos (3.000 m²) y un centro de distribución enfocado en importación (2.000 m²). Esta combinación garantiza que cada componente entregado tenga el respaldo técnico de quien entiende el funcionamiento real de cada engranaje en la obra.</p>"
+          }
+        },
+        "b3": {
+          "type": "titulo",
+          "settings": {
+            "text": "Equipo comercial especializado"
+          }
+        },
+        "b4": {
+          "type": "texto",
+          "settings": {
+            "text": "<p>Trabajamos con foco en una atención técnica y ágil, para mantener su equipo siempre trabajando con alto rendimiento.</p>"
+          }
+        },
+        "b5": {
+          "type": "imagen",
+          "settings": {
+            "width": 100
+          }
+        },
+        "b6": {
+          "type": "titulo",
+          "settings": {
+            "text": "Especialización por líneas y marcas"
+          }
+        },
+        "b7": {
+          "type": "texto",
+          "settings": {
+            "text": "<p>Nuestra experiencia está segmentada para ofrecer la solución exacta para cada sistema de su máquina. Trabajamos con las marcas líderes del mercado mundial: Caterpillar, Volvo, Hyundai, Komatsu, JCB, Case, New Holland, John Deere y XCMG.</p>"
+          }
+        },
+        "b8": {
+          "type": "titulo",
+          "settings": {
+            "text": "Nuestros principales frentes de suministro"
+          }
+        },
+        "b9": {
+          "type": "texto",
+          "settings": {
+            "text": "<ul><li><strong>Motores y rendimiento:</strong> distribuidor autorizado Perkins y especialistas en motores Isuzu (4HK1/4JJ1) y Cummins.</li><li><strong>Sistemas hidráulicos:</strong> bombas y motores de traslación/giro con tecnología Kawasaki.</li><li><strong>Filtración de precisión:</strong> distribuidor oficial de Filtros Wega.</li><li><strong>Componentes estructurales:</strong> tren de rodaje, FPS (herramientas de penetración de suelo), coronas de giro y turbocompresores.</li><li><strong>Sellos y retenes:</strong> línea completa de kits de reparación de alta resistencia.</li></ul>"
+          }
+        },
+        "b10": {
+          "type": "titulo",
+          "settings": {
+            "text": "Logística estratégica: presencia donde usted lo necesita"
+          }
+        },
+        "b11": {
+          "type": "texto",
+          "settings": {
+            "text": "<p>Para acortar distancias en los sectores de infraestructura, movimiento de tierras y minería, Usaparts opera una red logística con unidades ubicadas estratégicamente para agilizar el despacho:</p><ul><li><strong>Matriz:</strong> Maravilha (SC)</li><li><strong>Sucursales:</strong> Itajaí (SC), Cascavel (PR) y Cachoeirinha (RS)</li><li><strong>Centro logístico:</strong> São Paulo (SP)</li></ul>"
+          }
+        },
+        "b12": {
+          "type": "imagen",
+          "settings": {
+            "width": 100
+          }
+        }
+      },
+      "block_order": [
+        "b0",
+        "b1",
+        "b2",
+        "b3",
+        "b4",
+        "b5",
+        "b6",
+        "b7",
+        "b8",
+        "b9",
+        "b10",
+        "b11",
+        "b12"
+      ],
+      "settings": {
+        "menu": "footer",
+        "menu_title": "Navegue por las páginas",
+        "color_scheme": "scheme-1",
+        "padding_top": 40,
+        "padding_bottom": 52
+      }
+    }
+  },
+  "order": [
+    "main"
+  ]
+}

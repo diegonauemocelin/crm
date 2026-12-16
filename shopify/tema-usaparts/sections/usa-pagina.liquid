@@ -1,0 +1,192 @@
+{%- comment -%}
+  Página institucional Usaparts (Quiénes somos, Contáctenos...): menú lateral + contenido en bloques.
+{%- endcomment -%}
+<style>
+  .usa-pagina { padding: {{ section.settings.padding_top }}px 0 {{ section.settings.padding_bottom }}px; }
+  .usa-pagina__grid { display: grid; grid-template-columns: 1fr; gap: 3.2rem; }
+  @media screen and (min-width: 990px) {
+    .usa-pagina__grid { grid-template-columns: 26rem minmax(0, 1fr); gap: 5rem; }
+  }
+  .usa-pagina__aside h2 { font-size: 1.7rem; margin: 0 0 1.6rem; padding-bottom: 0.8rem; position: relative; }
+  .usa-pagina__aside h2::after { content: ""; position: absolute; left: 0; bottom: 0; width: 2.4rem; height: 3px; background: #ffab0f; }
+  .usa-pagina__menu { list-style: none; margin: 0; padding: 0; }
+  .usa-pagina__menu li { margin: 0 0 0.6rem; }
+  .usa-pagina__menu a { color: rgba(var(--color-foreground), 0.75); text-decoration: none; font-size: 1.5rem; display: flex; align-items: center; gap: 0.8rem; }
+  .usa-pagina__menu a::before { content: ""; width: 0.9rem; height: 0.9rem; border: 1px solid currentColor; flex: none; }
+  .usa-pagina__menu a:hover, .usa-pagina__menu a[aria-current] { color: rgb(var(--color-foreground)); }
+  .usa-pagina__menu a[aria-current]::before { background: #ffab0f; border-color: #ffab0f; }
+  .usa-pagina__content h1 { margin: 0 0 1.6rem; }
+  .usa-pagina__content h2 { font-size: 2rem; margin: 3.2rem 0 1rem; }
+  .usa-pagina__content .rte { font-size: 1.6rem; line-height: 1.7; }
+  .usa-pagina__content .rte ul { padding-left: 2rem; }
+  .usa-pagina__img { margin: 2.4rem 0; }
+  .usa-pagina__img img { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .usa-contacto { display: grid; grid-template-columns: 1fr; gap: 3.2rem; margin-top: 2.4rem; }
+  @media screen and (min-width: 750px) { .usa-contacto { grid-template-columns: minmax(0, 1fr) 26rem; } }
+  .usa-contacto__info { font-size: 1.5rem; line-height: 1.6; }
+  .usa-contacto__info p { margin: 0 0 1.2rem; }
+  .usa-contacto__info b { display: block; }
+  .usa-contacto__info a { color: rgb(var(--color-foreground)); }
+  .usa-form__grid { display: grid; grid-template-columns: 1fr; gap: 1.6rem; }
+  @media screen and (min-width: 750px) { .usa-form__grid { grid-template-columns: 1fr 1fr; } .usa-form__full { grid-column: 1 / -1; } }
+  .usa-form label { display: block; font-weight: 700; font-size: 1.4rem; margin-bottom: 0.6rem; }
+  .usa-form input, .usa-form select, .usa-form textarea {
+    width: 100%; font: inherit; font-size: 1.5rem; padding: 1.1rem 1.2rem; border: 1px solid rgba(var(--color-foreground), 0.25);
+    border-radius: 4px; background: rgb(var(--color-background)); color: rgb(var(--color-foreground));
+  }
+  .usa-form textarea { min-height: 18rem; resize: vertical; }
+  .usa-form .button { margin-top: 2rem; }
+  .usa-form__msg { padding: 1.2rem 1.6rem; border-radius: 4px; margin-bottom: 2rem; font-size: 1.5rem; }
+  .usa-form__msg--ok { background: #e8f6ec; color: #1b5e20; }
+  .usa-form__msg--erro { background: #fdecea; color: #8a1c1c; }
+</style>
+
+<div class="usa-pagina color-{{ section.settings.color_scheme }} gradient">
+  <div class="page-width usa-pagina__grid">
+    {%- assign menu = linklists[section.settings.menu] -%}
+    {%- if menu.links.size > 0 -%}
+      <aside class="usa-pagina__aside">
+        {%- if section.settings.menu_title != blank -%}<h2>{{ section.settings.menu_title | escape }}</h2>{%- endif -%}
+        <ul class="usa-pagina__menu">
+          {%- for link in menu.links -%}
+            <li><a href="{{ link.url }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.title | escape }}</a></li>
+          {%- endfor -%}
+        </ul>
+      </aside>
+    {%- endif -%}
+
+    <div class="usa-pagina__content">
+      {%- for block in section.blocks -%}
+        {%- case block.type -%}
+          {%- when 'titulo' -%}
+            {%- if forloop.first -%}
+              <h1 class="h2" {{ block.shopify_attributes }}>{{ block.settings.text | escape }}</h1>
+            {%- else -%}
+              <h2 {{ block.shopify_attributes }}>{{ block.settings.text | escape }}</h2>
+            {%- endif -%}
+          {%- when 'texto' -%}
+            <div class="rte" {{ block.shopify_attributes }}>{{ block.settings.text }}</div>
+          {%- when 'imagen' -%}
+            {%- if block.settings.image != blank -%}
+              <div class="usa-pagina__img" style="max-width: {{ block.settings.width }}%;" {{ block.shopify_attributes }}>
+                {{ block.settings.image | image_url: width: 1600 | image_tag: loading: 'lazy', widths: '400, 800, 1200, 1600', alt: block.settings.image.alt }}
+              </div>
+            {%- endif -%}
+          {%- when 'formulario' -%}
+            <div class="usa-contacto" {{ block.shopify_attributes }}>
+              <div class="usa-form">
+                {%- form 'contact', id: 'UsaContactForm' -%}
+                  {%- if form.posted_successfully? -%}
+                    <p class="usa-form__msg usa-form__msg--ok" tabindex="-1" autofocus>{{ block.settings.success }}</p>
+                  {%- elsif form.errors -%}
+                    <p class="usa-form__msg usa-form__msg--erro" tabindex="-1" autofocus>{{ form.errors | default_errors }}</p>
+                  {%- endif -%}
+                  <div class="usa-form__grid">
+                    <div>
+                      <label for="UsaDep">1. Departamento *</label>
+                      <select id="UsaDep" name="contact[Departamento]" required>
+                        {%- assign deps = block.settings.departments | split: ',' -%}
+                        {%- for d in deps -%}<option value="{{ d | strip | escape }}">{{ d | strip | escape }}</option>{%- endfor -%}
+                      </select>
+                    </div>
+                    <div>
+                      <label for="UsaNome">2. Nombre *</label>
+                      <input id="UsaNome" type="text" name="contact[name]" required placeholder="Ej.: Juan Pérez" value="{{ form.name }}">
+                    </div>
+                    <div>
+                      <label for="UsaEmail">3. Correo electrónico *</label>
+                      <input id="UsaEmail" type="email" name="contact[email]" required autocomplete="email" placeholder="Ej.: correo@suempresa.com" value="{{ form.email }}">
+                    </div>
+                    <div>
+                      <label for="UsaTel">4. Teléfono / WhatsApp</label>
+                      <input id="UsaTel" type="tel" name="contact[phone]" autocomplete="tel" placeholder="Ej.: +56 9 1234 5678" value="{{ form.phone }}">
+                    </div>
+                    <div>
+                      <label for="UsaPedido">5. Número del pedido</label>
+                      <input id="UsaPedido" type="text" name="contact[Pedido]" placeholder="Ej.: #1001">
+                    </div>
+                    <div>
+                      <label for="UsaAssunto">6. Asunto *</label>
+                      <input id="UsaAssunto" type="text" name="contact[Asunto]" required placeholder="Ej.: Consulta sobre un repuesto">
+                    </div>
+                    <div class="usa-form__full">
+                      <label for="UsaMsg">7. Mensaje *</label>
+                      <textarea id="UsaMsg" name="contact[body]" required placeholder="Indique marca, modelo y número de serie de la máquina y el código del repuesto, si lo tiene.">{{ form.body }}</textarea>
+                    </div>
+                  </div>
+                  <button type="submit" class="button">{{ block.settings.button | escape }}</button>
+                {%- endform -%}
+              </div>
+              <div class="usa-contacto__info">
+                {%- if block.settings.info != blank -%}<p>{{ block.settings.info | escape }}</p>{%- endif -%}
+                {%- if block.settings.whatsapp != blank -%}
+                  {%- assign wa = block.settings.whatsapp | remove: '+' | remove: ' ' | remove: '-' | remove: '(' | remove: ')' -%}
+                  <p><b>WhatsApp</b><a href="https://wa.me/{{ wa }}" target="_blank" rel="noopener">{{ block.settings.whatsapp | escape }}</a></p>
+                {%- endif -%}
+                {%- if block.settings.phone != blank -%}
+                  <p><b>Teléfono</b><a href="tel:{{ block.settings.phone | remove: ' ' | remove: '-' }}">{{ block.settings.phone | escape }}</a></p>
+                {%- endif -%}
+                {%- if block.settings.email != blank -%}
+                  <p><b>Correo</b><a href="mailto:{{ block.settings.email }}">{{ block.settings.email | escape }}</a></p>
+                {%- endif -%}
+                {%- if block.settings.address != blank -%}<p><b>Dirección</b>{{ block.settings.address | escape }}</p>{%- endif -%}
+                {%- if block.settings.hours != blank -%}<p><b>Horario</b>{{ block.settings.hours | escape }}</p>{%- endif -%}
+              </div>
+            </div>
+        {%- endcase -%}
+      {%- endfor -%}
+    </div>
+  </div>
+</div>
+
+{% schema %}
+{
+  "name": "Página Usaparts",
+  "tag": "section",
+  "class": "section",
+  "settings": [
+    { "type": "link_list", "id": "menu", "label": "Menu lateral", "default": "footer" },
+    { "type": "text", "id": "menu_title", "label": "Título do menu", "default": "Navegue por las páginas" },
+    { "type": "color_scheme", "id": "color_scheme", "label": "Esquema de cores", "default": "scheme-1" },
+    { "type": "range", "id": "padding_top", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Espaço acima", "default": 40 },
+    { "type": "range", "id": "padding_bottom", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Espaço abaixo", "default": 52 }
+  ],
+  "blocks": [
+    {
+      "type": "titulo",
+      "name": "Título",
+      "settings": [ { "type": "text", "id": "text", "label": "Texto", "default": "Título" } ]
+    },
+    {
+      "type": "texto",
+      "name": "Texto",
+      "settings": [ { "type": "richtext", "id": "text", "label": "Texto", "default": "<p>Texto</p>" } ]
+    },
+    {
+      "type": "imagen",
+      "name": "Imagem",
+      "settings": [
+        { "type": "image_picker", "id": "image", "label": "Imagem" },
+        { "type": "range", "id": "width", "min": 30, "max": 100, "step": 5, "unit": "%", "label": "Largura", "default": 100 }
+      ]
+    },
+    {
+      "type": "formulario",
+      "name": "Formulário de contato",
+      "limit": 1,
+      "settings": [
+        { "type": "text", "id": "departments", "label": "Departamentos (separados por vírgula)", "default": "Dudas, Cotización de repuestos, Pedidos y envíos, Garantía y devoluciones, Otros" },
+        { "type": "text", "id": "button", "label": "Texto do botão", "default": "Enviar mensaje" },
+        { "type": "text", "id": "success", "label": "Mensagem de envio", "default": "¡Gracias! Recibimos su mensaje y le responderemos a la brevedad." },
+        { "type": "text", "id": "info", "label": "Texto ao lado", "default": "Si lo prefiere, utilice uno de los siguientes medios para comunicarse con nuestro equipo." },
+        { "type": "text", "id": "whatsapp", "label": "WhatsApp", "default": "+55 49 98886-1936" },
+        { "type": "text", "id": "phone", "label": "Telefone", "default": "+55 49 3664-0888" },
+        { "type": "text", "id": "email", "label": "E-mail", "default": "ecommerce@usaparts.com.br" },
+        { "type": "text", "id": "address", "label": "Endereço", "default": "Rod. BR 282, km 606, Industrial, Maravilha/SC, Brasil · 89874-000" },
+        { "type": "text", "id": "hours", "label": "Horário", "default": "Lunes a viernes, 8 h a 18 h (hora de Brasil)" }
+      ]
+    }
+  ],
+  "presets": [ { "name": "Página Usaparts" } ]
+}
+{% endschema %}
