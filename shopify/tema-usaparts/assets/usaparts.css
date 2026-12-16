@@ -871,3 +871,45 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
     aspect-ratio: 1;
   }
 }
+
+/* Submenu do menu amarelo igual ao site do Brasil: painel escuro, cantos arredondados, linhas em 2 colunas */
+@media screen and (min-width: 990px) {
+  .header__inline-menu .list-menu--inline > li > header-menu > details > .header__submenu.list-menu--disclosure,
+  .header__inline-menu .list-menu--inline > li > details > .header__submenu.list-menu--disclosure {
+    background: #333333;
+    border: 0;
+    border-radius: 0.8rem;
+    box-shadow: 0 1rem 2.4rem rgba(0, 0, 0, 0.35);
+    padding: 1.8rem 1.6rem;
+    width: max-content;
+    min-width: 22rem;
+    max-width: 60rem;
+    columns: 2;
+    column-gap: 4rem;
+    top: 100%;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure > li {
+    break-inside: avoid;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item,
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item span,
+  .header__inline-menu .header__submenu.list-menu--disclosure .icon-caret {
+    color: #ffffff !important;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item {
+    font-size: 1.5rem;
+    padding: 0.5rem 0;
+    white-space: nowrap;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item:hover,
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item:hover span {
+    color: var(--usa-yellow) !important;
+    text-decoration: none;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__submenu {
+    background: rgba(255, 255, 255, 0.06);
+    margin: 0.4rem 0;
+    padding: 0.4rem 1rem;
+    border-radius: 0.4rem;
+  }
+}

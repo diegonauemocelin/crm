@@ -103,3 +103,28 @@
     {%- endfor -%}
   </ul>
 </nav>
+
+{%- comment -%} Usaparts: no computador o submenu abre ao passar o mouse (igual ao site do Brasil); o clique continua funcionando. {%- endcomment -%}
+<script>
+  (function () {
+    if (!window.matchMedia('(hover: hover) and (min-width: 990px)').matches) return;
+    document.querySelectorAll('.header__inline-menu .list-menu--inline > li > header-menu > details').forEach(function (d) {
+      var timer;
+      var li = d.closest('li');
+      li.addEventListener('mouseenter', function () {
+        clearTimeout(timer);
+        document.querySelectorAll('.header__inline-menu details[open]').forEach(function (o) {
+          if (o !== d && !d.contains(o)) o.removeAttribute('open');
+        });
+        d.setAttribute('open', '');
+        d.querySelector('summary').setAttribute('aria-expanded', 'true');
+      });
+      li.addEventListener('mouseleave', function () {
+        timer = setTimeout(function () {
+          d.removeAttribute('open');
+          d.querySelector('summary').setAttribute('aria-expanded', 'false');
+        }, 150);
+      });
+    });
+  })();
+</script>
