@@ -788,3 +788,14 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
   border-radius: 0.4rem;
   background: #fafafa;
 }
+/* O tema pinta os textos do card com a cor do esquema (escuro); a marca fica branca sobre o preto */
+.card-information > .usa-brand,
+.predictive-search__item-content > .usa-brand,
+.cart-item__details > .usa-brand {
+  color: #fff;
+}
+.card-information > .usa-brand > span,
+.predictive-search__item-content > .usa-brand > span,
+.cart-item__details > .usa-brand > span {
+  color: var(--usa-yellow);
+}
