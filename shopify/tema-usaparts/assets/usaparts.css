@@ -332,8 +332,14 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
   }
   .header--top-center .header__inline-menu > .list-menu--inline,
   .header--top-left .header__inline-menu > .list-menu--inline {
+    display: flex;
+    width: 100%;
     justify-content: space-between;
     flex-wrap: nowrap;
+  }
+  .header--top-center .header__inline-menu > .list-menu--inline > li,
+  .header--top-left .header__inline-menu > .list-menu--inline > li {
+    flex: 0 0 auto;
   }
   .header__inline-menu .list-menu--inline > li > .header__menu-item,
   .header__inline-menu .list-menu--inline > li > details > summary.header__menu-item,
