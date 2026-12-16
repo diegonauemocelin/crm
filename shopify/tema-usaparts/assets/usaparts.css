@@ -830,3 +830,18 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
     font-size: 1.5rem;
   }
 }
+
+/* Selo de qualidade nas cores do logo (preto, amarelo e branco), igual à etiqueta da marca */
+.usa-quality {
+  border-left: 0.5rem solid var(--usa-yellow);
+  background: var(--usa-dark);
+  color: #fff;
+}
+.usa-quality strong {
+  color: var(--usa-yellow);
+  text-transform: uppercase;
+  letter-spacing: 0.03rem;
+}
+.usa-quality span {
+  color: #e6e6e6;
+}
