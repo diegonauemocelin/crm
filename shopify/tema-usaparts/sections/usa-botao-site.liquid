@@ -1,0 +1,67 @@
+{%- comment -%}
+  Botão fixo no canto da tela que leva para a loja do Brasil (usaparts.com.br).
+  Adicione no grupo do rodapé (Personalizar › Rodapé › Adicionar seção) para aparecer em todas as páginas.
+{%- endcomment -%}
+<style>
+  .usa-site-btn {
+    position: fixed;
+    left: 16px;
+    bottom: 16px;
+    z-index: 9998;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #1e1e1e;
+    color: #fff !important;
+    text-decoration: none !important;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 10px 16px 10px 10px;
+    border-radius: 999px;
+    border: 2px solid #ffab0f;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    transition: transform 0.2s ease, background 0.2s ease;
+  }
+  .usa-site-btn:hover { transform: translateY(-2px); background: #2a2a2a; }
+  .usa-site-btn__ico {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #ffab0f;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .usa-site-btn__ico svg { width: 18px; height: 18px; }
+  .usa-site-btn small { display: block; font-size: 11px; font-weight: 400; color: #ffab0f; margin-top: 3px; }
+  @media (max-width: 749px) {
+    .usa-site-btn { bottom: 84px; font-size: 13px; padding: 8px 12px 8px 8px; }
+    .usa-site-btn small { display: none; }
+  }
+</style>
+
+{%- if section.settings.url != blank -%}
+  <a class="usa-site-btn" href="{{ section.settings.url }}" target="_blank" rel="noopener" title="{{ section.settings.title | escape }}">
+    <span class="usa-site-btn__ico">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>
+    </span>
+    <span>{{ section.settings.title | escape }}{%- if section.settings.subtitle != blank -%}<small>{{ section.settings.subtitle | escape }}</small>{%- endif -%}</span>
+  </a>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Botão site do Brasil",
+  "tag": "div",
+  "settings": [
+    { "type": "text", "id": "title", "label": "Texto", "default": "Português" },
+    { "type": "text", "id": "subtitle", "label": "Texto menor", "default": "Ecommerce Brasil" },
+    { "type": "text", "id": "url", "label": "Link", "default": "https://www.usaparts.com.br/" }
+  ],
+  "presets": [ { "name": "Botão site do Brasil" } ],
+  "enabled_on": { "groups": ["footer"] }
+}
+{% endschema %}
