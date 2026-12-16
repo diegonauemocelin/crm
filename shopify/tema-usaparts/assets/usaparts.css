@@ -327,8 +327,8 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
     margin-top: 1.2rem;
     margin-left: 0;
     background: var(--usa-yellow);
-    box-shadow: 0 0 0 100vmax var(--usa-yellow);
-    clip-path: inset(0 -100vmax);
+    /* Fundo amarelo até as bordas da tela sem cortar os submenus (border-image não corta nem cria rolagem) */
+    border-image: conic-gradient(var(--usa-yellow) 0 0) fill 0 // 0 100vmax;
   }
   .header--top-center .header__inline-menu > .list-menu--inline,
   .header--top-left .header__inline-menu > .list-menu--inline {
