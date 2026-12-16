@@ -95,7 +95,22 @@
     box-shadow: 0 0 0 2px rgba(255, 171, 15, 0.35);
   }
   @media screen and (min-width: 990px) { .usa-uni__map { min-height: 46rem; } }
-  .usa-uni__map iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .usa-uni__map iframe, .usa-uni__leaflet { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; z-index: 0; }
+  .usa-uni__marker { position: relative; width: 56px; height: 70px; }
+  .usa-uni__marker-pin {
+    position: absolute; left: 0; top: 0; width: 56px; height: 56px;
+    background: #ffab0f; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+  }
+  .usa-uni__marker-logo {
+    position: absolute; left: 6px; top: 6px; width: 44px; height: 44px; border-radius: 50%;
+    background: #1e1e1e; display: flex; align-items: center; justify-content: center; overflow: hidden;
+    color: #ffab0f; font: 800 24px/1 sans-serif;
+  }
+  .usa-uni__marker-logo img { width: 78%; height: 78%; object-fit: contain; }
+  .usa-uni__marker-logo svg { width: 100%; height: 100%; display: block; }
+  .usa-uni__marker--off { opacity: 0.75; transform: scale(0.78); transform-origin: 50% 100%; }
+  .usa-uni__map .leaflet-control-attribution { font-size: 1rem; }
   .usa-uni__over {
     position: absolute;
     left: 1.6rem;
@@ -150,6 +165,7 @@
               assign linha = linha | append: ' · CEP ' | append: block.settings.zip
             endif
             assign kind_down = block.settings.kind | downcase
+            assign coords = block.settings.coords | remove: ' ' | split: ','
           -%}
           <li {{ block.shopify_attributes }}>
             <button
@@ -159,6 +175,8 @@
               data-q="{{ busca_url }}"
               data-city="{{ block.settings.city | escape }}"
               data-addr="{{ linha | escape }}"
+              data-lat="{{ coords[0] }}"
+              data-lng="{{ coords[1] }}"
             >
               <span class="usa-uni__pin">{{ pin }}</span>
               <span>
@@ -187,12 +205,7 @@
           endif
         -%}
         <div class="usa-uni__map">
-          <iframe
-            src="https://www.google.com/maps?q={{ busca_url }}&z={{ section.settings.zoom }}&output=embed"
-            loading="lazy"
-            referrerpolicy="no-referrer-when-downgrade"
-            title="Mapa de la unidad Usaparts"
-          ></iframe>
+          <div class="usa-uni__leaflet" role="region" aria-label="Mapa de las unidades Usaparts"></div>
           <div class="usa-uni__over">
             <strong data-o-city>{{ first.settings.city | escape }}</strong>
             <span data-o-addr>{{ linha | escape }}</span>
@@ -206,23 +219,67 @@
   </div>
 </div>
 
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
 <script>
   (function () {
     var root = document.getElementById('UsaUnidades-{{ section.id }}');
     if (!root) return;
-    var frame = root.querySelector('.usa-uni__map iframe');
+    var logo = '{%- if section.settings.pin_image != blank -%}{{ section.settings.pin_image | image_url: width: 120 }}{%- endif -%}';
     var zoom = {{ section.settings.zoom }};
-    root.querySelectorAll('.usa-uni__card').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        root.querySelectorAll('.usa-uni__card').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
-        btn.setAttribute('aria-pressed', 'true');
-        var q = btn.getAttribute('data-q');
-        if (frame) frame.src = 'https://www.google.com/maps?q=' + q + '&z=' + zoom + '&output=embed';
+    var style = '{{ section.settings.map_style }}';
+    var cards = Array.prototype.slice.call(root.querySelectorAll('.usa-uni__card'));
+
+    function icon(active) {
+      var inner = logo ? '<img src="' + logo + '" alt="">' : '<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="16" fill="#353535"/><path d="M12 36 28 27v37l22 14 22-14V27l16 9v36L50 93 12 72z" fill="#fff"/><path d="M39 17 50 9l11 8v43a11 11 0 0 1-22 0z" fill="#EAA33A"/></svg>';
+      return L.divIcon({
+        className: '',
+        html: '<div class="usa-uni__marker' + (active ? '' : ' usa-uni__marker--off') + '"><span class="usa-uni__marker-pin"></span><span class="usa-uni__marker-logo">' + inner + '</span></div>',
+        iconSize: [56, 70],
+        iconAnchor: [28, 76]
+      });
+    }
+
+    function start() {
+      var el = root.querySelector('.usa-uni__leaflet');
+      if (!el || !window.L) return;
+      var map = L.map(el, { scrollWheelZoom: false });
+      if (style === 'satelite') {
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 19, attribution: 'Imágenes &copy; Esri'
+        }).addTo(map);
+      } else {
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 19, attribution: 'Mapa &copy; Esri'
+        }).addTo(map);
+      }
+      var markers = [];
+      cards.forEach(function (btn, i) {
+        var lat = parseFloat(btn.getAttribute('data-lat'));
+        var lng = parseFloat(btn.getAttribute('data-lng'));
+        if (isNaN(lat) || isNaN(lng)) { markers.push(null); return; }
+        var m = L.marker([lat, lng], { icon: icon(i === 0), title: btn.getAttribute('data-city') }).addTo(map);
+        m.on('click', function () { select(i); });
+        markers.push(m);
+      });
+      function select(i) {
+        var btn = cards[i];
+        cards.forEach(function (b, j) {
+          b.setAttribute('aria-pressed', j === i ? 'true' : 'false');
+          if (markers[j]) { markers[j].setIcon(icon(j === i)); markers[j].setZIndexOffset(j === i ? 1000 : 0); }
+        });
+        if (markers[i]) map.flyTo(markers[i].getLatLng(), zoom, { duration: 1.2 });
         root.querySelector('[data-o-city]').textContent = btn.getAttribute('data-city');
         root.querySelector('[data-o-addr]').textContent = btn.getAttribute('data-addr');
-        root.querySelector('[data-o-go]').href = 'https://www.google.com/maps/dir/?api=1&destination=' + q;
-      });
-    });
+        root.querySelector('[data-o-go]').href = 'https://www.google.com/maps/dir/?api=1&destination=' +
+          (markers[i] ? markers[i].getLatLng().lat + ',' + markers[i].getLatLng().lng : btn.getAttribute('data-q'));
+      }
+      cards.forEach(function (btn, i) { btn.addEventListener('click', function () { select(i); }); });
+      var first = markers.filter(Boolean)[0];
+      if (first) map.setView(first.getLatLng(), zoom); else map.setView([-27.5, -51.5], 6);
+      select(0);
+    }
+    if (window.L) start(); else window.addEventListener('load', start);
   })();
 </script>
 
@@ -235,7 +292,9 @@
     { "type": "text", "id": "title", "label": "Título", "default": "Nuestras unidades" },
     { "type": "text", "id": "subtitle", "label": "Subtítulo", "default": "Elija una unidad para verla en el mapa." },
     { "type": "color", "id": "bg", "label": "Cor de fundo", "default": "#1E1E1E" },
-    { "type": "range", "id": "zoom", "min": 10, "max": 19, "step": 1, "label": "Zoom do mapa", "default": 15 },
+    { "type": "range", "id": "zoom", "min": 10, "max": 19, "step": 1, "label": "Zoom do mapa", "default": 16 },
+    { "type": "select", "id": "map_style", "label": "Estilo do mapa", "default": "satelite", "options": [ { "value": "ruas", "label": "Ruas" }, { "value": "satelite", "label": "Satélite" } ] },
+    { "type": "image_picker", "id": "pin_image", "label": "Ícone do pino", "info": "Vazio: usa o ícone da Usaparts que já vem no tema." },
     { "type": "range", "id": "padding_top", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Espaço acima", "default": 56 },
     { "type": "range", "id": "padding_bottom", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Espaço abaixo", "default": 64 }
   ],
@@ -248,7 +307,8 @@
         { "type": "text", "id": "city", "label": "Cidade/UF", "default": "Ciudad/UF" },
         { "type": "text", "id": "address", "label": "Endereço" },
         { "type": "text", "id": "zip", "label": "CEP" },
-        { "type": "text", "id": "map_query", "label": "Busca do mapa (opcional)", "info": "Deixe vazio para usar o endereço. Ex.: Usaparts Maravilha SC" }
+        { "type": "text", "id": "coords", "label": "Coordenadas (latitude, longitude)", "info": "No Google Maps, clique com o botão direito no local exato e clique nos números para copiar. Ex.: -26.7708, -53.2085" },
+        { "type": "text", "id": "map_query", "label": "Busca para a rota (opcional)", "info": "Usado só se não houver coordenadas." }
       ]
     }
   ],
@@ -256,10 +316,10 @@
     {
       "name": "Unidades Usaparts",
       "blocks": [
-        { "type": "unidade", "settings": { "kind": "Matriz", "city": "Maravilha/SC", "address": "Rod. BR-282, km 606 - Industrial", "zip": "89874-000" } },
-        { "type": "unidade", "settings": { "kind": "Sucursal", "city": "Itajaí/SC", "address": "Rod. Dep. Antônio Heil, 4621 - Itaipava", "zip": "88316-002" } },
+        { "type": "unidade", "settings": { "kind": "Matriz", "city": "Maravilha/SC", "address": "Rod. BR-282, km 606 - Industrial", "zip": "89874-000", "coords": "-26.7708322, -53.2084966" } },
+        { "type": "unidade", "settings": { "kind": "Sucursal", "city": "Itajaí/SC", "address": "Rod. Dep. Antônio Heil, 4621 - Itaipava", "zip": "88316-002", "coords": "-26.9634029, -48.7756368" } },
         { "type": "unidade", "settings": { "kind": "Sucursal", "city": "Cascavel/PR", "address": "R. Padre Pedro Canísio Henz, 164", "zip": "85804-606" } },
-        { "type": "unidade", "settings": { "kind": "Sucursal", "city": "Cachoeirinha/RS", "address": "R. Nelson Teichmann, 115 - Cruzeiro", "zip": "94930-625" } }
+        { "type": "unidade", "settings": { "kind": "Sucursal", "city": "Cachoeirinha/RS", "address": "R. Nelson Teichmann, 115 - Cruzeiro", "zip": "94930-625", "coords": "-29.9330926, -51.1052735" } }
       ]
     }
   ]
