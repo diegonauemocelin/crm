@@ -107,8 +107,8 @@
                     </td>
 
                     <td class="cart-item__details">
-                      {%- if settings.show_vendor -%}
-                        <p class="caption-with-letter-spacing">{{ item.product.vendor }}</p>
+                      {%- if item.product.vendor != blank -%}
+                        <p class="usa-brand usa-brand--small"><span>Marca</span>{{ item.product.vendor | escape }}</p>
                       {%- endif -%}
 
                       <div class="cart-item__title">

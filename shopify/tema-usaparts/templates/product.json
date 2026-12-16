@@ -56,7 +56,7 @@
         "meta": {
           "type": "custom_liquid",
           "settings": {
-            "custom_liquid": "<p class=\"usa-product-meta\">{%- if product.vendor != blank -%}<span><b>Marca:</b> {{ product.vendor | escape }}</span>{%- endif -%}{%- if product.selected_or_first_available_variant.sku != blank -%}<span><b>Código:</b> {{ product.selected_or_first_available_variant.sku | escape }}</span>{%- endif -%}</p>"
+            "custom_liquid": "<p class=\"usa-product-meta\">{%- if product.vendor != blank -%}<span class=\"usa-brand\"><span>Marca</span>{{ product.vendor | escape }}</span>{%- endif -%}{%- if product.selected_or_first_available_variant.sku != blank -%}<span class=\"usa-code\"><b>Código:</b> {{ product.selected_or_first_available_variant.sku | escape }}</span>{%- endif -%}</p>"
           }
         }
       },

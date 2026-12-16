@@ -714,30 +714,7 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
 }
 
 /* "Marca:" antes do nome da marca nos cards (quando "Fabricante" está ligado na seção) */
-/* Marca em destaque: etiqueta amarela clara com "MARCA" e o nome em negrito */
-.card-information > .caption-with-letter-spacing.light {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  align-self: flex-start;
-  margin: 0.2rem 0 0.6rem;
-  padding: 0.3rem 0.9rem;
-  border: 1px solid #ffd27a;
-  border-radius: 0.4rem;
-  background: #fff4dc;
-  color: var(--usa-dark);
-  font-family: var(--font-heading-family);
-  font-size: 1.2rem;
-  font-weight: 800;
-  letter-spacing: 0.04rem;
-  text-transform: uppercase;
-  opacity: 1;
-}
-.card-information > .caption-with-letter-spacing.light::before {
-  content: 'Marca';
-  font-weight: 600;
-  color: #8a6d1f;
-}
+
 /* Marca e código na página do produto */
 .usa-product-meta {
   display: flex;
@@ -750,27 +727,7 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
 .usa-product-meta b {
   color: var(--usa-dark);
 }
-.usa-product-meta span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.4rem 1rem;
-  border: 1px solid #e6e6e6;
-  border-radius: 0.4rem;
-  background: #fafafa;
-}
-.usa-product-meta span:first-child {
-  border-color: #ffd27a;
-  background: #fff4dc;
-  color: var(--usa-dark);
-  font-family: var(--font-heading-family);
-  font-weight: 800;
-  text-transform: uppercase;
-}
-.usa-product-meta span:first-child b {
-  font-weight: 600;
-  color: #8a6d1f;
-}
+
 
 /* Todos os nomes do menu amarelo na mesma cor (o item da página atual vinha em outra cor) */
 @media screen and (min-width: 990px) {
@@ -786,4 +743,48 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
   .header--top-left .header__inline-menu .list-menu--inline > li summary .icon-caret {
     color: var(--usa-dark) !important;
   }
+}
+
+/* ---------- Marca em destaque em todo o site (cores do logo: preto, amarelo e branco) ---------- */
+.usa-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  align-self: flex-start;
+  width: fit-content;
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.35rem 1rem;
+  border-radius: 0.4rem;
+  background: var(--usa-dark);
+  color: #fff;
+  font-family: var(--font-heading-family);
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: 0.04rem;
+  text-transform: uppercase;
+}
+.usa-brand > span {
+  color: var(--usa-yellow);
+  font-weight: 700;
+}
+.usa-brand--small {
+  font-size: 1.05rem;
+  padding: 0.2rem 0.7rem;
+  margin: 0.2rem 0;
+}
+.usa-product-meta {
+  align-items: center;
+}
+.usa-product-meta .usa-brand {
+  margin: 0;
+  font-size: 1.35rem;
+}
+.usa-code {
+  display: inline-flex;
+  gap: 0.4rem;
+  padding: 0.35rem 1rem;
+  border: 1px solid #e6e6e6;
+  border-radius: 0.4rem;
+  background: #fafafa;
 }
