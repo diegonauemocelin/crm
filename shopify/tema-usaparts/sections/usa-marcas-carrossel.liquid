@@ -70,6 +70,8 @@
     transform: translateY(-3px);
     box-shadow: 0 0 0 3px #ffab0f;
   }
+  .usa-marcas__circle--fill { padding: 0; overflow: hidden; }
+  .usa-marcas__circle--fill img { object-fit: cover !important; }
   .usa-marcas__circle img {
     width: 100%;
     height: 100%;
@@ -123,9 +125,9 @@
               {%- endif -%}
             {%- endcapture -%}
             {%- if block.settings.link != blank -%}
-              <a class="usa-marcas__circle" href="{{ block.settings.link }}" title="{{ block.settings.name | escape }}">{{ inner }}</a>
+              <a class="usa-marcas__circle{% if block.settings.fill and block.settings.logo != blank %} usa-marcas__circle--fill{% endif %}" href="{{ block.settings.link }}" title="{{ block.settings.name | escape }}">{{ inner }}</a>
             {%- else -%}
-              <div class="usa-marcas__circle" title="{{ block.settings.name | escape }}">{{ inner }}</div>
+              <div class="usa-marcas__circle{% if block.settings.fill and block.settings.logo != blank %} usa-marcas__circle--fill{% endif %}" title="{{ block.settings.name | escape }}">{{ inner }}</div>
             {%- endif -%}
           </div>
         {%- endfor -%}
@@ -184,6 +186,7 @@
       "settings": [
         { "type": "text", "id": "name", "label": "Nome da marca", "default": "Marca" },
         { "type": "image_picker", "id": "logo", "label": "Logo" },
+        { "type": "checkbox", "id": "fill", "label": "Imagem preenche o círculo", "info": "Ligue quando a imagem já tem fundo próprio (quadrada com cor). Desligado: logo com fundo transparente fica centralizado.", "default": false },
         { "type": "url", "id": "link", "label": "Link (coleção da marca)" }
       ]
     }
