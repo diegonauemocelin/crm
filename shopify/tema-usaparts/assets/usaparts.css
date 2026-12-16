@@ -845,3 +845,23 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
 .usa-quality span {
   color: #e6e6e6;
 }
+
+/* Celular: categorias em círculo em grade de 3 por linha (no computador continua como está) */
+@media screen and (max-width: 749px) {
+  .usa-circles__list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.6rem 1rem;
+    overflow: visible;
+    padding: 0 1.5rem;
+  }
+  .usa-circles__item a {
+    width: 100%;
+    font-size: 1.3rem;
+  }
+  .usa-circles__img {
+    width: min(9.5rem, 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
