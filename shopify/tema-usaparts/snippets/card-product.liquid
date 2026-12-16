@@ -168,9 +168,10 @@
               </a>
             </h3>
             <div class="card-information">
-              {%- if show_vendor -%}
+              {%- comment -%} Marca sempre visível, em destaque, em todos os cards da loja (Usaparts). {%- endcomment -%}
+              {%- if card_product.vendor != blank -%}
                 <span class="visually-hidden">{{ 'accessibility.vendor' | t }}</span>
-                <div class="caption-with-letter-spacing light">{{ card_product.vendor }}</div>
+                <div class="caption-with-letter-spacing light">{{ card_product.vendor | escape }}</div>
               {%- endif -%}
 
               <span class="caption-large light">{{ block.settings.description | escape }}</span>
