@@ -141,11 +141,21 @@
     text-decoration: none;
   }
   .usa-uni__go:hover { background: #ffc04d; }
+
+  /* Layout "cartões em cima, mapa retangular embaixo" */
+  .usa-uni--top .usa-uni__body { grid-template-columns: 1fr !important; }
+  .usa-uni--top .usa-uni__map { min-height: 0; aspect-ratio: 4 / 3; }
+  @media screen and (min-width: 750px) { .usa-uni--top .usa-uni__map { aspect-ratio: 16 / 7; } }
+  @media screen and (min-width: 990px) {
+    .usa-uni--top .usa-uni__list { display: grid; grid-template-columns: repeat(var(--usa-uni-count, 4), minmax(0, 1fr)); gap: 1.6rem; }
+    .usa-uni--top .usa-uni__map { min-height: 0; aspect-ratio: 21 / 8; }
+    .usa-uni--top .usa-uni__card:hover { transform: translateY(-2px); }
+  }
 </style>
 
 {%- capture pin -%}<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>{%- endcapture -%}
 
-<div id="UsaUnidades-{{ section.id }}" class="usa-unidades">
+<div id="UsaUnidades-{{ section.id }}" class="usa-unidades{% if section.settings.layout == 'top' %} usa-uni--top{% endif %}" style="--usa-uni-count: {{ section.blocks.size | at_least: 1 }};">
   <div class="page-width">
     <div class="usa-uni__head">
       {%- if section.settings.title != blank -%}<h2 class="usa-uni__title h2">{{ section.settings.title | escape }}</h2>{%- endif -%}
@@ -291,6 +301,7 @@
   "settings": [
     { "type": "text", "id": "title", "label": "Título", "default": "Nuestras unidades" },
     { "type": "text", "id": "subtitle", "label": "Subtítulo", "default": "Elija una unidad para verla en el mapa." },
+    { "type": "select", "id": "layout", "label": "Layout", "default": "top", "options": [ { "value": "top", "label": "Cartões em cima, mapa embaixo" }, { "value": "side", "label": "Cartões ao lado do mapa" } ] },
     { "type": "color", "id": "bg", "label": "Cor de fundo", "default": "#1E1E1E" },
     { "type": "range", "id": "zoom", "min": 10, "max": 19, "step": 1, "label": "Zoom do mapa", "default": 16 },
     { "type": "select", "id": "map_style", "label": "Estilo do mapa", "default": "satelite", "options": [ { "value": "ruas", "label": "Ruas" }, { "value": "satelite", "label": "Satélite" } ] },
