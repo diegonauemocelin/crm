@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { internalRateFrom, parseCteCancel, parseCteXml } from '../src/fretes/cte'
+import { cteUnitFilter, internalRateFrom, parseCteCancel, parseCteXml } from '../src/fretes/cte'
 
 const xml = (ide: string, icms: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <cteProc xmlns="http://www.portalfiscal.inf.br/cte" versao="4.00"><CTe xmlns="http://www.portalfiscal.inf.br/cte"><infCte Id="CTe42261000428307000198570100003409891000000000" versao="4.00">
@@ -44,5 +44,20 @@ describe('fretes: XML do CT-e', () => {
     expect(parseCteCancel(ev)).toEqual({ key: '43261000428307001836570010015918531015918537', protocol: '143260290139554' })
     expect(parseCteCancel(ev.replace('110111', '110110'))).toBeNull()
     expect(parseCteCancel('<cteProc/>')).toBeNull()
+  })
+})
+
+describe('cteUnitFilter (filtro de filial pela tomadora)', () => {
+  const units = [
+    { id: 'mrv', cnpj: '01704079000102' },
+    { id: 'itj', cnpj: '01704079000447' },
+  ]
+  it('traz os CT-es em que a filial é a tomadora e os FOB que saíram dela', () => {
+    expect(cteUnitFilter('itj', units)).toEqual({
+      OR: [{ tomadorDoc: '01704079000447' }, { unitId: 'itj', OR: [{ tomadorDoc: null }, { tomadorDoc: { notIn: ['01704079000102', '01704079000447'] } }] }],
+    })
+  })
+  it('filial sem CNPJ: só pela origem', () => {
+    expect(cteUnitFilter('x', [{ id: 'x', cnpj: null }])).toEqual({ OR: [{ unitId: 'x' }] })
   })
 })

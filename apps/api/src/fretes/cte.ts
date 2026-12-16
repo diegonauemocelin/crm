@@ -200,3 +200,18 @@ export function autoCarrierFromCte(c: Pick<CteData, 'emitCnpj' | 'emitName' | 'e
     notes: `Cadastrada automaticamente pelo CT-e${c.number ? ` nº ${c.number}` : ''}${day ? ` de ${day}` : ''}. Configure se entra na cotação, se faz coleta e se os CT-es dela são conciliados.`,
   }
 }
+
+/**
+ * Filtro de filial da lista de CT-e: os CT-es em que a filial é a tomadora (paga o frete) e, quando o tomador não é
+ * nenhuma filial (FOB: cliente ou fornecedor paga), os que saíram dela.
+ */
+export function cteUnitFilter(unitId: string, units: { id: string; cnpj: string | null }[]) {
+  const docs = units.map((u) => u.cnpj).filter((x): x is string => !!x)
+  const mine = units.find((u) => u.id === unitId)?.cnpj ?? null
+  return {
+    OR: [
+      ...(mine ? [{ tomadorDoc: mine }] : []),
+      { unitId, ...(docs.length ? { OR: [{ tomadorDoc: null }, { tomadorDoc: { notIn: docs } }] } : {}) },
+    ],
+  }
+}
