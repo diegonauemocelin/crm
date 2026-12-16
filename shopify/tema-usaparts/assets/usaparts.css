@@ -315,19 +315,23 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
   }
 }
 
-/* Menu principal como faixa amarela de ponta a ponta (logo no centro superior, como na loja do Brasil) */
+/* Menu principal como faixa amarela de ponta a ponta, embaixo do logo (logo no centro superior ou no canto esquerdo) */
 @media screen and (min-width: 990px) {
-  .header--top-center {
+  .header--top-center,
+  .header--top-left {
     padding-bottom: 0 !important;
   }
-  .header--top-center .header__inline-menu {
+  .header--top-center .header__inline-menu,
+  .header--top-left .header__inline-menu {
     justify-self: stretch;
     margin-top: 1.2rem;
+    margin-left: 0;
     background: var(--usa-yellow);
     box-shadow: 0 0 0 100vmax var(--usa-yellow);
     clip-path: inset(0 -100vmax);
   }
-  .header--top-center .header__inline-menu > .list-menu--inline {
+  .header--top-center .header__inline-menu > .list-menu--inline,
+  .header--top-left .header__inline-menu > .list-menu--inline {
     justify-content: space-between;
     flex-wrap: nowrap;
   }
@@ -728,4 +732,20 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
 }
 .usa-product-meta b {
   color: var(--usa-dark);
+}
+
+/* Todos os nomes do menu amarelo na mesma cor (o item da página atual vinha em outra cor) */
+@media screen and (min-width: 990px) {
+  .header--top-center .header__inline-menu .list-menu--inline > li > .header__menu-item,
+  .header--top-center .header__inline-menu .list-menu--inline > li > .header__menu-item span,
+  .header--top-center .header__inline-menu .list-menu--inline > li summary.header__menu-item,
+  .header--top-center .header__inline-menu .list-menu--inline > li summary.header__menu-item span,
+  .header--top-center .header__inline-menu .list-menu--inline > li summary .icon-caret,
+  .header--top-left .header__inline-menu .list-menu--inline > li > .header__menu-item,
+  .header--top-left .header__inline-menu .list-menu--inline > li > .header__menu-item span,
+  .header--top-left .header__inline-menu .list-menu--inline > li summary.header__menu-item,
+  .header--top-left .header__inline-menu .list-menu--inline > li summary.header__menu-item span,
+  .header--top-left .header__inline-menu .list-menu--inline > li summary .icon-caret {
+    color: var(--usa-dark) !important;
+  }
 }

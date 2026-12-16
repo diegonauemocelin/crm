@@ -39,7 +39,7 @@
       "settings": {
         "color_scheme": "scheme-3",
         "menu_color_scheme": "scheme-3",
-        "logo_position": "top-center",
+        "logo_position": "top-left",
         "menu": "main-menu",
         "menu_type_desktop": "mega",
         "sticky_header_type": "on-scroll-up",
