@@ -809,3 +809,24 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
     padding-right: 5rem;
   }
 }
+
+/* Categorias em círculo ocupando a largura toda das vitrines (uma coluna por categoria, círculos maiores) */
+@media screen and (min-width: 750px) {
+  .usa-circles__list {
+    display: grid;
+    grid-template-columns: repeat(var(--usa-count, 6), minmax(0, 1fr));
+    gap: 1.6rem;
+    justify-content: stretch;
+  }
+  .usa-circles__item a {
+    width: 100%;
+  }
+  .usa-circles__img {
+    width: min(17rem, 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+  .usa-circles__item a {
+    font-size: 1.5rem;
+  }
+}
