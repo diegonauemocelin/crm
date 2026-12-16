@@ -33,6 +33,7 @@ import { BrindesModule } from './brindes/brindes.module'
 import { FidelidadeModule } from './fidelidade/fidelidade.module'
 import { FrotaModule } from './frota/frota.module'
 import { ReativacaoModule } from './reativacao/reativacao.module'
+import { ComprasModule } from './compras/compras.module'
 import { GarantiaModule } from './garantia/garantia.module'
 import { BiModule } from './bi/bi.module'
 import { AnalisesModule } from './analises/analises.module'
@@ -112,6 +113,7 @@ import { UsersService } from './users/users.service'
     FidelidadeModule,
     FrotaModule,
     ReativacaoModule,
+    ComprasModule,
     GarantiaModule,
     WebPushModule,
     MerchantModule,

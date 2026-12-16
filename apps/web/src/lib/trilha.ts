@@ -474,6 +474,37 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'compras',
+    title: 'Compras',
+    module: 'compras',
+    routes: ['/compras'],
+    purpose: 'Achar a peça nas tabelas de todos os fornecedores, ver se já está na Magazord e mandar a cotação pelo WhatsApp Web.',
+    howItWorks: 'Cada fornecedor tem a tabela importada (código, referências, descrição, marca, preço e foto). A busca acha a peça pelo título, pelo código do fornecedor, pela referência ou pelo código da Usaparts (usando as referências da Tcar) e junta numa linha a mesma peça de fornecedores diferentes. A mensagem da cotação abre no WhatsApp Web de quem compra, pronta para enviar.',
+    lessons: [
+      {
+        id: 'compras.fornecedor',
+        title: 'Cadastrar o fornecedor e importar a tabela',
+        steps: [
+          'Abra Compras → Fornecedores → Novo fornecedor, com o WhatsApp do vendedor dele.',
+          'Na aba Importar tabela, escolha o fornecedor e o arquivo (Excel ou CSV).',
+          'Confira qual coluna é o código, a descrição, as referências, a marca, o preço e a foto.',
+          'Clique em Importar. "Substituir a tabela" apaga as peças que não vieram no arquivo novo.',
+        ],
+      },
+      {
+        id: 'compras.cotar',
+        title: 'Cotar pelo WhatsApp',
+        steps: [
+          'Na aba Cotar peças, busque pelo título, código ou referência.',
+          'Marque as peças de cada fornecedor (o quadro "Para cotar" junta por fornecedor).',
+          'Ajuste as quantidades e, se quiser, escreva uma observação.',
+          'Clique em Cotar pelo WhatsApp: o WhatsApp Web abre com a mensagem pronta; confira e envie.',
+        ],
+        tip: 'As peças marcadas ficam guardadas enquanto você faz outras buscas.',
+      },
+    ],
+  },
+  {
     key: 'fretes-painel',
     title: 'Painel de fretes',
     module: 'fretes_painel',
