@@ -1,0 +1,267 @@
+{%- comment -%}
+  Unidades Usaparts: lista de unidades a la izquierda y un mapa grande a la derecha que cambia al elegir la unidad.
+  Mapa de Google sin clave de API.
+{%- endcomment -%}
+<style>
+  #UsaUnidades-{{ section.id }} {
+    background: {{ section.settings.bg }};
+    color: #fff;
+    padding: {{ section.settings.padding_top }}px 0 {{ section.settings.padding_bottom }}px;
+  }
+  .usa-uni__head { text-align: center; margin-bottom: 3.2rem; }
+  .usa-uni__title {
+    color: #fff;
+    margin: 0;
+    position: relative;
+    padding-bottom: 1.2rem;
+  }
+  .usa-uni__title::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 5.6rem;
+    height: 3px;
+    transform: translateX(-50%);
+    background: #ffab0f;
+    border-radius: 2px;
+  }
+  .usa-uni__sub { margin: 1.4rem auto 0; max-width: 64rem; font-size: 1.6rem; color: rgba(255, 255, 255, 0.75); }
+  .usa-uni__body {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+  @media screen and (min-width: 990px) {
+    .usa-uni__body { grid-template-columns: 38rem minmax(0, 1fr); gap: 2.4rem; align-items: stretch; }
+  }
+  .usa-uni__list { display: flex; flex-direction: column; gap: 1.2rem; margin: 0; padding: 0; list-style: none; }
+  @media screen and (max-width: 989px) {
+    .usa-uni__list { flex-direction: row; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding-bottom: 0.4rem; }
+    .usa-uni__list::-webkit-scrollbar { display: none; }
+    .usa-uni__list > li { flex: 0 0 78%; scroll-snap-align: start; }
+  }
+  .usa-uni__card {
+    width: 100%;
+    height: 100%;
+    text-align: left;
+    display: grid;
+    grid-template-columns: 4.4rem minmax(0, 1fr);
+    gap: 1.2rem;
+    align-items: start;
+    padding: 1.6rem;
+    border-radius: 1rem;
+    border: 2px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+  }
+  .usa-uni__card:hover { border-color: rgba(255, 171, 15, 0.6); transform: translateX(2px); }
+  .usa-uni__card[aria-pressed="true"] { border-color: #ffab0f; background: rgba(255, 171, 15, 0.12); }
+  .usa-uni__pin {
+    width: 4.4rem;
+    height: 4.4rem;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffab0f;
+  }
+  .usa-uni__card[aria-pressed="true"] .usa-uni__pin { background: #ffab0f; color: #1e1e1e; }
+  .usa-uni__pin svg { width: 2.2rem; height: 2.2rem; }
+  .usa-uni__kind {
+    display: inline-block;
+    font-size: 1.1rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.2rem 0.8rem;
+    border-radius: 0.4rem;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+  }
+  .usa-uni__kind--matriz { background: #ffab0f; color: #1e1e1e; }
+  .usa-uni__city { display: block; font-size: 2rem; font-weight: 700; margin: 0.6rem 0 0.4rem; color: #fff; }
+  .usa-uni__addr { display: block; font-size: 1.4rem; line-height: 1.5; color: rgba(255, 255, 255, 0.75); }
+  .usa-uni__map {
+    position: relative;
+    border-radius: 1.2rem;
+    overflow: hidden;
+    min-height: 32rem;
+    background: #2a2a2a;
+    box-shadow: 0 0 0 2px rgba(255, 171, 15, 0.35);
+  }
+  @media screen and (min-width: 990px) { .usa-uni__map { min-height: 46rem; } }
+  .usa-uni__map iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .usa-uni__over {
+    position: absolute;
+    left: 1.6rem;
+    bottom: 1.6rem;
+    right: 1.6rem;
+    max-width: 38rem;
+    z-index: 1;
+    background: #1e1e1e;
+    color: #fff;
+    border-radius: 1rem;
+    padding: 1.4rem 1.6rem;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    border-left: 5px solid #ffab0f;
+  }
+  .usa-uni__over strong { display: block; font-size: 1.8rem; margin-bottom: 0.2rem; }
+  .usa-uni__over span { display: block; font-size: 1.4rem; color: rgba(255, 255, 255, 0.75); }
+  .usa-uni__go {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 1rem;
+    background: #ffab0f;
+    color: #1e1e1e;
+    font-weight: 700;
+    font-size: 1.4rem;
+    padding: 0.8rem 1.4rem;
+    border-radius: 0.6rem;
+    text-decoration: none;
+  }
+  .usa-uni__go:hover { background: #ffc04d; }
+</style>
+
+{%- capture pin -%}<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>{%- endcapture -%}
+
+<div id="UsaUnidades-{{ section.id }}" class="usa-unidades">
+  <div class="page-width">
+    <div class="usa-uni__head">
+      {%- if section.settings.title != blank -%}<h2 class="usa-uni__title h2">{{ section.settings.title | escape }}</h2>{%- endif -%}
+      {%- if section.settings.subtitle != blank -%}<p class="usa-uni__sub">{{ section.settings.subtitle | escape }}</p>{%- endif -%}
+    </div>
+    <div class="usa-uni__body">
+      <ul class="usa-uni__list" role="list">
+        {%- for block in section.blocks -%}
+          {%- liquid
+            assign busca = block.settings.map_query
+            if busca == blank
+              assign busca = block.settings.address | append: ', ' | append: block.settings.city | append: ', ' | append: block.settings.zip | append: ', Brasil'
+            endif
+            assign busca_url = busca | url_encode
+            assign linha = block.settings.address
+            if block.settings.zip != blank
+              assign linha = linha | append: ' · CEP ' | append: block.settings.zip
+            endif
+            assign kind_down = block.settings.kind | downcase
+          -%}
+          <li {{ block.shopify_attributes }}>
+            <button
+              type="button"
+              class="usa-uni__card"
+              aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}"
+              data-q="{{ busca_url }}"
+              data-city="{{ block.settings.city | escape }}"
+              data-addr="{{ linha | escape }}"
+            >
+              <span class="usa-uni__pin">{{ pin }}</span>
+              <span>
+                {%- if block.settings.kind != blank -%}
+                  <span class="usa-uni__kind{% if kind_down == 'matriz' %} usa-uni__kind--matriz{% endif %}">{{ block.settings.kind | escape }}</span>
+                {%- endif -%}
+                <span class="usa-uni__city">{{ block.settings.city | escape }}</span>
+                <span class="usa-uni__addr">{{ linha | escape }}</span>
+              </span>
+            </button>
+          </li>
+        {%- endfor -%}
+      </ul>
+
+      {%- assign first = section.blocks.first -%}
+      {%- if first -%}
+        {%- liquid
+          assign busca = first.settings.map_query
+          if busca == blank
+            assign busca = first.settings.address | append: ', ' | append: first.settings.city | append: ', ' | append: first.settings.zip | append: ', Brasil'
+          endif
+          assign busca_url = busca | url_encode
+          assign linha = first.settings.address
+          if first.settings.zip != blank
+            assign linha = linha | append: ' · CEP ' | append: first.settings.zip
+          endif
+        -%}
+        <div class="usa-uni__map">
+          <iframe
+            src="https://www.google.com/maps?q={{ busca_url }}&z={{ section.settings.zoom }}&output=embed"
+            loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade"
+            title="Mapa de la unidad Usaparts"
+          ></iframe>
+          <div class="usa-uni__over">
+            <strong data-o-city>{{ first.settings.city | escape }}</strong>
+            <span data-o-addr>{{ linha | escape }}</span>
+            <a class="usa-uni__go" data-o-go href="https://www.google.com/maps/dir/?api=1&destination={{ busca_url }}" target="_blank" rel="noopener">
+              Cómo llegar ↗
+            </a>
+          </div>
+        </div>
+      {%- endif -%}
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var root = document.getElementById('UsaUnidades-{{ section.id }}');
+    if (!root) return;
+    var frame = root.querySelector('.usa-uni__map iframe');
+    var zoom = {{ section.settings.zoom }};
+    root.querySelectorAll('.usa-uni__card').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        root.querySelectorAll('.usa-uni__card').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+        btn.setAttribute('aria-pressed', 'true');
+        var q = btn.getAttribute('data-q');
+        if (frame) frame.src = 'https://www.google.com/maps?q=' + q + '&z=' + zoom + '&output=embed';
+        root.querySelector('[data-o-city]').textContent = btn.getAttribute('data-city');
+        root.querySelector('[data-o-addr]').textContent = btn.getAttribute('data-addr');
+        root.querySelector('[data-o-go]').href = 'https://www.google.com/maps/dir/?api=1&destination=' + q;
+      });
+    });
+  })();
+</script>
+
+{% schema %}
+{
+  "name": "Unidades Usaparts",
+  "tag": "section",
+  "class": "section",
+  "settings": [
+    { "type": "text", "id": "title", "label": "Título", "default": "Nuestras unidades" },
+    { "type": "text", "id": "subtitle", "label": "Subtítulo", "default": "Elija una unidad para verla en el mapa." },
+    { "type": "color", "id": "bg", "label": "Cor de fundo", "default": "#1E1E1E" },
+    { "type": "range", "id": "zoom", "min": 10, "max": 19, "step": 1, "label": "Zoom do mapa", "default": 15 },
+    { "type": "range", "id": "padding_top", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Espaço acima", "default": 56 },
+    { "type": "range", "id": "padding_bottom", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Espaço abaixo", "default": 64 }
+  ],
+  "blocks": [
+    {
+      "type": "unidade",
+      "name": "Unidade",
+      "settings": [
+        { "type": "text", "id": "kind", "label": "Tipo (Matriz, Sucursal...)", "default": "Sucursal" },
+        { "type": "text", "id": "city", "label": "Cidade/UF", "default": "Ciudad/UF" },
+        { "type": "text", "id": "address", "label": "Endereço" },
+        { "type": "text", "id": "zip", "label": "CEP" },
+        { "type": "text", "id": "map_query", "label": "Busca do mapa (opcional)", "info": "Deixe vazio para usar o endereço. Ex.: Usaparts Maravilha SC" }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "Unidades Usaparts",
+      "blocks": [
+        { "type": "unidade", "settings": { "kind": "Matriz", "city": "Maravilha/SC", "address": "Rod. BR-282, km 606 - Industrial", "zip": "89874-000" } },
+        { "type": "unidade", "settings": { "kind": "Sucursal", "city": "Itajaí/SC", "address": "Rod. Dep. Antônio Heil, 4621 - Itaipava", "zip": "88316-002" } },
+        { "type": "unidade", "settings": { "kind": "Sucursal", "city": "Cascavel/PR", "address": "R. Padre Pedro Canísio Henz, 164", "zip": "85804-606" } },
+        { "type": "unidade", "settings": { "kind": "Sucursal", "city": "Cachoeirinha/RS", "address": "R. Nelson Teichmann, 115 - Cruzeiro", "zip": "94930-625" } }
+      ]
+    }
+  ]
+}
+{% endschema %}
