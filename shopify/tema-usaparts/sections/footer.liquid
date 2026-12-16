@@ -303,6 +303,11 @@
           >&copy; {{ 'now' | date: '%Y' }}, {{ shop.name | link_to: routes.root_url -}}
         </small>
         <small class="copyright__content">Desarrollado por Usaparts</small>
+        <div class="usa-footer-legal" style="margin-top: 0.8rem; line-height: 1.6;">
+          <small class="copyright__content" style="display: block;">CNPJ: 01.704.079/0001-02</small>
+          <small class="copyright__content" style="display: block;">BR-282, Km 606 - Industrial, Maravilha - SC, 89874-000, Brasil</small>
+          <small class="copyright__content" style="display: block;">&copy; Derechos reservados <a href="https://www.usaparts.com.br" target="_blank" rel="noopener">www.usaparts.com.br</a></small>
+        </div>
         {%- if section.settings.show_policy -%}
           <ul class="policies list-unstyled">
             {%- for policy in shop.policies -%}
