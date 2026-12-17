@@ -2,6 +2,25 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.47",
+      "date": "2026-12-17",
+      "title": "Redespacho com vários endereços e 1º trecho pela cotação da transportadora; Compras com tabelas maiores",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Redespacho: o Centro Logístico pode ter vários endereços. Em cada um você marca as tabelas de redespacho que saem dele, e cada transportadora do 1º trecho diz até qual endereço leva. Na cotação \"já está no Centro Logístico\", escolha o endereço ou compare todos."
+        },
+        {
+          "type": "novo",
+          "text": "Redespacho: o 1º trecho (da filial até o Centro Logístico) pode ser cobrado pela cotação da própria transportadora até o CEP do centro (tabela de frete, API ou SSW, vale a mais barata dela), além do % da nota com frete mínimo."
+        },
+        {
+          "type": "melhoria",
+          "text": "Compras › Importar tabela: aceita tabelas de até 500 mil linhas e 100 MB, e tem o botão \"Baixar planilha modelo\" com as colunas que o CRM reconhece sozinho."
+        }
+      ]
+    },
+    {
       "version": "3.1.46",
       "date": "2026-12-17",
       "title": "Frete do Mercado Livre com faixas de peso menores, peso certo na leitura do orçamento e NF nos CT-e",
