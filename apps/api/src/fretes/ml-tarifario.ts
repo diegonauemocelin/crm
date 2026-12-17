@@ -15,10 +15,17 @@ import { type FreteRegion, REGIONS, type RegionKey } from '../merchant/frete-goo
 export type TariffMode = 'BARATA' | 'RAPIDA'
 export const TARIFF_MODE_LABEL: Record<TariffMode, string> = { BARATA: 'Mais barata', RAPIDA: 'Mais rápida' }
 
-/** Faixas de peso (kg) para produtos pesados; acima da última vale o "Valor p/ kg excedente". */
+/**
+ * Faixas de peso (kg); acima da última vale o "Valor p/ kg excedente". Cada faixa é cotada no peso máximo dela, então
+ * as faixas pequenas no começo evitam que uma peça leve (filtro de 1 kg) pague o frete de 10 kg.
+ */
 export const WEIGHT_BANDS: [number, number][] = [
-  [0, 10],
-  [10, 30],
+  [0, 1],
+  [1, 2],
+  [2, 5],
+  [5, 10],
+  [10, 20],
+  [20, 30],
   [30, 50],
   [50, 100],
   [100, 200],
