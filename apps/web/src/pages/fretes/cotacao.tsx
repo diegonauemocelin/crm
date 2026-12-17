@@ -367,7 +367,7 @@ function QuotedItems({ quote }: { quote: Quote }) {
 }
 
 /** Texto para pedir cotação às transportadoras sem tabela (copiar e mandar no WhatsApp), com os dados da cotação na tela. */
-function CarrierTextPanel({ build }: { build: () => string }) {
+function CarrierTextPanel({ build, code }: { build: () => string; code?: string | number | null }) {
   // O texto acompanha os volumes da tela (ex.: depois de usar a caixa sugerida vale a medida total da caixa). Só fica
   // fixo quando a pessoa edita o texto; "Atualizar" volta a seguir a tela.
   const [open, setOpen] = useState(false)
@@ -384,7 +384,10 @@ function CarrierTextPanel({ build }: { build: () => string }) {
   return (
     <div className="space-y-2 rounded-md border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium">Texto para pedir cotação (confira e copie)</p>
+        <div>
+          <p className="text-sm font-medium">Texto para pedir cotação (confira e copie)</p>
+          {!code && <p className="text-xs text-muted-foreground">Clique em “Calcular fretes” para o texto levar o número da cotação.</p>}
+        </div>
         <div className="flex gap-2">
           <Button type="button" size="sm" variant="ghost" onClick={() => setEdited(null)} title="Desfaz a edição e volta a seguir os dados da tela">
             <RefreshCwIcon aria-hidden /> Atualizar
@@ -1282,6 +1285,7 @@ function NewQuote() {
               </datalist>
               <BoxSuggestion volumes={volumes} onUse={setVolumes} autoKey={boxAuto} />
               <CarrierTextPanel
+                code={quote?.code ?? null}
                 build={() => {
                   const u = ctx?.units.find((x) => x.id === unitId)
                   return carrierQuoteText({
@@ -1289,6 +1293,7 @@ function NewQuote() {
                     senderName: u?.legalName || u?.name || null,
                     seller: seller || null,
                     quoteNumber: erpNumber || reference || null,
+                    internalCode: quote?.code ?? null,
                     recipientDoc: customerDoc || null,
                     cargoValue,
                     payer: 'CIF',
