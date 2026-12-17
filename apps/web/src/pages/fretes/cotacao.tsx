@@ -862,8 +862,11 @@ function NewQuote() {
   const [noInvoice, setNoInvoice] = useState(false)
   const [redispatch, setRedispatch] = useState(false)
   const [redispatchFrom, setRedispatchFrom] = useState<'FILIAL' | 'CENTRO'>('FILIAL')
-  const hubQ = useQuery({ queryKey: ['fretes', 'redespachos'], queryFn: () => api.get<{ hub: { name: string; city: string; uf: string; zip: string } | null }>('/fretes/redespachos'), enabled: redispatch, staleTime: 60_000 })
-  const hub = hubQ.data?.hub ?? null
+  const [redispatchHubId, setRedispatchHubId] = useState('')
+  const hubQ = useQuery({ queryKey: ['fretes', 'redespachos'], queryFn: () => api.get<{ hubs: { id: string; name: string; city: string; uf: string; zip: string; active: boolean }[] }>('/fretes/redespachos'), enabled: redispatch, staleTime: 60_000 })
+  const hubs = (hubQ.data?.hubs ?? []).filter((h) => h.active)
+  const hub = hubs.find((h) => h.id === redispatchHubId) ?? (hubs.length === 1 ? hubs[0]! : null)
+  const hubLabel = hub?.name ?? 'Centro Logístico'
   const [expiredReason, setExpiredReason] = useState('')
   const [quote, setQuote] = useState<Quote | null>(null)
 
@@ -969,7 +972,7 @@ function NewQuote() {
       noInvoice,
       operation,
       redispatch,
-      ...(redispatch ? { redispatchFrom } : {}),
+      ...(redispatch ? { redispatchFrom, ...(redispatchFrom === 'CENTRO' && redispatchHubId ? { redispatchHubId } : {}) } : {}),
     }
   }
 
@@ -1164,20 +1167,30 @@ function NewQuote() {
                   <Checkbox checked={noInvoice} onCheckedChange={(c) => setNoInvoice(c === true)} /> Sem nota fiscal (SVD, com declaração de conteúdo)
                 </label>
                 <label className="flex items-center gap-2 text-xs text-muted-foreground" title="Cotar pelas transportadoras de redespacho do Centro Logístico">
-                  <Checkbox checked={redispatch} onCheckedChange={(c) => setRedispatch(c === true)} /> Redespacho ({hub?.name ?? 'Centro Logístico'})
+                  <Checkbox checked={redispatch} onCheckedChange={(c) => setRedispatch(c === true)} /> Redespacho ({hubs.length > 1 ? `${hubs.length} endereços do Centro Logístico` : hubLabel})
                 </label>
                 {redispatch && (
                   <div className="space-y-1 rounded-md border p-2 text-xs">
                     <p className="font-medium">Como vai a carga?</p>
                     <label className="flex items-start gap-2">
                       <input type="radio" name="q-redesp" className="mt-0.5" checked={redispatchFrom === 'FILIAL'} onChange={() => setRedispatchFrom('FILIAL')} />
-                      <span>Sai da filial: soma o 1º trecho até o {hub?.name ?? 'Centro Logístico'} (% da nota com frete mínimo) com a tabela de redespacho até o destino.</span>
+                      <span>Sai da filial: soma o 1º trecho até o {hubs.length > 1 ? 'endereço do Centro Logístico de cada transportadora' : hubLabel} (% da nota com frete mínimo) com a tabela de redespacho até o destino.</span>
                     </label>
                     <label className="flex items-start gap-2">
                       <input type="radio" name="q-redesp" className="mt-0.5" checked={redispatchFrom === 'CENTRO'} onChange={() => setRedispatchFrom('CENTRO')} />
-                      <span>Já está no {hub?.name ?? 'Centro Logístico'}: a cotação sai de lá{hub ? ` (${hub.city}/${hub.uf}, CEP ${hub.zip.replace(/^(\d{5})(\d{3})$/, '$1-$2')})` : ''}, só pelas tabelas de redespacho.</span>
+                      <span>Já está no {hubLabel}: a cotação sai de lá{hub ? ` (${hub.city}/${hub.uf}, CEP ${hub.zip.replace(/^(\d{5})(\d{3})$/, '$1-$2')})` : hubs.length > 1 ? ' (de cada endereço escolhido abaixo)' : ''}, só pelas tabelas de redespacho.</span>
                     </label>
-                    {hubQ.data && !hub && <p className="text-amber-700 dark:text-amber-300">Cadastre o Centro Logístico em Campanhas de frete › Redespacho.</p>}
+                    {redispatchFrom === 'CENTRO' && hubs.length > 1 && (
+                      <select aria-label="Endereço do Centro Logístico" className="h-8 w-full rounded-md border bg-background px-2" value={redispatchHubId} onChange={(e) => setRedispatchHubId(e.target.value)}>
+                        <option value="">Todos os endereços (compara)</option>
+                        {hubs.map((h) => (
+                          <option key={h.id} value={h.id}>
+                            {h.name} ({h.city}/{h.uf})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {hubQ.data && !hubs.length && <p className="text-amber-700 dark:text-amber-300">Cadastre o Centro Logístico em Campanhas de frete › Redespacho.</p>}
                   </div>
                 )}
               </div>
