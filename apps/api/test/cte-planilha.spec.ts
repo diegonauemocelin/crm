@@ -36,13 +36,15 @@ describe('planilha dos CT-es', () => {
       contestStatus: null,
       approvedValue: null,
       decisionNote: null,
+      nfeValue: 814.5,
+      nfeFreight: 12,
     })
     expect(row).toHaveLength(CTE_SHEET_HEADER.length)
-    expect(row.slice(0, 11)).toEqual(['J&T EXPRESS', '16462439', '42261112345678000199570010164624391000000001', '26/11/2026 22:31', '151515', 'CLIENTE X', '12345678901', 'PAULO LOPES/SC', 'Autorizado', 'VENDA', 'CIF'])
-    expect(row[14]).toBe(2.49)
-    expect(row[16]).toBe(18.97)
-    expect(row[17]).toBeNull()
-    expect(row[19]).toBe('Divergente')
+    expect(row.slice(0, 13)).toEqual(['J&T EXPRESS', '16462439', '42261112345678000199570010164624391000000001', '26/11/2026 22:31', '151515', 814.5, 12, 'CLIENTE X', '12345678901', 'PAULO LOPES/SC', 'Autorizado', 'VENDA', 'CIF'])
+    expect(row[16]).toBe(2.49)
+    expect(row[18]).toBe(18.97)
+    expect(row[19]).toBeNull()
+    expect(row[21]).toBe('Divergente')
   })
 
   it('auxiliares', () => {

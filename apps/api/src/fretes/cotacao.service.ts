@@ -1,5 +1,5 @@
 import { mapLimit } from './limite'
-import { catalogFor, completeMeasures, imageMime, mergePartSources, type PackingAdvice, packingPrompt, type PartFromImage, partKeys, PARTS_READ_PROMPT, parsePacking, parsePartsAi, parseQuoteHeader, partsSearchPrompt } from './pecas-ia'
+import { catalogFor, checkAgainstSimilar, completeMeasures, imageMime, mergePartSources, type PackingAdvice, packingPrompt, type PartFromImage, partKeys, PARTS_READ_PROMPT, partTypeWords, type SimilarPart, similarParts, parsePacking, parsePartsAi, parseQuoteHeader, partsSearchPrompt } from './pecas-ia'
 import { claudeVision, geminiGrounded } from '../mercado/ia'
 import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
 import { decrypt } from '../common/crypto'
@@ -379,10 +379,36 @@ export class CotacaoService {
           return { sku: p.externalId, code: p.code, name: p.name, weight: n(p.weightKg), length: n(p.lengthCm), width: n(p.widthCm), height: n(p.heightCm) }
         })
       : []
+    // 2b) Peso bruto do cadastro da Tcar (ERP) pelo código do orçamento ou pela referência: mais certo que a IA.
+    const erp = keys.length
+      ? (
+          await this.prisma.$queryRaw<{ code: string; refs: string[]; grossWeight: Prisma.Decimal | null }[]>`
+            SELECT "code", "refs", "grossWeight" FROM "tcar_products"
+            WHERE "tenantId" = ${tenantId}::uuid AND "grossWeight" > 0
+              AND (${norm('code')} = ANY(${keys}) OR EXISTS (SELECT 1 FROM unnest("refs") r WHERE regexp_replace(regexp_replace(lower(r), '[^a-z0-9]', '', 'g'), '^0+', '') = ANY(${keys})))
+            LIMIT 300`
+        ).map((e) => ({ code: e.code, refs: e.refs ?? [], weight: Number(e.grossWeight) }))
+      : []
     const missing = read.filter((i) => {
       const c = catalogFor(i, catalog)
       return !c || !completeMeasures(c)
     })
+    // 2c) Peças do mesmo tipo na Magazord (ex.: "roda guia"), com peso: referência para a IA e conferência do peso dela.
+    const types = [...new Set(missing.map((i) => partTypeWords(i.descricao).join(' ')).filter((t) => t.includes(' ') || t.length >= 4))].slice(0, 30)
+    const fold = Prisma.raw(`translate(lower("name"), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')`)
+    const similarPool: SimilarPart[] = types.length
+      ? (
+          await this.prisma.$queryRaw<{ externalId: string; name: string; weightKg: Prisma.Decimal; lengthCm: Prisma.Decimal | null; widthCm: Prisma.Decimal | null; heightCm: Prisma.Decimal | null }[]>`
+            SELECT "externalId", "name", "weightKg", "lengthCm", "widthCm", "heightCm" FROM "store_products"
+            WHERE "tenantId" = ${tenantId}::uuid AND "active" AND "weightKg" > 0
+              AND ${fold} LIKE ANY(${types.map((t) => `%${t.split(' ').join('%')}%`)})
+            ORDER BY "updatedAt" DESC LIMIT 600`
+        ).map((p) => {
+          const n = (d: Prisma.Decimal | null) => (d === null ? null : Number(d))
+          return { sku: p.externalId, name: p.name, weight: Number(p.weightKg), length: n(p.lengthCm), width: n(p.widthCm), height: n(p.heightCm) }
+        })
+      : []
+    const similarOf = (desc: string) => similarParts(desc, similarPool)
     // 3) Só o que não está completo na Magazord: o Gemini informa pelo próprio conhecimento (sem a pesquisa do Google, lenta).
     let web: PartFromImage[] = []
     const sources: string[] = []
@@ -390,13 +416,14 @@ export class CotacaoService {
     if (missing.length) {
       job.step = `Buscando no ${name} as medidas de ${missing.length} peça(s) que não estão completas na Magazord…`
       try {
-        const w = await ask(partsSearchPrompt(missing))
+        const w = await ask(partsSearchPrompt(missing.map((i) => ({ ...i, parecidas: similarOf(i.descricao) }))))
         web = parsePartsAi(w.text)
       } catch (e) {
         warning = `O ${name} não informou as medidas das peças fora da Magazord (${(e as Error).message}). Preencha as medidas delas na mão.`
       }
     }
-    const items = mergePartSources(read, catalog, web)
+    // Peso da IA muito longe do das peças parecidas da Magazord (mais do dobro ou menos da metade): vale o cadastro.
+    const items = mergePartSources(read, catalog, web, erp).map((i) => checkAgainstSimilar(i, similarOf(i.descricao)))
     // 4) Sugestão de embalagem (peso com faixa, caixas cadastradas ou palete, volumes, peso cubado × real).
     let packing: PackingAdvice | null = null
     if (items.length && Date.now() < deadline - 20_000) {
@@ -408,7 +435,7 @@ export class CotacaoService {
         this.logger.warn(`Sugestão de embalagem: ${(e as Error).message}`)
       }
     }
-    return { header: parseQuoteHeader(r.text), items, sources, model: r.model, provider, warning, fromCatalog: items.filter((i) => i.origem === 'MAGAZORD').length, packing }
+    return { header: parseQuoteHeader(r.text), items, sources, model: r.model, provider, warning, fromCatalog: items.filter((i) => i.origem === 'MAGAZORD').length, corrected: items.filter((i) => i.origem === 'PARECIDA').length, packing }
   }
 
   async boxes(tenantId: string): Promise<FreightBox[]> {

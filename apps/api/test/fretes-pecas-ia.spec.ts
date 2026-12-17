@@ -89,3 +89,48 @@ describe('sugestão de embalagem da IA', () => {
     expect(packingPrompt([{ descricao: 'UNHA', referencia: 'XHGET', quantidade: 12, comprimento: null, largura: null, altura: null, peso: 6, origem: 'ESTIMADO' }], [{ name: 'Nº07', length: 55, width: 42, height: 35, tare: 0.8, maxWeight: null }])).toMatch(/Caixas cadastradas \(JSON\): \[\{"name":"Nº07"/)
   })
 })
+
+describe('peso: cadastro da Tcar e conferência com peças parecidas da Magazord', () => {
+  const item = (codigo: string, descricao: string) => ({ referencia: codigo, codigo, descricao, quantidade: 2, comprimento: null, largura: null, altura: null, peso: null, fonte: null, estimado: true })
+  const rodas = [
+    { sku: 'RG1', name: 'RODA GUIA CASE CX220 47889133', weight: 110, length: 60, width: 40, height: 40 },
+    { sku: 'RG2', name: 'Roda Guia Komatsu PC200 Mancal Curto', weight: 125, length: 62, width: 42, height: 40 },
+    { sku: 'RG3', name: 'RODA GUIA CAT 320', weight: 137, length: null, width: null, height: null },
+    { sku: 'F1', name: 'FILTRO AR PRIMARIO', weight: 1, length: 30, width: 20, height: 20 },
+  ]
+
+  it('acha parecidas pelo tipo da peça, as mais próximas primeiro', async () => {
+    const { similarParts, partTypeWords, medianWeight } = await import('../src/fretes/pecas-ia')
+    expect(partTypeWords('RODA GUIA MANCAL CURTO 124MM')).toEqual(['roda', 'guia'])
+    const s = similarParts('RODA GUIA MANCAL CURTO 124MM', rodas)
+    expect(s.map((x) => x.sku)).toEqual(['RG2', 'RG1', 'RG3'])
+    expect(medianWeight(s)).toBe(125)
+  })
+
+  it('IA com 3 kg numa roda guia: vale o peso das parecidas (e as medidas da mais parecida)', async () => {
+    const { checkAgainstSimilar, similarParts } = await import('../src/fretes/pecas-ia')
+    const ia = { ...item('038526', 'RODA GUIA MANCAL CURTO 124MM'), comprimento: 13, largura: 13, altura: 12, peso: 3, origem: 'ESTIMADO' as const }
+    const out = checkAgainstSimilar(ia, similarParts(ia.descricao, rodas))
+    expect(out).toMatchObject({ peso: 125, comprimento: 62, largura: 42, altura: 40, origem: 'PARECIDA', estimado: true })
+    expect(out.aviso).toContain('3 kg')
+    // Perto do cadastro (dentro de metade a dobro): fica o da IA.
+    const ok = { ...ia, peso: 100 }
+    expect(checkAgainstSimilar(ok, similarParts(ia.descricao, rodas)).peso).toBe(100)
+  })
+
+  it('peso bruto da Tcar pelo código do orçamento vence a IA e não é corrigido', async () => {
+    const { mergePartSources, checkAgainstSimilar, similarParts } = await import('../src/fretes/pecas-ia')
+    const it0 = item('038526', 'RODA GUIA MANCAL CURTO 124MM')
+    const web = [{ ...it0, comprimento: 13, largura: 13, altura: 12, peso: 3, fonte: null, estimado: true }]
+    const [m] = mergePartSources([it0], [], web, [{ code: '38526', refs: [], weight: 118 }])
+    expect(m).toMatchObject({ origem: 'TCAR', peso: 118, pesoCadastro: true })
+    expect(checkAgainstSimilar(m!, similarParts(it0.descricao, rodas)).peso).toBe(118)
+  })
+
+  it('peso da Magazord pelo SKU (mesmo sem medidas) não é trocado', async () => {
+    const { mergePartSources, checkAgainstSimilar, similarParts } = await import('../src/fretes/pecas-ia')
+    const it0 = item('038526', 'RODA GUIA MANCAL CURTO 124MM')
+    const [m] = mergePartSources([it0], [{ sku: '038526', code: 'X', weight: 40, length: null, width: null, height: null }], [])
+    expect(checkAgainstSimilar(m!, similarParts(it0.descricao, rodas)).peso).toBe(40)
+  })
+})

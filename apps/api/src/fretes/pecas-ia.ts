@@ -18,9 +18,13 @@ export interface PartFromImage {
   fonte: string | null
   estimado: boolean
   /** De onde vieram as medidas: cadastro da Magazord, conhecimento da IA (Gemini) ou estimativa da IA. */
-  origem?: 'MAGAZORD' | 'IA' | 'ESTIMADO'
+  origem?: 'MAGAZORD' | 'TCAR' | 'PARECIDA' | 'IA' | 'ESTIMADO'
   /** SKU da Magazord quando achou o produto pelo código. */
   sku?: string | null
+  /** O peso veio de um cadastro (Magazord pelo SKU ou Tcar): não é trocado pelo das peças parecidas. */
+  pesoCadastro?: boolean
+  /** Por que o peso mudou (ex.: a IA dizia 3 kg e as peças parecidas pesam 110 kg). */
+  aviso?: string | null
 }
 
 /** Cabeçalho do orçamento (para preencher a cotação). */
@@ -52,13 +56,15 @@ Responda SOMENTE com um JSON neste formato (números com ponto decimal, sem text
 Campos do cabeçalho que não aparecem no print: null.`
 
 /** Medidas pelo conhecimento do Gemini (sem pesquisa), só das peças que não estão (completas) no cadastro da Magazord. */
-export function partsSearchPrompt(items: { referencia: string; descricao: string }[]) {
+export function partsSearchPrompt(items: { referencia: string; descricao: string; parecidas?: SimilarPart[] }[]) {
   return `Você é o assistente de embalagem de uma distribuidora de peças para máquinas pesadas (Brasil).
 
 Para cada peça abaixo, informe pelo seu conhecimento (catálogos de fabricantes e lojas de peças que você conhece) a medida (comprimento, largura e altura em cm) e o peso (kg por unidade), pelo código + descrição (ex.: "172448-82950" unha Yanmar). Converta para cm e kg (1 pol = 2,54 cm; 1 lb = 0,4536 kg). Se for kit, use a medida do kit inteiro.
 Se não achar medida confiável, NÃO invente com certeza: dê uma estimativa razoável pelo tipo de peça e marque "estimado": true. Nunca afirme compatibilidade, preço ou estoque.
 
-Peças (JSON): ${JSON.stringify(items.slice(0, 60).map((i) => ({ referencia: i.referencia, descricao: i.descricao })))}
+Algumas peças trazem "parecidas": produtos do mesmo tipo cadastrados na nossa loja, com peso (kg) e medidas (cm) conferidos. Use-as como referência de escala: o peso informado deve ser coerente com elas (a mesma família de peça não pesa 3 kg numa e 110 kg na outra). Se a peça parecer de outro porte (máquina menor ou maior), ajuste, mas explique na "fonte".
+
+Peças (JSON): ${JSON.stringify(items.slice(0, 60).map((i) => ({ referencia: i.referencia, descricao: i.descricao, ...(i.parecidas?.length ? { parecidas: i.parecidas.slice(0, 3).map((p) => ({ nome: p.name, peso: p.weight, medidas: completeMeasures(p) ? `${p.length}x${p.width}x${p.height}` : null })) } : {}) })))}
 
 Responda SOMENTE com um JSON (mesma ordem e mesmas referências):
 {"itens":[{"referencia":"172448-82950","descricao":"UNHA MINI ESCAVADEIRA","quantidade":1,"comprimento":17,"largura":8,"altura":7,"peso":1.2,"fonte":"catálogo ou fabricante de onde vem a medida, ou null","estimado":true}]}`
@@ -85,7 +91,7 @@ export interface CatalogMeasures {
  * Junta as três fontes: cadastro da Magazord (completo: peso e as três medidas) vence; senão a resposta do Gemini
  * (casada pela referência ou pela posição); sem nada, fica como estimado sem medida (preencher na mão).
  */
-export function mergePartSources(items: PartFromImage[], catalog: CatalogMeasures[], web: PartFromImage[]): PartFromImage[] {
+export function mergePartSources(items: PartFromImage[], catalog: CatalogMeasures[], web: PartFromImage[], erp: ErpWeight[] = []): PartFromImage[] {
   const webByKey = new Map(web.map((w) => [skuKey(w.referencia), w]))
   let pending = 0
   return items.map((i) => {
@@ -93,7 +99,23 @@ export function mergePartSources(items: PartFromImage[], catalog: CatalogMeasure
     if (c && completeMeasures(c)) return { ...i, comprimento: c.length, largura: c.width, altura: c.height, peso: c.weight, fonte: `Magazord (SKU ${c.sku})`, estimado: false, origem: 'MAGAZORD' as const, sku: c.sku }
     const w = webByKey.get(skuKey(i.referencia)) ?? web[pending]
     pending++
-    if (!w) return { ...i, origem: 'ESTIMADO' as const, sku: c?.sku ?? null }
+    // Peso bruto do cadastro da Tcar pelo código do orçamento: vale mais que a IA (as medidas, se faltarem, vêm dela).
+    const e = c?.weight ? null : erpFor(i, erp)
+    if (e) {
+      return {
+        ...i,
+        comprimento: c?.length ?? w?.comprimento ?? null,
+        largura: c?.width ?? w?.largura ?? null,
+        altura: c?.height ?? w?.altura ?? null,
+        peso: e.weight,
+        fonte: `Peso bruto do cadastro da Tcar (código ${e.code})${w?.fonte ? `; medidas: ${w.fonte}` : ''}`,
+        estimado: !w || w.estimado,
+        origem: 'TCAR' as const,
+        pesoCadastro: true,
+        sku: c?.sku ?? null,
+      }
+    }
+    if (!w) return { ...i, peso: c?.weight ?? null, pesoCadastro: !!c?.weight, origem: 'ESTIMADO' as const, sku: c?.sku ?? null }
     // Cadastro incompleto: o que existe na Magazord vale mais que o Gemini.
     return {
       ...i,
@@ -101,6 +123,7 @@ export function mergePartSources(items: PartFromImage[], catalog: CatalogMeasure
       largura: c?.width ?? w.largura,
       altura: c?.height ?? w.altura,
       peso: c?.weight ?? w.peso,
+      pesoCadastro: !!c?.weight,
       fonte: w.fonte,
       estimado: w.estimado,
       origem: w.estimado ? ('ESTIMADO' as const) : ('IA' as const),
@@ -109,12 +132,104 @@ export function mergePartSources(items: PartFromImage[], catalog: CatalogMeasure
   })
 }
 
+/** Peso bruto de um produto no cadastro da Tcar (ERP), pelo código ou pelas referências. */
+export interface ErpWeight {
+  code: string
+  refs: string[]
+  weight: number
+}
+
+/** Produto da Tcar do item: código igual ao código do orçamento; senão a referência igual a uma das referências. */
+export function erpFor(i: Pick<PartFromImage, 'referencia' | 'codigo'>, erp: ErpWeight[]) {
+  const code = skuKey(i.codigo)
+  const ref = skuKey(i.referencia)
+  const ok = erp.filter((e) => e.weight > 0)
+  return (code && ok.find((e) => skuKey(e.code) === code)) || ok.find((e) => skuKey(e.code) === ref) || (ref.length >= 4 ? ok.find((e) => e.refs.some((r) => skuKey(r) === ref)) : undefined) || null
+}
+
 /** Produto da Magazord do item: SKU ou código igual à referência ou ao código do orçamento; senão a referência (5+ caracteres) no nome. Entre vários, o que tem medida completa. */
 export function catalogFor(i: Pick<PartFromImage, 'referencia' | 'codigo'>, catalog: CatalogMeasures[]) {
   const keys = partKeys(i)
   const exact = catalog.filter((c) => keys.includes(skuKey(c.sku)) || keys.includes(skuKey(c.code)))
   const pool = exact.length ? exact : catalog.filter((c) => keys.some((k) => k.length >= 5 && skuKey(c.name).includes(k)))
   return pool.find(completeMeasures) ?? pool[0]
+}
+
+/** Palavras que não ajudam a achar peça parecida. */
+const STOP = new Set(['para', 'com', 'sem', 'dos', 'das', 'del', 'the', 'and', 'kit', 'peca', 'pecas', 'jogo', 'conj', 'conjunto', 'uni', 'und', 'unid', 'original', 'paralela', 'usa', 'imp'])
+
+/** Palavras da descrição para comparar peças (sem acento, minúsculas, 3+ letras ou medida como "124mm"). */
+export function descWords(v: string | null | undefined): string[] {
+  const t = (v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  return [...new Set(t.split(/[^a-z0-9]+/).filter((w) => (w.length >= 3 || /\d/.test(w)) && !STOP.has(w) && !/^\d{1,2}$/.test(w)))]
+}
+
+/** As duas primeiras palavras da descrição (o tipo da peça: "roda guia", "filtro ar"), para buscar parecidas no banco. */
+export const partTypeWords = (desc: string) => descWords(desc).filter((w) => !/\d/.test(w)).slice(0, 2)
+
+export interface SimilarPart {
+  sku: string
+  name: string
+  weight: number
+  length: number | null
+  width: number | null
+  height: number | null
+}
+
+/**
+ * Peças parecidas do cadastro (mesmo tipo: as duas primeiras palavras da descrição no nome), as mais próximas primeiro
+ * (mais palavras em comum; medida igual, ex.: "124mm", vale o dobro). Só com peso cadastrado.
+ */
+export function similarParts(desc: string, catalog: SimilarPart[], max = 5): SimilarPart[] {
+  const type = partTypeWords(desc)
+  if (!type.length) return []
+  const words = descWords(desc)
+  return catalog
+    .map((c) => {
+      const cw = new Set(descWords(c.name))
+      if (!type.every((w) => cw.has(w))) return null
+      const score = words.reduce((s, w) => s + (cw.has(w) ? (/\d/.test(w) ? 2 : 1) : 0), 0)
+      return { c, score }
+    })
+    .filter((x): x is { c: SimilarPart; score: number } => !!x && x.c.weight > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, max)
+    .map((x) => x.c)
+}
+
+/** Mediana dos pesos (resiste a um cadastro errado no meio). */
+export function medianWeight(list: { weight: number }[]): number | null {
+  const w = list.map((x) => x.weight).filter((x) => x > 0).sort((a, b) => a - b)
+  if (!w.length) return null
+  const m = Math.floor(w.length / 2)
+  return w.length % 2 ? w[m]! : Math.round(((w[m - 1]! + w[m]!) / 2) * 1000) / 1000
+}
+
+/** Peso da IA muito diferente do das peças parecidas: mais que o dobro ou menos da metade. */
+export const weightDiverges = (ai: number | null, ref: number) => ai === null || !(ai > 0) || ai > ref * 2 || ai < ref / 2
+
+/**
+ * Confere o peso que veio da IA com o das peças parecidas cadastradas na Magazord. Se a diferença for grande, vale o
+ * cadastro (mais certo): o peso vira a mediana das parecidas e, se a mais parecida tiver as três medidas, elas também.
+ * Item da Magazord pelo SKU ou com peso do cadastro da Tcar não muda.
+ */
+export function checkAgainstSimilar(i: PartFromImage, similar: SimilarPart[]): PartFromImage {
+  // Peso que veio de um cadastro (Magazord pelo SKU, mesmo sem medidas, ou Tcar) não muda.
+  if (i.origem === 'MAGAZORD' || i.origem === 'TCAR' || i.pesoCadastro || !similar.length) return i
+  const ref = medianWeight(similar)
+  if (ref === null || !weightDiverges(i.peso, ref)) return i
+  const best = similar[0]!
+  const dims = completeMeasures(best) ? { comprimento: best.length, largura: best.width, altura: best.height } : {}
+  const before = i.peso === null ? 'sem peso' : `${i.peso} kg`
+  return {
+    ...i,
+    ...dims,
+    peso: ref,
+    estimado: true,
+    origem: 'PARECIDA',
+    fonte: `Peso de peças parecidas na Magazord (${similar.map((s) => `${s.sku}: ${s.weight} kg`).join('; ')}); a IA dizia ${before}`,
+    aviso: `A IA dizia ${before}; as peças parecidas cadastradas na Magazord pesam ${ref} kg (mediana). Confirme antes de despachar.`,
+  }
 }
 
 /** Cadastro com peso e as três medidas (maiores que zero). */
@@ -224,7 +339,7 @@ Sugira como embalar o pedido abaixo para cotar o frete: peso líquido e bruto (c
 Prefira as caixas cadastradas (medidas internas em cm, peso da caixa vazia); use palete (ex.: meio palete 60 x 80 cm, ~5 kg, ou palete 100 x 120 cm, ~20 kg) só para peças pesadas, pontiagudas ou que não caibam bem em caixa. Se houver uma alternativa razoável (ex.: em caixas em vez de palete), descreva em "alternativa".
 Peças com origem ESTIMADO não têm medida confiável: diga isso e dê a faixa. Calcule o peso cubado (C x L x A em cm / 6000 por volume) e diga se a cobrança deve ser pelo peso real ou pelo cubado. Não invente preço, prazo ou transportadora.
 
-Itens (JSON; origem MAGAZORD = cadastro da loja, IA = medida da IA, ESTIMADO = estimativa): ${JSON.stringify(items.slice(0, 60))}
+Itens (JSON; origem MAGAZORD = cadastro da loja, TCAR = peso bruto do cadastro do ERP, PARECIDA = peso de peças parecidas do cadastro da loja (a IA errou feio), IA = medida da IA, ESTIMADO = estimativa). O peso informado já é o certo: não troque por outro: ${JSON.stringify(items.slice(0, 60))}
 Caixas cadastradas (JSON): ${JSON.stringify(boxes.slice(0, 30))}
 
 Responda SOMENTE com um JSON (números com ponto decimal):

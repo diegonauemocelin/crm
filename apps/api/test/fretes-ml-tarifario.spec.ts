@@ -26,7 +26,7 @@ describe('tarifário do Mercado Envios 1 pelas tabelas do CRM', () => {
   it('região: média dos CEPs, faixas encostadas, prazo e excedente iguais', () => {
     const r = REGION_BY_KEY.get('SC-INT')!
     const rows = regionRows(r, [cep('89201090', (i) => [q('a', 100 + i * 100, 4), q('b', 90 + i * 100, 6)]), cep('89801000', (i) => [q('a', 120 + i * 100, 5)])], 'BARATA')
-    expect(rows[0]).toMatchObject({ area: 'SC-Interior', weightMin: 0, weightMax: 10, days: 6 })
+    expect(rows[0]).toMatchObject({ area: 'SC-Interior', weightMin: 0, weightMax: 1, days: 6 })
     // Média de 80 (b em 89201090: 90 − 1% de 1.000) e 110 (a em 89801000).
     expect(rows[0]!.price).toBeCloseTo(95)
     expect(rows[0]!.advalorem).toBeCloseTo(1)
@@ -38,7 +38,7 @@ describe('tarifário do Mercado Envios 1 pelas tabelas do CRM', () => {
 
   it('para na primeira faixa sem cotação (sem buraco) e sem excedente', () => {
     const rows = regionRows(REGION_BY_KEY.get('PR-INT')!, [cep('86010030', (i) => (i < 3 ? [q('a', 100, 3)] : []))], 'BARATA')
-    expect(rows.map((x) => x.weightMax)).toEqual([10, 30, 50])
+    expect(rows.map((x) => x.weightMax)).toEqual([1, 2, 5])
     expect(rows.every((x) => x.excessPerKg === 0)).toBe(true)
   })
 
