@@ -33,7 +33,7 @@ import { cleanSku, skuVolume } from './produto-sku'
 import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } from './caixas'
 import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 import { type Learned, learnDeadlines, learnedFor } from './prazo-real'
-import { cleanRedispatches, comboId, leg1Value, REDISPATCH_KEY, type RedispatchConfig, redispatchApplies } from './redespacho'
+import { cleanRedispatches, comboId, hubsFor, leg1Value, REDISPATCH_KEY, type RedispatchConfig, redispatchApplies } from './redespacho'
 
 /**
  * Tabelas de frete conferidas com a transportadora e liberadas conforme o contrato (controle interno, marcado à mão).
@@ -97,6 +97,8 @@ export interface QuoteInput {
   redispatch?: boolean
   /** Redespacho: FILIAL = a carga sai da filial (1º trecho + tabela de redespacho); CENTRO = já está no Centro Logístico (só a tabela de redespacho). */
   redispatchFrom?: 'FILIAL' | 'CENTRO'
+  /** Redespacho já no Centro Logístico: de qual endereço sai (vazio = todos os ativos). */
+  redispatchHubId?: string | null
 }
 
 export type ResultStatus = 'OK' | 'SEM_COBERTURA' | 'RESTRITO' | 'FORA_FAIXA' | 'NAO_APLICAVEL' | 'VENCIDA' | 'SEM_VERSAO' | 'ERRO' | 'SEM_TABELA'
@@ -146,7 +148,7 @@ export interface QuoteResult {
   redispatch?: {
     agreementId: string
     hub: string
-    leg1: { carrierId: string; carrierName: string; percent: number; minValue: number | null; total: number; deadlineDays: number | null }
+    leg1: { carrierId: string; carrierName: string; pricing?: 'PERCENT' | 'COTACAO'; percent: number; minValue: number | null; total: number; deadlineDays: number | null }
     leg2: { carrierId: string; carrierName: string; tableId: string | null; tableName: string | null; versionId: string | null; total: number | null; deadlineDays: number | null }
   } | null
 }
@@ -513,17 +515,26 @@ export class CotacaoService {
     return list
   }
 
-  /** Redespacho (Logística e Fretes › Campanhas): o Centro Logístico e as opções do 1º trecho. */
+  /** Redespacho (Logística e Fretes › Campanhas): os endereços do Centro Logístico e as opções do 1º trecho. */
   async redispatches(tenantId: string): Promise<RedispatchConfig> {
-    return cleanRedispatches(await this.settings.get<object>(tenantId, REDISPATCH_KEY, { hub: null, list: [] }), () => randomUUID())
+    return cleanRedispatches(await this.settings.get<object>(tenantId, REDISPATCH_KEY, { hubs: [], list: [] }), () => randomUUID())
+  }
+
+  /** Para a tela: a configuração e as tabelas de redespacho (para escolher de qual endereço cada uma sai). */
+  async redispatchView(tenantId: string) {
+    const [cfg, tables] = await Promise.all([
+      this.redispatches(tenantId),
+      this.prisma.freightTable.findMany({ where: { tenantId, redispatch: true, status: { not: 'RASCUNHO' } }, select: { id: true, name: true, status: true, carrier: { select: { name: true } } }, orderBy: { name: 'asc' } }),
+    ])
+    return { ...cfg, tables: tables.map((t) => ({ id: t.id, name: t.name, carrierName: t.carrier.name, active: t.status === 'ATIVA' })) }
   }
 
   async saveRedispatches(user: AuthUser, raw: unknown, ctx: RequestCtx) {
     assertCan(user, 'fretes_tabelas', 'edit')
     const cfg = cleanRedispatches(raw, () => randomUUID())
-    if (cfg.list.length && !cfg.hub) throw new BadRequestException('Informe a cidade, a UF e o CEP do Centro Logístico.')
+    if (cfg.list.length && !cfg.hubs.length) throw new BadRequestException('Informe a cidade, a UF e o CEP de pelo menos um endereço do Centro Logístico.')
     await this.settings.set(user.tenantId, REDISPATCH_KEY, cfg)
-    await this.audit.byUser(user, ctx, 'frete.redespachos.alterados', 'settings', REDISPATCH_KEY, { centro: cfg.hub, opcoes: cfg.list.map((a) => ({ nome: a.name, ativo: a.active, percentual: a.percent, minimo: a.minValue, ufs: a.ufs })) })
+    await this.audit.byUser(user, ctx, 'frete.redespachos.alterados', 'settings', REDISPATCH_KEY, { centros: cfg.hubs.map((h) => ({ nome: h.name, cidade: `${h.city}/${h.uf}`, cep: h.zip, ativo: h.active, tabelas: h.tableIds.length })), opcoes: cfg.list.map((a) => ({ nome: a.name, ativo: a.active, centro: cfg.hubs.find((h) => h.id === a.hubId)?.name ?? null, percentual: a.percent, minimo: a.minValue, ufs: a.ufs })) })
     return cfg
   }
 
@@ -534,34 +545,69 @@ export class CotacaoService {
    */
   private async redispatchResults(user: Pick<AuthUser, 'tenantId'>, d: QuoteInput, p: { unit: { id: string }; destUf: string | null; destCity: string | null; quoteDate: Date }, allowExpired: boolean): Promise<QuoteResult[]> {
     const cfg = await this.redispatches(user.tenantId)
-    if (!cfg.hub) return []
-    const hub = cfg.hub
+    const hubs = hubsFor(cfg)
+    if (!hubs.length) return []
     const sib = await this.siblingUnits(user.tenantId, p.unit.id)
-    const list = cfg.list.filter((a) => redispatchApplies(a, sib, p.destUf, p.destCity))
+    const list = cfg.list.filter((a) => hubs.some((h) => h.id === a.hubId) && redispatchApplies(a, sib, p.destUf, p.destCity))
     if (!list.length) return []
-    // 2º trecho: tabelas de redespacho, com a origem no CEP do Centro Logístico.
-    const leg2 = await this.compute(user, { ...d, originZip: hub.zip, redispatch: false }, allowExpired, { redispatch: true })
-      .then((r) => r.results.filter((x) => x.status === 'OK' && x.total !== null && x.tableId))
-      .catch(() => [] as QuoteResult[])
-    const names = new Map((await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: list.map((a) => a.leg1CarrierId) } }, select: { id: true, name: true, quoteName: true } })).map((c) => [c.id, c.quoteName || c.name]))
+    // 2º trecho: as tabelas de redespacho de cada endereço usado, com a origem no CEP dele (uma conta por endereço).
+    const leg2By = new Map<string, QuoteResult[]>()
+    for (const h of hubs.filter((x) => list.some((a) => a.hubId === x.id))) {
+      leg2By.set(
+        h.id,
+        await this.compute(user, { ...d, originZip: h.zip, redispatch: false }, allowExpired, { redispatch: true, tableIds: h.tableIds })
+          .then((r) => r.results.filter((x) => x.status === 'OK' && x.total !== null && x.tableId))
+          .catch(() => [] as QuoteResult[]),
+      )
+    }
+    const carriers = await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, kind: 'TRANSPORTADORA' }, select: { id: true, name: true, quoteName: true } })
+    const names = new Map(carriers.map((c) => [c.id, c.quoteName || c.name]))
+    // 1º trecho pela cotação da transportadora (tabela, API ou SSW) até o CEP de cada endereço: uma cotação por endereço.
+    const leg1By = new Map<string, QuoteResult[]>()
+    for (const h of hubs.filter((x) => list.some((a) => a.hubId === x.id && a.pricing === 'COTACAO'))) {
+      leg1By.set(
+        h.id,
+        await this.compute(user, { ...d, destZip: h.zip, destCity: h.city, destUf: h.uf, customerDoc: null, customerName: null, personType: 'PJ', redispatch: false }, allowExpired)
+          .then((r) => r.results.filter((x) => x.status === 'OK' && x.total !== null))
+          .catch(() => [] as QuoteResult[]),
+      )
+    }
     const out: QuoteResult[] = []
     const money = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    const none = (a: { leg1CarrierId: string }, name: string, quoteName: string, reason: string): QuoteResult => ({
+      tableId: null, tableName: name, quoteName, carrierId: a.leg1CarrierId, carrierName: quoteName,
+      versionId: null, versionNumber: null, status: 'SEM_COBERTURA', reason,
+      total: null, subtotal: null, icms: null, components: [], weights: null, deadlineDays: null, deliveryDate: null, validUntil: null, rule: null, warnings: [], expiredUsed: false,
+    })
     for (const a of list) {
+      const hub = hubs.find((h) => h.id === a.hubId)!
+      const leg2 = leg2By.get(hub.id) ?? []
       const leg1Name = names.get(a.leg1CarrierId) ?? 'Transportadora do 1º trecho'
-      const l1 = leg1Value(a, d.cargoValue)
-      const pct = `${a.percent.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%`
-      const l1Label = `1º trecho: ${leg1Name} até o ${hub.name} (${pct} da nota${a.minValue !== null ? `, mínimo ${money(a.minValue)}` : ''}${a.minValue !== null && l1 === a.minValue ? ': cobrado o mínimo' : ''})`
+      let l1: number
+      let l1Label: string
+      let l1Days = a.leg1Days
+      if (a.pricing === 'COTACAO') {
+        // A mais barata da transportadora até o centro: tabela do CRM ou cotação online (API/SSW) dela.
+        const own = (leg1By.get(hub.id) ?? []).filter((r) => (r.carrierId || carrierIdByName(carriers, r.carrierName)) === a.leg1CarrierId).sort((x, y) => x.total! - y.total!)[0]
+        if (!own) {
+          out.push(none(a, `Redespacho pelo ${hub.name}`, `${leg1Name} + redespacho`, `${leg1Name} não cotou até o ${hub.name} (CEP ${hub.zip}): sem tabela ativa, API ou SSW que atenda esse CEP.`))
+          continue
+        }
+        l1 = own.total!
+        l1Days = own.deadlineDays ?? a.leg1Days
+        l1Label = `1º trecho: ${leg1Name} até o ${hub.name} pela ${own.online ? `cotação online (${own.tableName ?? 'API'})` : `tabela ${own.tableName ?? ''}`.trim()}`
+      } else {
+        l1 = leg1Value(a, d.cargoValue)
+        const pct = `${a.percent.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%`
+        l1Label = `1º trecho: ${leg1Name} até o ${hub.name} (${pct} da nota${a.minValue !== null ? `, mínimo ${money(a.minValue)}` : ''}${a.minValue !== null && l1 === a.minValue ? ': cobrado o mínimo' : ''})`
+      }
       if (!leg2.length) {
-        out.push({
-          tableId: null, tableName: `Redespacho pelo ${hub.name}`, quoteName: `${leg1Name} + redespacho`, carrierId: a.leg1CarrierId, carrierName: `${leg1Name} + redespacho (${hub.name})`,
-          versionId: null, versionNumber: null, status: 'SEM_COBERTURA', reason: `Nenhuma transportadora de redespacho atende este destino saindo do ${hub.name} (tabela de redespacho ativa e vigente).`,
-          total: null, subtotal: null, icms: null, components: [], weights: null, deadlineDays: null, deliveryDate: null, validUntil: null, rule: null, warnings: [], expiredUsed: false,
-        })
+        out.push(none(a, `Redespacho pelo ${hub.name}`, `${leg1Name} + redespacho (${hub.name})`, `Nenhuma transportadora de redespacho atende este destino saindo do ${hub.name} (tabela de redespacho ativa e vigente).`))
         continue
       }
       for (const r of leg2) {
         const total = Math.round((l1 + r.total!) * 100) / 100
-        const deadline = a.leg1Days !== null && r.deadlineDays !== null ? a.leg1Days + r.deadlineDays : null
+        const deadline = l1Days !== null && r.deadlineDays !== null ? l1Days + r.deadlineDays : null
         out.push({
           ...r,
           tableId: comboId(a.id, r.tableId!, (x) => createHash('md5').update(x).digest('hex')),
@@ -578,7 +624,7 @@ export class CotacaoService {
           deliveryDate: deadline !== null ? iso(addBusinessDays(p.quoteDate, deadline)) : null,
           warnings: [
             `Redespacho: ${leg1Name} leva até o ${hub.name} (${hub.city}/${hub.uf}) e ${r.carrierName} leva até o destino pela tabela de redespacho. Vêm dois CT-es, um de cada transportadora.`,
-            ...(a.leg1Days === null ? ['Prazo do 1º trecho não cadastrado: o prazo mostrado é só o do redespacho.'] : []),
+            ...(l1Days === null ? ['Prazo do 1º trecho não cadastrado: o prazo mostrado é só o do redespacho.'] : []),
             ...(a.notes ? [a.notes] : []),
             ...r.warnings.map((w) => `2º trecho: ${w}`),
           ],
@@ -586,7 +632,7 @@ export class CotacaoService {
           redispatch: {
             agreementId: a.id,
             hub: hub.name,
-            leg1: { carrierId: a.leg1CarrierId, carrierName: leg1Name, percent: a.percent, minValue: a.minValue, total: l1, deadlineDays: a.leg1Days },
+            leg1: { carrierId: a.leg1CarrierId, carrierName: leg1Name, pricing: a.pricing, percent: a.percent, minValue: a.minValue, total: l1, deadlineDays: l1Days },
             leg2: { carrierId: r.carrierId, carrierName: r.carrierName, tableId: r.tableId, tableName: r.tableName, versionId: r.versionId, total: r.total, deadlineDays: r.deadlineDays },
           },
         })
@@ -1140,7 +1186,7 @@ export class CotacaoService {
     return new Set(withList.map((r) => r.carrierId).filter((id) => !served.has(id)))
   }
 
-  private async compute(user: Pick<AuthUser, 'tenantId'>, d: QuoteInput, allowExpired: boolean, lean?: { carrierIds?: string[]; redispatch?: boolean }) {
+  private async compute(user: Pick<AuthUser, 'tenantId'>, d: QuoteInput, allowExpired: boolean, lean?: { carrierIds?: string[]; redispatch?: boolean; tableIds?: string[] }) {
     // CPF informado é pessoa física; CNPJ, jurídica (vale o documento, não o botão). Sem documento, vale o escolhido.
     const docDigits = (d.customerDoc ?? '').replace(/\D/g, '').length
     if (docDigits === 11 || docDigits === 14) d = { ...d, personType: docDigits === 11 ? 'PF' : 'PJ' }
@@ -1152,6 +1198,7 @@ export class CotacaoService {
       where: {
         tenantId: user.tenantId,
         ...(lean?.carrierIds?.length ? { carrierId: { in: lean.carrierIds } } : {}),
+        ...(lean?.tableIds?.length ? { id: { in: lean.tableIds } } : {}),
         status: 'ATIVA',
         usage: { in: ['COTACAO_CONCILIACAO', 'COTACAO'] },
         // Cotação de compra não traz tabela só de venda (e vice-versa).
@@ -1349,7 +1396,7 @@ export class CotacaoService {
       volumes: d.volumes ?? [],
       goodsType: d.goodsType ?? null,
       noInvoice: !!d.noInvoice,
-      ...(d.redispatch ? { redispatch: true, redispatchFrom: d.redispatchFrom === 'CENTRO' ? 'CENTRO' : 'FILIAL' } : {}),
+      ...(d.redispatch ? { redispatch: true, redispatchFrom: d.redispatchFrom === 'CENTRO' ? 'CENTRO' : 'FILIAL', ...(d.redispatchFrom === 'CENTRO' && d.redispatchHubId ? { redispatchHubId: d.redispatchHubId } : {}) } : {}),
       quoteDate: iso(p.quoteDate),
       // Compra: origem no fornecedor (a UF de origem vem do CEP dele); refazer o cálculo usa a mesma regra.
       ...(p.purchase ? { operation: 'COMPRA' as const } : {}),
@@ -1375,10 +1422,35 @@ export class CotacaoService {
     const docLen = (d.customerDoc ?? '').replace(/\D/g, '').length
     if (docLen === 11 || docLen === 14) d = { ...d, personType: docLen === 11 ? 'PF' : 'PJ' }
     // Saindo do Centro Logístico: a origem é o CEP de lá e só entram as tabelas de redespacho.
-    const fromHub = d.redispatch && d.redispatchFrom === 'CENTRO' ? (await this.redispatches(user.tenantId)).hub : null
-    if (d.redispatch && d.redispatchFrom === 'CENTRO' && !fromHub) throw new BadRequestException('Cadastre o Centro Logístico (cidade, UF e CEP) em Logística e Fretes › Campanhas de frete › Redespacho.')
-    const { p, results } = fromHub ? await this.compute(user, { ...d, originZip: fromHub.zip }, !!d.allowExpired, { redispatch: true }) : await this.compute(user, d, !!d.allowExpired)
-    if (fromHub && !results.some((r) => r.status === 'OK')) results.push({ tableId: null, tableName: `Redespacho pelo ${fromHub.name}`, quoteName: 'Redespacho', carrierId: '', carrierName: `Saindo do ${fromHub.name}`, versionId: null, versionNumber: null, status: 'SEM_COBERTURA', reason: `Nenhuma transportadora de redespacho atende este destino saindo do ${fromHub.name} (tabela de redespacho ativa e vigente).`, total: null, subtotal: null, icms: null, components: [], weights: null, deadlineDays: null, deliveryDate: null, validUntil: null, rule: null, warnings: [], expiredUsed: false })
+    const fromHubs = d.redispatch && d.redispatchFrom === 'CENTRO' ? hubsFor(await this.redispatches(user.tenantId), d.redispatchHubId) : null
+    if (fromHubs && !fromHubs.length) throw new BadRequestException('Cadastre o Centro Logístico (cidade, UF e CEP) em Logística e Fretes › Campanhas de frete › Redespacho.')
+    const fromHub = fromHubs?.[0] ?? null
+    let p: Awaited<ReturnType<CotacaoService['compute']>>['p']
+    let results: QuoteResult[]
+    if (fromHubs) {
+      // Já está no Centro Logístico: cada endereço escolhido (ou todos os ativos) com as tabelas de redespacho dele.
+      results = []
+      let first: typeof p | null = null
+      for (const h of fromHubs) {
+        const r = await this.compute(user, { ...d, originZip: h.zip }, !!d.allowExpired, { redispatch: true, tableIds: h.tableIds })
+        first ??= r.p
+        // Mesma tabela em dois endereços: o id vira o da combinação (endereço × tabela), para a escolha não se confundir.
+        const named = fromHubs.length > 1
+          ? r.results.map((x) => ({
+              ...x,
+              tableId: x.tableId && results.some((y) => y.tableId === x.tableId) ? comboId(h.id, x.tableId, (v) => createHash('md5').update(v).digest('hex')) : x.tableId,
+              tableName: `${x.tableName ?? ''} (saindo do ${h.name})`.trim(),
+              warnings: [`Sai do ${h.name} (${h.city}/${h.uf}).`, ...x.warnings],
+            }))
+          : r.results
+        results.push(...named)
+        if (!r.results.some((x) => x.status === 'OK')) results.push({ tableId: null, tableName: `Redespacho pelo ${h.name}`, quoteName: 'Redespacho', carrierId: '', carrierName: `Saindo do ${h.name}`, versionId: null, versionNumber: null, status: 'SEM_COBERTURA', reason: `Nenhuma transportadora de redespacho atende este destino saindo do ${h.name} (tabela de redespacho ativa e vigente).`, total: null, subtotal: null, icms: null, components: [], weights: null, deadlineDays: null, deliveryDate: null, validUntil: null, rule: null, warnings: [], expiredUsed: false })
+      }
+      p = first!
+      results.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || (a.total ?? Infinity) - (b.total ?? Infinity) || (a.deadlineDays ?? 999) - (b.deadlineDays ?? 999))
+    } else {
+      ;({ p, results } = await this.compute(user, d, !!d.allowExpired))
+    }
     // Redespacho saindo da filial só quando a pessoa marca a opção na cotação.
     if (d.redispatch && !fromHub) {
       results.push(...(await this.step('acordos de redespacho', this.redispatchResults(user, d, p, !!d.allowExpired))))

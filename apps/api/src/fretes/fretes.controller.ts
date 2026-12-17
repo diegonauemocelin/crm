@@ -218,8 +218,8 @@ class CampaignsDto {
 }
 
 class RedispatchesDto {
-  /** Centro Logístico (de onde sai o redespacho) e as opções do 1º trecho (validados no serviço: cleanRedispatches). */
-  @IsOptional() @IsObject() hub?: Record<string, unknown>
+  /** Endereços do Centro Logístico (de onde sai o redespacho) e as opções do 1º trecho (validados no serviço: cleanRedispatches). */
+  @IsOptional() @IsArray() @ArrayMaxSize(30) hubs?: unknown[]
   @IsArray() @ArrayMaxSize(100) list!: unknown[]
 }
 
@@ -420,6 +420,7 @@ class QuoteDto {
   @ApiPropertyOptional({ enum: ['VENDA', 'COMPRA'] }) @IsOptional() @IsIn(['VENDA', 'COMPRA']) operation?: 'VENDA' | 'COMPRA'
   @IsOptional() @IsBoolean() redispatch?: boolean
   @IsOptional() @IsIn(['FILIAL', 'CENTRO']) redispatchFrom?: 'FILIAL' | 'CENTRO'
+  @IsOptional() @nullable @IsString() @Matches(/^[A-Za-z0-9-]{1,60}$/) redispatchHubId?: string | null
 }
 
 class InternationalQuoteDto {
@@ -636,12 +637,12 @@ export class FretesController {
   @Get('redespachos')
   redispatches(@CurrentUser() user: AuthUser) {
     if (!(['fretes_cotacao', 'fretes_tabelas'] as const).some((m) => can(user.permissions, user.role.isSystem, m, 'view'))) throw new ForbiddenException('Você não tem permissão para esta ação.')
-    return this.quotes.redispatches(user.tenantId)
+    return this.quotes.redispatchView(user.tenantId)
   }
 
   @Put('redespachos')
   saveRedispatches(@CurrentUser() user: AuthUser, @Body() dto: RedispatchesDto, @ReqContext() ctx: RequestCtx) {
-    return this.quotes.saveRedispatches(user, { hub: dto.hub, list: dto.list }, ctx)
+    return this.quotes.saveRedispatches(user, { hubs: dto.hubs ?? [], list: dto.list }, ctx)
   }
 
   @Get('campanhas')

@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2Icon, ExternalLinkIcon, ImageOffIcon, Loader2Icon, PackageSearchIcon, PencilIcon, PlusIcon, SearchIcon, SendIcon, Trash2Icon, TruckIcon, UploadIcon, XIcon } from 'lucide-react'
+import { CheckCircle2Icon, DownloadIcon, ExternalLinkIcon, ImageOffIcon, Loader2Icon, PackageSearchIcon, PencilIcon, PlusIcon, SearchIcon, SendIcon, Trash2Icon, TruckIcon, UploadIcon, XIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useCloseGuard, useConfirm, isDirty } from '@/components/confirm'
@@ -20,6 +20,24 @@ import { api, errorMessage } from '@/lib/api'
 import { brl, int } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/utils'
+
+/**
+ * Planilha modelo da tabela do fornecedor (CSV com ponto e vírgula, abre no Excel): os títulos são os que o CRM
+ * reconhece sozinho na importação. Qualquer outra planilha também serve: na importação dá para escolher as colunas.
+ */
+function downloadTemplate() {
+  const rows = [
+    ['Código', 'Referência', 'Referência 2', 'Referência 3', 'Descrição', 'Marca', 'Unidade', 'Preço', 'Foto'],
+    ['ABC-123', '1R-0750', 'P551808', '', 'FILTRO DE COMBUSTÍVEL', 'MARCA', 'UN', '89,90', 'https://exemplo.com/foto.jpg'],
+  ]
+  const csv = '\ufeff' + rows.map((r) => r.map((c) => (/[;"\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(';')).join('\r\n')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'modelo-tabela-fornecedor.csv'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 5_000)
+}
 
 interface Supplier {
   id: string
@@ -703,7 +721,12 @@ function ImportTab() {
             {suppliers.data && !suppliers.data.length && <p className="text-xs text-muted-foreground">Cadastre o fornecedor na aba “Fornecedores” antes.</p>}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="tabela">Tabela (Excel ou CSV)</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="tabela">Tabela (Excel .xlsx ou CSV, até 500 mil linhas e 100 MB)</Label>
+              <button type="button" className="flex items-center gap-1 text-xs text-primary hover:underline" onClick={downloadTemplate} title="Planilha com as colunas que o CRM reconhece sozinho">
+                <DownloadIcon className="size-3.5" /> Baixar planilha modelo
+              </button>
+            </div>
             <Input
               id="tabela"
               type="file"

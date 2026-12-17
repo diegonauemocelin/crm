@@ -77,13 +77,13 @@ export class ComprasController {
   }
 
   @Post('importar/previa')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024 } }))
   preview(@CurrentUser() user: AuthUser, @UploadedFile() file: Express.Multer.File | undefined) {
     return this.svc.preview(user, file)
   }
 
   @Post('importar')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024 } }))
   importTable(@CurrentUser() user: AuthUser, @Body() dto: ImportDto, @UploadedFile() file: Express.Multer.File | undefined, @ReqContext() ctx: RequestCtx) {
     return this.svc.importTable(user, dto, file, ctx)
   }
