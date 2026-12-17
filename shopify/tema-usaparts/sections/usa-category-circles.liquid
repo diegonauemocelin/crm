@@ -5,7 +5,7 @@
         <h2 class="title h2">{{ section.settings.title | escape }}</h2>
       </div>
     {%- endif -%}
-    <ul class="usa-circles__list">
+    <ul class="usa-circles__list" style="--usa-count: {{ section.blocks.size | at_least: 1 }};">
       {%- for block in section.blocks -%}
         {%- assign c = block.settings.collection -%}
         {%- assign img = block.settings.image | default: c.featured_image -%}

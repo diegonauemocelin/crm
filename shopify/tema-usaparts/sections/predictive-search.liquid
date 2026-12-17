@@ -152,11 +152,9 @@
                         >
                       {%- endif -%}
                       <div class="predictive-search__item-content{% unless settings.predictive_search_show_vendor or settings.predictive_search_show_price %} predictive-search__item-content--centered{% endunless %}">
-                        {%- if settings.predictive_search_show_vendor -%}
+                        {%- if product.vendor != blank -%}
                           <span class="visually-hidden">{{ 'accessibility.vendor' | t }}</span>
-                          <div class="predictive-search__item-vendor caption-with-letter-spacing">
-                            {{ product.vendor }}
-                          </div>
+                          <div class="usa-brand usa-brand--small"><span>Marca</span>{{ product.vendor | escape }}</div>
                         {%- endif -%}
                         <p class="predictive-search__item-heading h5">{{ product.title | escape }}</p>
                         {%- if settings.predictive_search_show_price -%}

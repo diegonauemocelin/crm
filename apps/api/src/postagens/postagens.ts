@@ -22,9 +22,13 @@ export const CAPTION_MAX = 2200
 export const HASHTAG_MAX = 30
 /** Carrossel do Instagram e do Facebook: até 10 itens. */
 export const CAROUSEL_MAX = 10
-/** Imagem: JPEG (o Instagram só aceita JPEG) até 8 MB. Vídeo: MP4 até 64 MB (limite de envio do servidor). */
+/**
+ * Imagem: JPEG (o Instagram só aceita JPEG) até 8 MB. Vídeo: MP4/MOV até 300 MB (limite do Reels na Meta); nos Stories
+ * o vídeo vai até 100 MB (limite da Meta para Stories).
+ */
 export const IMAGE_MAX_BYTES = 8 * 1024 * 1024
-export const VIDEO_MAX_BYTES = 64 * 1024 * 1024
+export const VIDEO_MAX_BYTES = 300 * 1024 * 1024
+export const STORY_VIDEO_MAX_BYTES = 100 * 1024 * 1024
 
 /** Conta de publicação: um Instagram profissional ou uma página do Facebook (a empresa pode ter várias). */
 export interface Account {
@@ -68,6 +72,8 @@ export interface MediaInfo {
   kind: 'imagem' | 'video'
   width: number | null
   height: number | null
+  /** Tamanho em bytes (vídeo dos Stories vai até 100 MB). */
+  size?: number | null
 }
 
 export interface PostInput {
@@ -130,6 +136,7 @@ export function missingForApproval(p: CleanPost, media: MediaInfo[], now = Date.
   const images = media.length - videos
   if (p.format === 'REELS' && (videos !== 1 || images)) out.push('Reels: escolha um vídeo (só um).')
   if (p.format === 'STORIES' && media.length > 1) out.push('Stories: uma imagem ou um vídeo por postagem.')
+  if (p.format === 'STORIES' && media.some((m) => m.kind === 'video' && (m.size ?? 0) > STORY_VIDEO_MAX_BYTES)) out.push('Stories: o vídeo pode ter até 100 MB (limite da Meta para Stories). Use um vídeo menor ou publique como Reels.')
   if (p.format === 'FEED' && videos && media.length > 1) out.push('Feed: vídeo vai sozinho (o carrossel é só de imagens).')
   if (p.format !== 'STORIES' && !p.caption.trim()) out.push('Escreva a legenda.')
   if (hashtagsOf(p.caption) > HASHTAG_MAX) out.push(`O Instagram aceita até ${HASHTAG_MAX} hashtags por postagem.`)

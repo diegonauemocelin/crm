@@ -134,6 +134,10 @@ export const NAVIGATION: NavGroup[] = [
     ],
   },
   {
+    title: 'Compras',
+    items: [{ title: 'Compras (cotar peças)', to: '/compras', icon: ShoppingBagIcon, module: 'compras' }],
+  },
+  {
     title: 'Clientes',
     items: [
       { title: 'Base de leads', to: '/leads', icon: UsersRoundIcon, module: 'leads' },

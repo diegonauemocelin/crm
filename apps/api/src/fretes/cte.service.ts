@@ -24,7 +24,7 @@ import { CotacaoService, DROP_OFF_CODE, dropOffOf, type QuoteResult } from './co
 import { IntegracoesService } from './integracoes.service'
 import { confrontNfeCte, DEFAULT_NFE_TOLERANCE } from './confronto'
 import { type ReformTotals, reformCharged } from '../fiscal/reforma'
-import { autoCarrierFromCte, companyRoles, type CteData, internalRateFrom, parseCteCancel, parseCteXml, type RateLearning } from './cte'
+import { autoCarrierFromCte, companyRoles, cteUnitFilter, type CteData, internalRateFrom, parseCteCancel, parseCteXml, type RateLearning } from './cte'
 import { money } from './formula'
 import { agreementFor, agreementLabel, reconcileByAgreement } from './regras-nota'
 import { CTE_SHEET_HEADER, cteSheetRow } from './cte-planilha'
@@ -261,13 +261,25 @@ export class CteService implements OnApplicationBootstrap {
     }
   }
 
-  private scopeWhere(user: AuthUser): Prisma.FreightCteWhereInput {
+  /** CT-es que a pessoa pode ver: os das filiais dela, pela filial de origem ou pela filial que é a tomadora (paga o frete). */
+  private async scopeWhere(user: AuthUser): Promise<Prisma.FreightCteWhereInput> {
     const units = allowedUnits(user, 'fretes_cte')
-    return { tenantId: user.tenantId, ...(units ? { unitId: { in: units } } : {}) }
+    if (!units) return { tenantId: user.tenantId }
+    const docs = (await this.prisma.unit.findMany({ where: { tenantId: user.tenantId, id: { in: units } }, select: { cnpj: true } })).map((u) => u.cnpj).filter((x): x is string => !!x)
+    return { tenantId: user.tenantId, OR: [{ unitId: { in: units } }, ...(docs.length ? [{ tomadorDoc: { in: docs } }] : [])] }
+  }
+
+  /**
+   * Filtro de filial: os CT-es em que a filial é a tomadora do serviço (paga o frete). CT-e com tomador de fora (cliente
+   * ou fornecedor, FOB) fica com a filial de origem.
+   */
+  private async unitWhere(tenantId: string, unitId: string): Promise<Prisma.FreightCteWhereInput> {
+    const units = await this.prisma.unit.findMany({ where: { tenantId }, select: { id: true, cnpj: true } })
+    return cteUnitFilter(unitId, units)
   }
 
   private async find(user: AuthUser, id: string) {
-    const c = await this.prisma.freightCte.findFirst({ where: { id, ...this.scopeWhere(user) } })
+    const c = await this.prisma.freightCte.findFirst({ where: { AND: [{ id }, await this.scopeWhere(user)] } })
     if (!c) throw new NotFoundException('CT-e não encontrado.')
     return c
   }
@@ -706,7 +718,7 @@ export class CteService implements OnApplicationBootstrap {
   /** Concilia de novo todos os CT-es sem referência (depois de cadastrar ou corrigir tabelas). */
   async reprocessPending(user: AuthUser, ctx: RequestCtx) {
     assertCan(user, 'fretes_cte', 'edit')
-    const rows = await this.prisma.freightCte.findMany({ where: { ...this.scopeWhere(user), recStatus: { in: ['SEM_REFERENCIA', 'DIVERGENTE'] }, decision: null, fiscalStatus: { not: 'CANCELADO' } }, select: { id: true }, orderBy: { issuedAt: 'desc' }, take: 2000 })
+    const rows = await this.prisma.freightCte.findMany({ where: { AND: [await this.scopeWhere(user), { recStatus: { in: ['SEM_REFERENCIA', 'DIVERGENTE'] }, decision: null, fiscalStatus: { not: 'CANCELADO' } }] }, select: { id: true }, orderBy: { issuedAt: 'desc' }, take: 2000 })
     for (const r of rows) await this.reconcileOne(user, r.id)
     const still = await this.prisma.freightCte.count({ where: { id: { in: rows.map((r) => r.id) }, recStatus: { in: ['SEM_REFERENCIA', 'DIVERGENTE'] } } })
     await this.audit.byUser(user, ctx, 'frete.cte.reconciliados', 'freight_cte', undefined, { total: rows.length, semReferencia: still })
@@ -813,7 +825,7 @@ export class CteService implements OnApplicationBootstrap {
    */
   async emitters(user: AuthUser) {
     assertCan(user, 'fretes_cte', 'view')
-    const rows = await this.prisma.freightCte.groupBy({ by: ['carrierId', 'emitCnpj'], where: { AND: [this.scopeWhere(user)] }, _count: { _all: true }, _max: { emitName: true } })
+    const rows = await this.prisma.freightCte.groupBy({ by: ['carrierId', 'emitCnpj'], where: { AND: [await this.scopeWhere(user)] }, _count: { _all: true }, _max: { emitName: true } })
     const carriers = await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true, active: true } })
     const out = new Map<string, { id: string; name: string; count: number; hint: string }>()
     const cnpjFmt = (c: string) => c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
@@ -845,8 +857,8 @@ export class CteService implements OnApplicationBootstrap {
   private async cteWhere(user: AuthUser, f: CteFilters) {
     // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
     f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
-    const and: Prisma.FreightCteWhereInput[] = [this.scopeWhere(user)]
-    if (f.unitId) and.push({ unitId: f.unitId })
+    const and: Prisma.FreightCteWhereInput[] = [await this.scopeWhere(user)]
+    if (f.unitId) and.push(await this.unitWhere(user.tenantId, f.unitId))
     // Transportadoras escolhidas: as cadastradas (id) e os emitentes sem cadastro (CNPJ do emitente do CT-e).
     const carrierIds = carrierIdsOf(f.carrierId)
     const emitters = emitterCnpjsOf(f.carrierId)
@@ -1061,7 +1073,7 @@ export class CteService implements OnApplicationBootstrap {
     const since = new Date(Date.now() - days * 86_400_000)
     const rows = await this.prisma.freightCte.findMany({
       where: {
-        AND: [this.scopeWhere(user), { issuedAt: { gte: since } }, { fiscalStatus: { not: 'CANCELADO' } }, { recStatus: { in: ['CONCILIADO', 'DIVERGENTE', 'SEM_REFERENCIA'] } }, ...(f.unitId ? [{ unitId: f.unitId }] : []), ...(carrierIdsOf(f.carrierId).length ? [{ carrierId: { in: carrierIdsOf(f.carrierId) } }] : [])],
+        AND: [await this.scopeWhere(user), { issuedAt: { gte: since } }, { fiscalStatus: { not: 'CANCELADO' } }, { recStatus: { in: ['CONCILIADO', 'DIVERGENTE', 'SEM_REFERENCIA'] } }, ...(f.unitId ? [{ unitId: f.unitId }] : []), ...(carrierIdsOf(f.carrierId).length ? [{ carrierId: { in: carrierIdsOf(f.carrierId) } }] : [])],
       },
       select: { id: true, number: true, carrierId: true, emitName: true, recStatus: true, recTypes: true, total: true, expectedTotal: true, difference: true, icms: true, cityFim: true, ufFim: true, recDetail: true, recSource: true },
       orderBy: { issuedAt: 'desc' },

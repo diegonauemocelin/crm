@@ -80,6 +80,7 @@ class CarrierDto {
   @IsOptional() @nullable @IsUUID() dropOffProviderId?: string | null
   @IsOptional() @IsBoolean() reconcile?: boolean
   @IsOptional() @IsBoolean() quote?: boolean
+  @IsOptional() @IsBoolean() redispatch?: boolean
   @IsOptional() @IsBoolean() pickup?: boolean
 }
 
@@ -216,6 +217,12 @@ class CampaignsDto {
   @IsArray() @ArrayMaxSize(100) list!: unknown[]
 }
 
+class RedispatchesDto {
+  /** Centro Logístico (de onde sai o redespacho) e as opções do 1º trecho (validados no serviço: cleanRedispatches). */
+  @IsOptional() @IsObject() hub?: Record<string, unknown>
+  @IsArray() @ArrayMaxSize(100) list!: unknown[]
+}
+
 class IntegrationsDto {
   @IsOptional() @IsObject() @ValidateNested() @Type(() => BraspressDto) braspress?: BraspressDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => JadlogDto) jadlog?: JadlogDto
@@ -266,6 +273,7 @@ class TableDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) goodsTypes?: string[]
   @IsOptional() @IsString() personType?: string
   @IsOptional() @IsString() usage?: string
+  @IsOptional() @IsBoolean() redispatch?: boolean
   @IsOptional() @nullable @IsNumber() weightMin?: number | null
   @IsOptional() @nullable @IsNumber() weightMax?: number | null
   @IsOptional() @IsBoolean() weightPerVolume?: boolean
@@ -410,6 +418,7 @@ class QuoteDto {
   @IsOptional() @nullable @IsString() @MaxLength(500) expiredReason?: string | null
   @IsOptional() @IsBoolean() noInvoice?: boolean
   @ApiPropertyOptional({ enum: ['VENDA', 'COMPRA'] }) @IsOptional() @IsIn(['VENDA', 'COMPRA']) operation?: 'VENDA' | 'COMPRA'
+  @IsOptional() @IsBoolean() redispatch?: boolean
 }
 
 class InternationalQuoteDto {
@@ -621,6 +630,17 @@ export class FretesController {
   @Put('tabelas-conferidas')
   setCheckedTable(@CurrentUser() user: AuthUser, @Body() dto: CheckedTableDto, @ReqContext() ctx: RequestCtx) {
     return this.quotes.setCheckedTable(user, dto, ctx)
+  }
+
+  @Get('redespachos')
+  redispatches(@CurrentUser() user: AuthUser) {
+    if (!(['fretes_cotacao', 'fretes_tabelas'] as const).some((m) => can(user.permissions, user.role.isSystem, m, 'view'))) throw new ForbiddenException('Você não tem permissão para esta ação.')
+    return this.quotes.redispatches(user.tenantId)
+  }
+
+  @Put('redespachos')
+  saveRedispatches(@CurrentUser() user: AuthUser, @Body() dto: RedispatchesDto, @ReqContext() ctx: RequestCtx) {
+    return this.quotes.saveRedispatches(user, { hub: dto.hub, list: dto.list }, ctx)
   }
 
   @Get('campanhas')

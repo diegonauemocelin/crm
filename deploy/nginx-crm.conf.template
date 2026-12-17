@@ -7,7 +7,7 @@ server {
     server_name __DOMINIO__;
 
     server_tokens off;
-    client_max_body_size 70m;
+    client_max_body_size 310m;
 
     access_log /var/log/nginx/usaparts-crm.access.log;
     error_log  /var/log/nginx/usaparts-crm.error.log;

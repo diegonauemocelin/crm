@@ -315,21 +315,31 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
   }
 }
 
-/* Menu principal como faixa amarela de ponta a ponta (logo no centro superior, como na loja do Brasil) */
+/* Menu principal como faixa amarela de ponta a ponta, embaixo do logo (logo no centro superior ou no canto esquerdo) */
 @media screen and (min-width: 990px) {
-  .header--top-center {
+  .header--top-center,
+  .header--top-left {
     padding-bottom: 0 !important;
   }
-  .header--top-center .header__inline-menu {
+  .header--top-center .header__inline-menu,
+  .header--top-left .header__inline-menu {
     justify-self: stretch;
     margin-top: 1.2rem;
+    margin-left: 0;
     background: var(--usa-yellow);
-    box-shadow: 0 0 0 100vmax var(--usa-yellow);
-    clip-path: inset(0 -100vmax);
+    /* Fundo amarelo até as bordas da tela sem cortar os submenus (border-image não corta nem cria rolagem) */
+    border-image: conic-gradient(var(--usa-yellow) 0 0) fill 0 // 0 100vmax;
   }
-  .header--top-center .header__inline-menu > .list-menu--inline {
+  .header--top-center .header__inline-menu > .list-menu--inline,
+  .header--top-left .header__inline-menu > .list-menu--inline {
+    display: flex;
+    width: 100%;
     justify-content: space-between;
     flex-wrap: nowrap;
+  }
+  .header--top-center .header__inline-menu > .list-menu--inline > li,
+  .header--top-left .header__inline-menu > .list-menu--inline > li {
+    flex: 0 0 auto;
   }
   .header__inline-menu .list-menu--inline > li > .header__menu-item,
   .header__inline-menu .list-menu--inline > li > details > summary.header__menu-item,
@@ -478,5 +488,428 @@ body.usa-underline .collection__title.title-wrapper--self-padded-mobile .title::
   }
   .usa-carrossel__arrow--next {
     right: 0.8rem;
+  }
+}
+
+/* ---------- Listas de produtos (coleção, busca, vitrines): cada produto num quadro separado ---------- */
+.product-grid {
+  /* O Dawn calcula a largura de cada coluna por estas variáveis: mudar o espaço por elas (e não por gap) mantém as 4 colunas */
+  --grid-desktop-horizontal-spacing: 1.6rem;
+  --grid-desktop-vertical-spacing: 1.6rem;
+  --grid-mobile-horizontal-spacing: 1rem;
+  --grid-mobile-vertical-spacing: 1rem;
+}
+.product-grid .card-wrapper .card {
+  border: 1px solid #e6e6e6;
+  border-radius: 0.8rem;
+  background: #fff;
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+.product-grid .card-wrapper:hover .card {
+  border-color: var(--usa-yellow);
+  box-shadow: 0 0.6rem 1.8rem rgba(0, 0, 0, 0.1);
+}
+.product-grid .card__heading,
+.product-grid .card__heading a {
+  font-family: var(--font-heading-family);
+  font-weight: 700;
+  font-size: 1.35rem;
+  line-height: 1.35;
+  text-transform: uppercase;
+  letter-spacing: 0;
+}
+.product-grid .card__information {
+  padding-bottom: 0.4rem;
+}
+.product-grid .price {
+  font-size: 1.7rem;
+}
+.product-grid .quick-add__submit {
+  background: var(--usa-yellow);
+  color: var(--usa-dark);
+  border-radius: 0.6rem;
+  font-weight: 700;
+}
+.product-grid .quick-add__submit::after {
+  box-shadow: none;
+}
+.card__badge .badge {
+  border-radius: 0.4rem;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+/* ---------- Página do produto ---------- */
+.usa-vendor-badge--static {
+  position: static;
+  display: inline-block;
+  max-width: none;
+}
+.product__title h1 {
+  font-weight: 800;
+  text-transform: uppercase;
+  font-size: clamp(2.2rem, 2.4vw, 3rem);
+  line-height: 1.2;
+}
+.product__sku {
+  color: #6b6b6b;
+  font-size: 1.3rem;
+}
+.product .price--large .price-item {
+  font-family: var(--font-heading-family);
+  font-weight: 800;
+  font-size: 2.6rem;
+}
+.product-form__submit {
+  background: var(--usa-yellow) !important;
+  color: var(--usa-dark) !important;
+  font-weight: 800;
+  text-transform: uppercase;
+  border-radius: 0.6rem;
+}
+.product-form__submit::after {
+  box-shadow: none !important;
+}
+.shopify-payment-button__button--unbranded {
+  background: var(--usa-dark) !important;
+  color: #fff !important;
+  text-transform: uppercase;
+  font-weight: 800;
+  border-radius: 0.6rem;
+}
+.usa-wa-product {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8rem;
+  min-height: 4.6rem;
+  border: 2px solid #25d366;
+  border-radius: 0.6rem;
+  color: #1a9d4a;
+  font-family: var(--font-heading-family);
+  font-weight: 700;
+  font-size: 1.5rem;
+  text-decoration: none;
+}
+.usa-wa-product:hover {
+  background: #25d366;
+  color: #fff;
+}
+.usa-wa-product svg {
+  width: 2.2rem;
+  height: 2.2rem;
+}
+.usa-quality {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 1.2rem 1.4rem;
+  border-left: 0.4rem solid var(--usa-yellow);
+  border-radius: 0.6rem;
+  background: #fff8e8;
+  font-size: 1.3rem;
+}
+.usa-quality strong {
+  font-family: var(--font-heading-family);
+  font-size: 1.45rem;
+}
+
+/* Fotos do produto: foto grande num quadro branco, inteira, e miniaturas com borda amarela na escolhida */
+.product__media-wrapper .product__media-item .product__media,
+.product__media-wrapper .product-media-container {
+  background: #fff;
+}
+.product__media-wrapper .product__media-list .product__media-item {
+  border: 1px solid #e6e6e6;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.product__media-wrapper .product__media img {
+  object-fit: contain;
+  padding: 1.6rem;
+}
+.thumbnail-list .thumbnail {
+  border: 1px solid #e6e6e6;
+  border-radius: 0.8rem;
+  background: #fff;
+  overflow: hidden;
+}
+.thumbnail-list .thumbnail img {
+  object-fit: contain;
+  padding: 0.4rem;
+}
+.thumbnail-list .thumbnail[aria-current] {
+  border: 2px solid var(--usa-yellow);
+  box-shadow: none;
+}
+.thumbnail-list .thumbnail:hover {
+  border-color: var(--usa-yellow);
+}
+
+/* Menu amarelo: espaço para a setinha dos submenus (não fica por cima do texto) */
+@media screen and (min-width: 990px) {
+  .header__inline-menu .list-menu--inline > li > details > summary.header__menu-item,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary.header__menu-item {
+    padding-right: 2.8rem;
+  }
+  .header__inline-menu .list-menu--inline > li > details > summary .icon-caret,
+  .header__inline-menu .list-menu--inline > li > header-menu > details > summary .icon-caret {
+    right: 0.9rem;
+  }
+}
+
+/* Cards sempre alinhados: mesma altura na linha, título em até 3 linhas e preço e botão no pé do quadro */
+.product-grid .grid__item,
+.product-grid .card-wrapper {
+  height: 100%;
+}
+.product-grid .card-wrapper .card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.product-grid .card > .card__content {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.product-grid .card__content .card__information {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.product-grid .card__information .card__heading {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: calc(1.35em * 3);
+}
+.product-grid .card__information .card-information {
+  margin-top: auto;
+}
+.product-grid .card__content .quick-add {
+  margin-top: 0.8rem;
+}
+.product-grid .quick-add__submit {
+  width: 100%;
+}
+
+/* Preço com altura fixa (com ou sem preço riscado), para os botões ficarem na mesma linha */
+.product-grid .card-information {
+  min-height: 4.8rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.product-grid .price--on-sale .price__sale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.8rem;
+}
+.product-grid .price--on-sale .price__sale s,
+.product-grid .price--on-sale .price-item--regular {
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: #8a8a8a;
+}
+/* Vitrines da página inicial sem carrossel: grade de 4 colunas na largura da página */
+.collection .product-grid.grid--4-col-desktop {
+  justify-content: flex-start;
+}
+
+/* "Marca:" antes do nome da marca nos cards (quando "Fabricante" está ligado na seção) */
+
+/* Marca e código na página do produto */
+.usa-product-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.6rem;
+  margin: 0.4rem 0 0;
+  font-size: 1.4rem;
+  color: #4d4d4d;
+}
+.usa-product-meta b {
+  color: var(--usa-dark);
+}
+
+
+/* Todos os nomes do menu amarelo na mesma cor (o item da página atual vinha em outra cor) */
+@media screen and (min-width: 990px) {
+  .header--top-center .header__inline-menu .list-menu--inline > li > .header__menu-item,
+  .header--top-center .header__inline-menu .list-menu--inline > li > .header__menu-item span,
+  .header--top-center .header__inline-menu .list-menu--inline > li summary.header__menu-item,
+  .header--top-center .header__inline-menu .list-menu--inline > li summary.header__menu-item span,
+  .header--top-center .header__inline-menu .list-menu--inline > li summary .icon-caret,
+  .header--top-left .header__inline-menu .list-menu--inline > li > .header__menu-item,
+  .header--top-left .header__inline-menu .list-menu--inline > li > .header__menu-item span,
+  .header--top-left .header__inline-menu .list-menu--inline > li summary.header__menu-item,
+  .header--top-left .header__inline-menu .list-menu--inline > li summary.header__menu-item span,
+  .header--top-left .header__inline-menu .list-menu--inline > li summary .icon-caret {
+    color: var(--usa-dark) !important;
+  }
+}
+
+/* ---------- Marca em destaque em todo o site (cores do logo: preto, amarelo e branco) ---------- */
+.usa-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  align-self: flex-start;
+  width: fit-content;
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.35rem 1rem;
+  border-radius: 0.4rem;
+  background: var(--usa-dark);
+  color: #fff;
+  font-family: var(--font-heading-family);
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: 0.04rem;
+  text-transform: uppercase;
+}
+.usa-brand > span {
+  color: var(--usa-yellow);
+  font-weight: 700;
+}
+.usa-brand--small {
+  font-size: 1.05rem;
+  padding: 0.2rem 0.7rem;
+  margin: 0.2rem 0;
+}
+.usa-product-meta {
+  align-items: center;
+}
+.usa-product-meta .usa-brand {
+  margin: 0;
+  font-size: 1.35rem;
+}
+.usa-code {
+  display: inline-flex;
+  gap: 0.4rem;
+  padding: 0.35rem 1rem;
+  border: 1px solid #e6e6e6;
+  border-radius: 0.4rem;
+  background: #fafafa;
+}
+/* O tema pinta os textos do card com a cor do esquema (escuro); a marca fica branca sobre o preto */
+.card-information > .usa-brand,
+.predictive-search__item-content > .usa-brand,
+.cart-item__details > .usa-brand {
+  color: #fff;
+}
+.card-information > .usa-brand > span,
+.predictive-search__item-content > .usa-brand > span,
+.cart-item__details > .usa-brand > span {
+  color: var(--usa-yellow);
+}
+
+/* Mesma largura das vitrines de produtos (as seções da Usaparts usam a margem lateral do tema) */
+@media screen and (min-width: 750px) {
+  .usa-benefits__grid,
+  .usa-brands__list,
+  .usa-circles__list {
+    padding-left: 5rem;
+    padding-right: 5rem;
+  }
+}
+
+/* Categorias em círculo ocupando a largura toda das vitrines (uma coluna por categoria, círculos maiores) */
+@media screen and (min-width: 750px) {
+  .usa-circles__list {
+    display: grid;
+    grid-template-columns: repeat(var(--usa-count, 6), minmax(0, 1fr));
+    gap: 1.6rem;
+    justify-content: stretch;
+  }
+  .usa-circles__item a {
+    width: 100%;
+  }
+  .usa-circles__img {
+    width: min(17rem, 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+  .usa-circles__item a {
+    font-size: 1.5rem;
+  }
+}
+
+/* Selo de qualidade nas cores do logo (preto, amarelo e branco), igual à etiqueta da marca */
+.usa-quality {
+  border-left: 0.5rem solid var(--usa-yellow);
+  background: var(--usa-dark);
+  color: #fff;
+}
+.usa-quality strong {
+  color: var(--usa-yellow);
+  text-transform: uppercase;
+  letter-spacing: 0.03rem;
+}
+.usa-quality span {
+  color: #e6e6e6;
+}
+
+/* Celular: categorias em círculo em grade de 3 por linha (no computador continua como está) */
+@media screen and (max-width: 749px) {
+  .usa-circles__list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.6rem 1rem;
+    overflow: visible;
+    padding: 0 1.5rem;
+  }
+  .usa-circles__item a {
+    width: 100%;
+    font-size: 1.3rem;
+  }
+  .usa-circles__img {
+    width: min(9.5rem, 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+
+/* Submenu do menu amarelo igual ao site do Brasil: painel escuro, cantos arredondados, linhas em 2 colunas */
+@media screen and (min-width: 990px) {
+  .header__inline-menu .list-menu--inline > li > header-menu > details > .header__submenu.list-menu--disclosure,
+  .header__inline-menu .list-menu--inline > li > details > .header__submenu.list-menu--disclosure {
+    background: #333333;
+    border: 0;
+    border-radius: 0.8rem;
+    box-shadow: 0 1rem 2.4rem rgba(0, 0, 0, 0.35);
+    padding: 1.8rem 1.6rem;
+    width: max-content;
+    min-width: 22rem;
+    max-width: 60rem;
+    columns: 2;
+    column-gap: 4rem;
+    top: 100%;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure > li {
+    break-inside: avoid;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item,
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item span,
+  .header__inline-menu .header__submenu.list-menu--disclosure .icon-caret {
+    color: #ffffff !important;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item {
+    font-size: 1.5rem;
+    padding: 0.5rem 0;
+    white-space: nowrap;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item:hover,
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__menu-item:hover span {
+    color: var(--usa-yellow) !important;
+    text-decoration: none;
+  }
+  .header__inline-menu .header__submenu.list-menu--disclosure .header__submenu {
+    background: rgba(255, 255, 255, 0.06);
+    margin: 0.4rem 0;
+    padding: 0.4rem 1rem;
+    border-radius: 0.4rem;
   }
 }

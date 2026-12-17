@@ -1,0 +1,215 @@
+{%- comment -%}
+  Carrusel de marcas Usaparts: fondo oscuro, logos en círculos blancos, flechas y avance automático.
+{%- endcomment -%}
+<style>
+  #UsaMarcas-{{ section.id }} {
+    background: {{ section.settings.bg }};
+    padding: {{ section.settings.padding_top }}px 0 {{ section.settings.padding_bottom }}px;
+  }
+  .usa-marcas__title {
+    color: {{ section.settings.title_color }};
+    text-align: center;
+    margin: 0 0 3.2rem;
+    position: relative;
+    padding-bottom: 1.2rem;
+  }
+  .usa-marcas__title::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 5.6rem;
+    height: 3px;
+    transform: translateX(-50%);
+    background: #ffab0f;
+    border-radius: 2px;
+  }
+  .usa-marcas__wrap { position: relative; }
+  .usa-marcas__track {
+    display: flex;
+    gap: 2.4rem;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+    padding: 0.4rem 0.2rem;
+  }
+  .usa-marcas__track::-webkit-scrollbar { display: none; }
+  .usa-marcas__item {
+    flex: 0 0 calc((100% - 2 * 2.4rem) / 3);
+    scroll-snap-align: start;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  @media screen and (min-width: 750px) {
+    .usa-marcas__item { flex-basis: calc((100% - 5 * 2.4rem) / 6); }
+  }
+  @media screen and (min-width: 1200px) {
+    .usa-marcas__item { flex-basis: calc((100% - ({{ section.settings.per_row }} - 1) * 2.4rem) / {{ section.settings.per_row }}); }
+  }
+  .usa-marcas__circle {
+    width: 100%;
+    max-width: 13rem;
+    height: auto;
+    flex: 0 0 auto;
+    align-self: center;
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    background: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16%;
+    box-sizing: border-box;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    text-decoration: none;
+    color: #1e1e1e;
+    font-weight: 700;
+    font-size: 1.4rem;
+    text-align: center;
+    line-height: 1.2;
+  }
+  a.usa-marcas__circle:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 0 0 3px #ffab0f;
+  }
+  .usa-marcas__circle--fill { padding: 0; overflow: hidden; }
+  .usa-marcas__circle--fill img { object-fit: cover !important; }
+  .usa-marcas__circle img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .usa-marcas__arrow {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3.6rem;
+    height: 3.6rem;
+    border-radius: 50%;
+    border: 0;
+    background: #ffab0f;
+    color: #1e1e1e;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  }
+  .usa-marcas__arrow svg { width: 1.6rem; height: 1.6rem; }
+  .usa-marcas__arrow--prev { left: -1.8rem; }
+  .usa-marcas__arrow--next { right: -1.8rem; }
+  @media screen and (max-width: 749px) {
+    .usa-marcas__track { padding: 0.4rem 2.6rem; scroll-padding: 0 2.6rem; }
+    .usa-marcas__arrow { width: 3rem; height: 3rem; }
+    .usa-marcas__arrow--prev { left: -0.8rem; }
+    .usa-marcas__arrow--next { right: -0.8rem; }
+  }
+</style>
+
+<div id="UsaMarcas-{{ section.id }}" class="usa-marcas">
+  <div class="page-width">
+    {%- if section.settings.title != blank -%}
+      <h2 class="usa-marcas__title h2">{{ section.settings.title | escape }}</h2>
+    {%- endif -%}
+    <div class="usa-marcas__wrap">
+      <button type="button" class="usa-marcas__arrow usa-marcas__arrow--prev" aria-label="Anterior">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="usa-marcas__track" tabindex="0">
+        {%- for block in section.blocks -%}
+          <div class="usa-marcas__item" {{ block.shopify_attributes }}>
+            {%- capture inner -%}
+              {%- if block.settings.logo != blank -%}
+                {{ block.settings.logo | image_url: width: 300 | image_tag: loading: 'lazy', alt: block.settings.name, widths: '150, 300' }}
+              {%- else -%}
+                {{ block.settings.name | escape }}
+              {%- endif -%}
+            {%- endcapture -%}
+            {%- if block.settings.link != blank -%}
+              <a class="usa-marcas__circle{% if block.settings.fill and block.settings.logo != blank %} usa-marcas__circle--fill{% endif %}" href="{{ block.settings.link }}" title="{{ block.settings.name | escape }}">{{ inner }}</a>
+            {%- else -%}
+              <div class="usa-marcas__circle{% if block.settings.fill and block.settings.logo != blank %} usa-marcas__circle--fill{% endif %}" title="{{ block.settings.name | escape }}">{{ inner }}</div>
+            {%- endif -%}
+          </div>
+        {%- endfor -%}
+      </div>
+      <button type="button" class="usa-marcas__arrow usa-marcas__arrow--next" aria-label="Siguiente">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var root = document.getElementById('UsaMarcas-{{ section.id }}');
+    if (!root) return;
+    var track = root.querySelector('.usa-marcas__track');
+    function step() {
+      var item = track.querySelector('.usa-marcas__item');
+      return item ? item.getBoundingClientRect().width + 24 : track.clientWidth;
+    }
+    function go(dir) {
+      var end = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+      if (dir > 0 && end) { track.scrollTo({ left: 0 }); return; }
+      if (dir < 0 && track.scrollLeft <= 4) { track.scrollTo({ left: track.scrollWidth }); return; }
+      track.scrollBy({ left: dir * step() });
+    }
+    root.querySelector('.usa-marcas__arrow--prev').addEventListener('click', function () { go(-1); });
+    root.querySelector('.usa-marcas__arrow--next').addEventListener('click', function () { go(1); });
+    var secs = {{ section.settings.autoplay_seconds }};
+    if (secs > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      var timer = setInterval(function () { go(1); }, secs * 1000);
+      root.addEventListener('mouseenter', function () { clearInterval(timer); });
+      root.addEventListener('mouseleave', function () { clearInterval(timer); timer = setInterval(function () { go(1); }, secs * 1000); });
+    }
+  })();
+</script>
+
+{% schema %}
+{
+  "name": "Carrossel de marcas",
+  "tag": "section",
+  "class": "section",
+  "settings": [
+    { "type": "text", "id": "title", "label": "Título", "default": "Las mejores marcas están aquí" },
+    { "type": "color", "id": "bg", "label": "Cor de fundo", "default": "#1E1E1E" },
+    { "type": "color", "id": "title_color", "label": "Cor do título", "default": "#FFFFFF" },
+    { "type": "range", "id": "per_row", "min": 5, "max": 10, "step": 1, "label": "Logos por linha (computador)", "default": 8 },
+    { "type": "range", "id": "autoplay_seconds", "min": 0, "max": 10, "step": 1, "unit": "s", "label": "Avançar sozinho a cada (0 = não)", "default": 3 },
+    { "type": "range", "id": "padding_top", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Espaço acima", "default": 48 },
+    { "type": "range", "id": "padding_bottom", "min": 0, "max": 100, "step": 4, "unit": "px", "label": "Espaço abaixo", "default": 56 }
+  ],
+  "blocks": [
+    {
+      "type": "marca",
+      "name": "Marca",
+      "settings": [
+        { "type": "text", "id": "name", "label": "Nome da marca", "default": "Marca" },
+        { "type": "image_picker", "id": "logo", "label": "Logo" },
+        { "type": "checkbox", "id": "fill", "label": "Imagem preenche o círculo", "info": "Ligue quando a imagem já tem fundo próprio (quadrada com cor). Desligado: logo com fundo transparente fica centralizado.", "default": false },
+        { "type": "url", "id": "link", "label": "Link (coleção da marca)" }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "Carrossel de marcas",
+      "blocks": [
+        { "type": "marca", "settings": { "name": "Usaparts" } },
+        { "type": "marca", "settings": { "name": "Ousima" } },
+        { "type": "marca", "settings": { "name": "Fleetguard" } },
+        { "type": "marca", "settings": { "name": "Handok Hydraulic" } },
+        { "type": "marca", "settings": { "name": "DAP" } },
+        { "type": "marca", "settings": { "name": "Wega" } },
+        { "type": "marca", "settings": { "name": "Ishino" } },
+        { "type": "marca", "settings": { "name": "USA-IMP" } },
+        { "type": "marca", "settings": { "name": "Continental" } }
+      ]
+    }
+  ]
+}
+{% endschema %}

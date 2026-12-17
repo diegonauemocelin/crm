@@ -55,6 +55,7 @@ interface Carrier {
   reconcile?: boolean
   /** false: não entra na cotação de frete. */
   quote?: boolean
+  redispatch?: boolean
   /** false: não faz coleta na empresa (fora de Agendar coletas e do painel da TV). */
   pickup?: boolean
   /** Cadastrada sozinha pelo CT-e. */
@@ -206,8 +207,8 @@ function CarrierList() {
                     )}
                   </p>
                   <p className="text-xs text-muted-foreground">{c.legalName}</p>
-                  {(c.kind ?? 'TRANSPORTADORA') === 'TRANSPORTADORA' && (c.quote === false || c.pickup === false || c.reconcile === false) && (
-                    <p className="text-[11px] text-muted-foreground">{[c.quote === false && 'fora da cotação', c.pickup === false && 'sem coleta', c.reconcile === false && 'não concilia'].filter(Boolean).join(' · ')}</p>
+                  {(c.kind ?? 'TRANSPORTADORA') === 'TRANSPORTADORA' && (c.quote === false || c.redispatch || c.pickup === false || c.reconcile === false) && (
+                    <p className="text-[11px] text-muted-foreground">{[c.quote === false && 'fora da cotação', c.redispatch && 'faz redespacho', c.pickup === false && 'sem coleta', c.reconcile === false && 'não concilia'].filter(Boolean).join(' · ')}</p>
                   )}
                 </TableCell>
                 <TableCell className="text-sm tabular-nums">{formatCnpj(c.cnpj)}</TableCell>
@@ -338,6 +339,7 @@ function CarrierSheet({ carrier, onClose }: { carrier: Carrier | null; onClose: 
     pickupCountsRequired: carrier?.pickupCountsRequired ?? false,
     reconcile: carrier?.reconcile ?? true,
     quote: carrier?.quote ?? true,
+    redispatch: carrier?.redispatch ?? false,
     pickup: carrier?.pickup ?? true,
     dropOffCost: carrier?.dropOffCost ? String(carrier.dropOffCost).replace('.', ',') : '',
     dropOffProviderId: carrier?.dropOffProviderId ?? '',
@@ -493,7 +495,8 @@ function CarrierSheet({ carrier, onClose }: { carrier: Carrier | null; onClose: 
                 {carrier?.autoCreated && <p className="rounded bg-sky-500/10 px-2 py-1 text-xs text-sky-800 dark:text-sky-200">Cadastrada automaticamente pelo CT-e (nome, CNPJ e filial). Entrou desligada: marque o que ela deve fazer.</p>}
                 {(
                   [
-                    ['quote', 'Aparece na cotação de frete', 'Com tabela cadastrada (ou cotação online), entra nas cotações. Desmarcado: fica só no cadastro.'],
+                    ['quote', 'Frete saindo da Usaparts (aparece na cotação de frete)', 'Com tabela cadastrada (coleta na unidade) ou cotação online, entra nas cotações. Desmarcado: fica só no cadastro.'],
+                    ['redispatch', 'Faz redespacho (saindo do Centro Logístico SP)', 'Entra no 2º trecho das cotações com redespacho, pelas tabelas dela marcadas como "Tabela de redespacho".'],
                     ['pickup', 'Faz coleta na empresa', 'Aparece em Agendar coletas e no painel da TV (com os horários de coleta).'],
                     ['reconcile', 'Concilia os CT-es', 'Os CT-es dela são conferidos com a tabela ou a cotação. Desmarcado (ex.: frete de marketplace, cobrado pela plataforma): ficam como "Fora da conciliação".'],
                   ] as const

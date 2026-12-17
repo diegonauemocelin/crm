@@ -8,7 +8,7 @@ import { Can, EmptyState, ErrorState, formatDateTime, PageHeader, RequirePermiss
 import { CaptionCheckPanel, ReelsDialog, splitKeywords } from '@/components/postagens/conteudo'
 import { type Account, AccountPicker, AccountsTab, type InstagramLoginConfig, MetricsTab, NetBadge } from '@/components/postagens/contas'
 import { type Frame } from '@/components/postagens/imagem'
-import { LibraryTab, MediaPicker, mediaSrc, Thumb, useMediaLibrary } from '@/components/postagens/midias'
+import { LibraryTab, MediaPicker, mediaSrc, PostPreviewMedia, useMediaLibrary } from '@/components/postagens/midias'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -548,9 +548,12 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
             {media.length > 0 && (
               <div className="space-y-1.5">
                 <Label>Prévia</Label>
-                <div className="flex gap-3 overflow-x-auto rounded-lg border bg-muted/30 p-3">
-                  <div className={cn('shrink-0 overflow-hidden rounded-md bg-black', f.format === 'FEED' ? 'w-56' : 'w-40')}>
-                    <Thumb m={media[0]!} className={cn('w-full', f.format === 'FEED' ? 'aspect-square' : 'aspect-[9/16]')} />
+                <p className="text-xs text-muted-foreground">Como sai na rede: a imagem inteira, no formato em que será publicada{media.length > 1 ? ` (carrossel com ${media.length} itens: arraste para ver)` : ''}.</p>
+                <div className="flex items-start gap-3 overflow-x-auto rounded-lg border bg-muted/30 p-3">
+                  <div className="flex shrink-0 snap-x gap-2">
+                    {(f.format === 'FEED' ? media : media.slice(0, 1)).map((m) => (
+                      <PostPreviewMedia key={m.id} m={m} format={f.format} />
+                    ))}
                   </div>
                   <p className="line-clamp-[12] text-sm whitespace-pre-wrap">{f.caption || <span className="text-muted-foreground">Sem legenda</span>}</p>
                 </div>

@@ -50,6 +50,7 @@ export interface FreightTable {
   weightMin: number | null
   weightMax: number | null
   weightPerVolume?: boolean
+  redispatch?: boolean
   valueMin: number | null
   valueMax: number | null
   loadType: string
@@ -787,6 +788,7 @@ function TableForm({ table }: { table?: TableDetail }) {
     weightMin: fmtNum(table?.weightMin ?? null),
     weightMax: fmtNum(table?.weightMax ?? null),
     weightPerVolume: table?.weightPerVolume === true,
+    redispatch: table?.redispatch === true,
     valueMin: fmtNum(table?.valueMin ?? null, 2),
     valueMax: fmtNum(table?.valueMax ?? null, 2),
     loadType: table?.loadType ?? 'FRACIONADA',
@@ -944,6 +946,13 @@ function TableForm({ table }: { table?: TableDetail }) {
                   </SelectContent>
                 </Select>
               </div>
+              <label className="flex items-start gap-2 text-sm md:col-span-2">
+                <input type="checkbox" className="mt-1" checked={f.redispatch} onChange={(e) => set('redispatch', e.target.checked)} />
+                <span>
+                  <span className="font-medium">Tabela de redespacho (saindo do Centro Logístico SP)</span>
+                  <span className="block text-xs text-muted-foreground">Só entra no 2º trecho das cotações com redespacho. Fica fora da cotação normal e da conciliação das filiais.</span>
+                </span>
+              </label>
               <div className="space-y-1.5">
                 <Label htmlFor="t-usage">Utilizada em *</Label>
                 <Select value={f.usage} onValueChange={(v) => set('usage', v)}>

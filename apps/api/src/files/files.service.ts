@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { env } from '../config/env'
@@ -44,6 +44,33 @@ export class FilesService {
     await mkdir(resolve(env.uploadDir, tenantId), { recursive: true })
     await writeFile(resolve(env.uploadDir, relative), buffer, { mode: 0o644 })
     return this.prisma.fileAsset.create({ data: { id, tenantId, kind, mime: mime.slice(0, 120), size: buffer.length, path: relative, isPublic: false } })
+  }
+
+  /** Guarda um arquivo grande já gravado em disco (upload direto para o disco, ex.: vídeo das postagens). Nunca público. */
+  async saveTempFile(tenantId: string, kind: string, tmpPath: string, size: number, mime: string, ext: string) {
+    const id = randomUUID()
+    const safeExt = /^[a-z0-9]{1,5}$/.test(ext) ? ext : 'bin'
+    const relative = join(tenantId, `${id}.${safeExt}`)
+    await mkdir(resolve(env.uploadDir, tenantId), { recursive: true })
+    const dest = resolve(env.uploadDir, relative)
+    try {
+      await rename(tmpPath, dest)
+    } catch {
+      // Outra partição: copia e apaga o temporário.
+      await copyFile(tmpPath, dest)
+      await rm(tmpPath, { force: true })
+    }
+    return this.prisma.fileAsset.create({ data: { id, tenantId, kind, mime: mime.slice(0, 120), size, path: relative, isPublic: false } })
+  }
+
+  /** Caminho do arquivo no disco (para enviar em partes, sem carregar tudo na memória). */
+  async pathOf(id: string) {
+    const asset = await this.prisma.fileAsset.findUnique({ where: { id } })
+    if (!asset) throw new NotFoundException()
+    const base = resolve(env.uploadDir)
+    const full = resolve(base, asset.path)
+    if (!full.startsWith(base)) throw new NotFoundException()
+    return { asset, full }
   }
 
   /** Apaga o arquivo e o registro (quem chama confere se pode). */

@@ -111,6 +111,10 @@ model Tenant {
   orders               EcommerceOrder[]
   products             StoreProduct[]
   shopifyProducts      ShopifyProduct[]
+  purchaseSuppliers    PurchaseSupplier[]
+  purchaseItems        PurchaseItem[]
+  purchaseImports      PurchaseImport[]
+  purchaseQuotes       PurchaseQuote[]
   forms                CaptureForm[]
   popups               CapturePopup[]
   whatsapps            CaptureWhatsapp[]
@@ -2897,6 +2901,8 @@ model FreightCarrier {
   reconcile              Boolean   @default(true)
   /// false: não entra na cotação de frete (só fica cadastrada, ex.: transportadora que veio pelo CT-e).
   quote                  Boolean   @default(true)
+  /// Faz redespacho: leva do Centro Logístico SP até o destino, pela tabela de redespacho dela.
+  redispatch             Boolean   @default(false)
   /// false: não faz coleta na empresa (fora de Agendar coletas e do painel de TV).
   pickup                 Boolean   @default(true)
   /// Cadastrada sozinha pelo CT-e (nome, CNPJ e filial); a empresa configura depois.
@@ -2932,6 +2938,8 @@ model FreightTable {
   validTo            DateTime @db.Date
   /// Filiais de origem onde vale. Vazio = todas.
   unitIds            String[] @default([]) @db.Uuid
+  /// Tabela de redespacho: sai do Centro Logístico SP (não entra na cotação normal nem na conciliação das filiais).
+  redispatch         Boolean  @default(false)
   goodsTypes         String[] @default([])
   /// AMBOS | PF | PJ
   personType         String   @default("AMBOS")
@@ -4911,4 +4919,105 @@ model ReactivationSendItem {
 
   @@index([sendId, status])
   @@map("reactivation_send_items")
+}
+
+/// Compras: fornecedor das peças (quem recebe as cotações pelo WhatsApp).
+model PurchaseSupplier {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  name        String
+  /// CNPJ (só números).
+  document    String?
+  contactName String?
+  /// WhatsApp do vendedor do fornecedor (só números, com o 55).
+  phone       String?
+  email       String?
+  city        String?
+  notes       String?
+  active      Boolean   @default(true)
+  /// Itens da última tabela importada e quando.
+  itemCount   Int       @default(0)
+  importedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id])
+  items   PurchaseItem[]
+  imports PurchaseImport[]
+  quotes  PurchaseQuote[]
+
+  @@index([tenantId, name])
+  @@map("purchase_suppliers")
+}
+
+/// Compras: peça da tabela do fornecedor (código dele, referências, descrição, marca, preço e foto).
+model PurchaseItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  supplierId String   @db.Uuid
+  /// Código do fornecedor, como veio.
+  code       String
+  /// Código sem pontuação (maiúsculo), para não duplicar e para achar a peça.
+  codeKey    String
+  /// Códigos de referência (original/OEM, fábrica...), como vieram.
+  refs       String[] @default([])
+  /// Código + referências sem pontuação (maiúsculo), para achar a peça e ligar à Magazord e à Tcar.
+  keys       String[] @default([])
+  name       String
+  brand      String?
+  unit       String?
+  price      Decimal? @db.Decimal(14, 2)
+  photoUrl   String?
+  /// Texto sem acentos (nome, marca, códigos) para a busca.
+  searchText String
+  importId   String?  @db.Uuid
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id])
+  supplier PurchaseSupplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, codeKey])
+  @@index([tenantId])
+  @@index([keys], type: Gin)
+  @@map("purchase_items")
+}
+
+/// Compras: importação da tabela de um fornecedor (histórico).
+model PurchaseImport {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  supplierId    String   @db.Uuid
+  fileName      String
+  rows          Int      @default(0)
+  created       Int      @default(0)
+  updated       Int      @default(0)
+  removed       Int      @default(0)
+  createdByName String
+  createdAt     DateTime @default(now())
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id])
+  supplier PurchaseSupplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("purchase_imports")
+}
+
+/// Compras: cotação enviada a um fornecedor pelo WhatsApp (o texto e as peças).
+model PurchaseQuote {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  supplierId    String   @db.Uuid
+  /// [{ itemId, code, name, refs, qty, price }]
+  items         Json
+  text          String
+  createdById   String   @db.Uuid
+  createdByName String
+  createdAt     DateTime @default(now())
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id])
+  supplier PurchaseSupplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("purchase_quotes")
 }

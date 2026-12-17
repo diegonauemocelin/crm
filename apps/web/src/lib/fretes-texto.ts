@@ -4,6 +4,8 @@ export interface CarrierTextInput {
   senderName: string | null
   seller?: string | null
   quoteNumber?: string | null
+  /** Número da cotação de frete do CRM (aparece no texto para a transportadora responder citando). */
+  internalCode?: number | string | null
   recipientDoc: string | null
   cargoValue: number | null
   payer?: 'CIF' | 'FOB'
@@ -31,6 +33,7 @@ export function carrierQuoteText(d: CarrierTextInput) {
   const extra = [d.seller && `Vendedor ${d.seller}`, d.quoteNumber && `Orçamento ${d.quoteNumber}`].filter(Boolean).join(' · ')
   const zip = digits(d.destZip)
   return [
+    ...(d.internalCode ? [`✅ Cotação nº ${d.internalCode}`] : []),
     `✅ CNPJ/CPF do REMETENTE: ${fmtDoc(d.senderDoc)} ${d.senderName ?? ''}${extra ? ` (${extra})` : ''}`.trim(),
     `✅ DESTINATÁRIO CNPJ/CPF: ${fmtDoc(d.recipientDoc)}`,
     `✅ Valor da nota fiscal: ${d.cargoValue !== null ? `R$ ${d.cargoValue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}`,

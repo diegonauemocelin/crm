@@ -1,0 +1,40 @@
+{
+  "sections": {
+    "main": {
+      "type": "usa-pagina",
+      "blocks": {
+        "b0": {
+          "type": "titulo",
+          "settings": {
+            "text": "Contáctenos"
+          }
+        },
+        "b1": {
+          "type": "texto",
+          "settings": {
+            "text": "<p>Utilice el formulario a continuación para comunicarse con nuestro equipo. Puede consultar cualquier duda sobre la tienda, los repuestos y sus compras.</p>"
+          }
+        },
+        "b2": {
+          "type": "formulario",
+          "settings": {}
+        }
+      },
+      "block_order": [
+        "b0",
+        "b1",
+        "b2"
+      ],
+      "settings": {
+        "menu": "footer",
+        "menu_title": "Navegue por las páginas",
+        "color_scheme": "scheme-1",
+        "padding_top": 40,
+        "padding_bottom": 52
+      }
+    }
+  },
+  "order": [
+    "main"
+  ]
+}
