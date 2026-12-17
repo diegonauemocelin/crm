@@ -777,30 +777,33 @@ model EcommerceCart {
 
 /// Pedido da loja virtual (Magazord). Alimenta a última venda do lead e, depois, a atribuição de receita.
 model EcommerceOrder {
-  id          String    @id @default(uuid()) @db.Uuid
-  tenantId    String    @db.Uuid
-  externalId  String
-  code        String
-  leadId      String?   @db.Uuid
-  customerId  String?
-  orderedAt   DateTime
-  total       Decimal   @db.Decimal(12, 2)
-  statusCode  Int
-  statusName  String
+  id                 String    @id @default(uuid()) @db.Uuid
+  tenantId           String    @db.Uuid
+  externalId         String
+  code               String
+  leadId             String?   @db.Uuid
+  customerId         String?
+  orderedAt          DateTime
+  total              Decimal   @db.Decimal(12, 2)
+  statusCode         Int
+  statusName         String
   /// pago (aprovado, faturado, enviado, entregue), pendente ou cancelado.
-  statusGroup String
-  payment     String?
+  statusGroup        String
+  payment            String?
   /// Canal de venda: Site, nome do marketplace (ex.: Mercado Livre), Manual ou PDV.
-  channel     String?
+  channel            String?
   /// Itens e canal lidos do detalhe do pedido (vazio = ainda não buscado).
-  itemsAt     DateTime?
+  itemsAt            DateTime?
   /// Estado (UF) e cidade de entrega lidos do pedido; pedido de marketplace costuma vir sem cliente cadastrado.
-  state       String?   @db.Char(2)
-  city        String?
+  state              String?   @db.Char(2)
+  city               String?
   /// Endereço de entrega já procurado no detalhe do pedido (vazio = ainda não).
-  addressAt   DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  addressAt          DateTime?
+  /// Número do pedido no marketplace (Mercado Livre: "Identificador" do pedido na Magazord) e quando foi procurado.
+  marketplaceOrderId String?
+  marketplaceAt      DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   tenant        Tenant               @relation(fields: [tenantId], references: [id])
   lead          Lead?                @relation(fields: [leadId], references: [id], onDelete: SetNull)
@@ -3302,6 +3305,8 @@ model FreightShipment {
   trackingAt         DateTime?
   trackingLast       String?
   trackingCarrier    String?
+  /// Envio do Mercado Livre (shipment) achado pelo pedido da loja virtual da nota: o rastreio vem da API do Mercado Livre.
+  mlShipmentId       String?
   notes              String?
   /// Conferência de frete (nota × CT-e × tabela): OK | DIVERGENTE, causa (AUDIT_CAUSES), observação, quem e quando.
   auditStatus        String?

@@ -11,7 +11,7 @@ import { env } from '../config/env'
 import { MailService } from '../settings/mail.service'
 import { SettingsService } from '../settings/settings.service'
 import type { SeoFields } from './seo'
-import { absoluteUrl, type CartItem, cartEmailItems, cartItems, cleanBaseUrl, cleanHttpsBase, type CustomerData, customerFrom, DEFAULT_CART_MESSAGE, type MagazordPessoa, type MzSiteProduct, mzDateTime, orderGroup, parseMzDate, PRODUCTS_MAX_ATTEMPTS, orderAddress, orderChannel, orderLines, productFrom, measuresFrom, seoFromMagazord, seoToMagazord, type MzPage, type MzProductDetail, productsDue, shrinkError, spDay } from './magazord'
+import { absoluteUrl, type CartItem, cartEmailItems, cartItems, cleanBaseUrl, cleanHttpsBase, type CustomerData, customerFrom, DEFAULT_CART_MESSAGE, type MagazordPessoa, type MzSiteProduct, mzDateTime, orderGroup, parseMzDate, PRODUCTS_MAX_ATTEMPTS, mlOrderIdOf, orderAddress, orderChannel, orderLines, productFrom, measuresFrom, seoFromMagazord, seoToMagazord, type MzPage, type MzProductDetail, productsDue, shrinkError, spDay } from './magazord'
 
 export interface MagazordSettings {
   enabled: boolean
@@ -564,7 +564,15 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
    */
   private async syncOrderItems(tenantId: string, s: MagazordSettings) {
     // Também os pedidos do último ano ainda sem o endereço de entrega procurado (estado para o mapa de vendas).
-    const pendingWhere = { tenantId, OR: [{ itemsAt: null }, { addressAt: null, orderedAt: { gte: new Date(Date.now() - ADDRESS_BACKFILL_DAYS * 86_400_000) } }] }
+    // E os do Mercado Livre dos últimos 90 dias sem o número do pedido de lá (rastreio do envio nos Fretes).
+    const pendingWhere = {
+      tenantId,
+      OR: [
+        { itemsAt: null },
+        { addressAt: null, orderedAt: { gte: new Date(Date.now() - ADDRESS_BACKFILL_DAYS * 86_400_000) } },
+        { marketplaceAt: null, channel: { contains: 'Mercado', mode: 'insensitive' as const }, orderedAt: { gte: new Date(Date.now() - 90 * 86_400_000) } },
+      ],
+    }
     const todo = await this.prisma.ecommerceOrder.findMany({ where: pendingWhere, orderBy: { orderedAt: 'desc' }, take: 300, select: { id: true, code: true } })
     let error: string | null = null
     let noAddressLogged = false
@@ -580,12 +588,12 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
         await this.prisma.$transaction([
           this.prisma.ecommerceOrderItem.deleteMany({ where: { orderId: o.id } }),
           this.prisma.ecommerceOrderItem.createMany({ data: lines.map((l) => ({ tenantId, orderId: o.id, ...l })) }),
-          this.prisma.ecommerceOrder.update({ where: { id: o.id }, data: { itemsAt: new Date(), channel: orderChannel(d), addressAt: new Date(), ...addressData(d) } }),
+          this.prisma.ecommerceOrder.update({ where: { id: o.id }, data: { itemsAt: new Date(), channel: orderChannel(d), addressAt: new Date(), ...addressData(d), marketplaceOrderId: mlOrderIdOf(d), marketplaceAt: new Date() } }),
         ])
       } catch (err) {
         const msg = (err as Error).message
         // Pedido que a Magazord não acha mais: marca como lido (sem itens) para não tentar para sempre.
-        if (/respondeu 404/.test(msg)) await this.prisma.ecommerceOrder.update({ where: { id: o.id }, data: { itemsAt: new Date(), addressAt: new Date() } })
+        if (/respondeu 404/.test(msg)) await this.prisma.ecommerceOrder.update({ where: { id: o.id }, data: { itemsAt: new Date(), addressAt: new Date(), marketplaceAt: new Date() } })
         else {
           error = `Pedido ${o.code}: ${msg}`.slice(0, 300)
           break
