@@ -60,6 +60,24 @@ export function Thumb({ m, className }: { m: Pick<Media, 'id' | 'kind' | 'name'>
   )
 }
 
+/**
+ * Prévia fiel ao que sai na rede: a imagem inteira, sem cortar. Feed: no formato da própria imagem (o Instagram aceita
+ * de 4:5 a 1,91:1). Stories e Reels: tela 9:16; mídia em outro formato aparece inteira, com faixas pretas, como no app.
+ */
+export function PostPreviewMedia({ m, format }: { m: Pick<Media, 'id' | 'kind' | 'name' | 'width' | 'height'>; format: string }) {
+  const tall = format === 'STORIES' || format === 'REELS' || (format === 'FEED' && m.kind === 'video' && !(m.width && m.height))
+  const ratio = tall ? 9 / 16 : m.width && m.height ? Math.min(1.91, Math.max(0.8, m.width / m.height)) : 1
+  return (
+    <div className={cn('relative shrink-0 overflow-hidden rounded-md bg-black', tall ? 'w-48' : ratio >= 1 ? 'w-72' : 'w-60')} style={{ aspectRatio: String(ratio) }}>
+      {m.kind === 'video' ? (
+        <video src={mediaSrc(m.id)} controls playsInline preload="metadata" className="absolute inset-0 size-full object-contain" />
+      ) : (
+        <img src={mediaSrc(m.id)} alt={m.name} className="absolute inset-0 size-full object-contain" />
+      )}
+    </div>
+  )
+}
+
 // ---------- Arte (enquadrar foto, texto e marca) ----------
 
 type Source = { kind: 'arquivo'; blob: Blob; name: string } | { kind: 'url'; url: string; name: string; source: string } | null
@@ -433,7 +451,7 @@ export function useVideoUpload(onSaved?: (m: Media) => void) {
         const f = e.target.files?.[0]
         e.target.value = ''
         if (!f) return
-        if (f.size > 64 * 1024 * 1024) return void toast.error('Vídeo maior que 64 MB. Diminua o vídeo antes de enviar.')
+        if (f.size > 300 * 1024 * 1024) return void toast.error('Vídeo maior que 300 MB (limite da Meta para Reels). Diminua o vídeo antes de enviar.')
         send.mutate(f)
       }}
     />

@@ -1,3 +1,4 @@
+import { open, readFile, rm } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import { AuditService } from '../audit/audit.service'
@@ -394,30 +395,39 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
    * pelos bytes, não pelo nome do arquivo.
    */
   async addMedia(user: AuthUser, file: Express.Multer.File | undefined, d: { name?: string; source?: string; width?: number; height?: number }) {
-    this.assertCan(user, 'create')
-    if (!file?.buffer?.length) throw new BadRequestException('Escolha um arquivo.')
-    const type = detectPostFile(file.buffer)
-    if (!type) throw new BadRequestException('Formato não aceito: imagem JPEG ou vídeo MP4.')
-    if (type.kind === 'imagem' && file.size > IMAGE_MAX_BYTES) throw new BadRequestException('Imagem maior que 8 MB (limite do Instagram).')
-    if (type.kind === 'video' && file.size > VIDEO_MAX_BYTES) throw new BadRequestException('Vídeo maior que 64 MB. Diminua o vídeo (ou envie pelo celular).')
-    const size = type.kind === 'imagem' ? jpegSize(file.buffer) : null
-    const w = size?.width ?? (Number.isFinite(d.width) ? Math.round(d.width!) : null)
-    const h = size?.height ?? (Number.isFinite(d.height) ? Math.round(d.height!) : null)
-    const asset = await this.files.saveBuffer(user.tenantId, 'postagem', file.buffer, type.mime, type.ext)
-    const source = ['upload', 'arte', 'catalogo', 'ia', 'video'].includes(d.source ?? '') ? d.source! : 'upload'
-    const name = (d.name ?? file.originalname ?? '').trim().slice(0, 120) || (type.kind === 'imagem' ? 'Imagem' : 'Vídeo')
-    return this.prisma.socialMedia.create({
-      data: { tenantId: user.tenantId, fileId: asset.id, kind: type.kind, mime: type.mime, name, source, width: w, height: h, size: file.size, createdById: user.id, createdByName: user.name.slice(0, 120) },
-      select: { id: true, kind: true, mime: true, name: true, source: true, width: true, height: true, size: true, createdByName: true, createdAt: true },
-    })
+    // O arquivo chega gravado em disco (vídeo de até 300 MB não passa pela memória); o temporário sempre sai daqui.
+    const tmp = file?.path ?? null
+    try {
+      this.assertCan(user, 'create')
+      if (!file || (!file.size && !file.buffer?.length)) throw new BadRequestException('Escolha um arquivo.')
+      const head = tmp ? await readHead(tmp, 64) : file.buffer
+      const type = detectPostFile(head)
+      if (!type) throw new BadRequestException('Formato não aceito: imagem JPEG ou vídeo MP4.')
+      if (type.kind === 'imagem' && file.size > IMAGE_MAX_BYTES) throw new BadRequestException('Imagem maior que 8 MB (limite do Instagram).')
+      if (type.kind === 'video' && file.size > VIDEO_MAX_BYTES) throw new BadRequestException('Vídeo maior que 300 MB (limite da Meta para Reels).')
+      const buffer = type.kind === 'imagem' ? (tmp ? await readFile(tmp) : file.buffer) : null
+      const size = buffer ? jpegSize(buffer) : null
+      const w = size?.width ?? (Number.isFinite(d.width) ? Math.round(d.width!) : null)
+      const h = size?.height ?? (Number.isFinite(d.height) ? Math.round(d.height!) : null)
+      const asset = buffer ? await this.files.saveBuffer(user.tenantId, 'postagem', buffer, type.mime, type.ext) : tmp ? await this.files.saveTempFile(user.tenantId, 'postagem', tmp, file.size, type.mime, type.ext) : await this.files.saveBuffer(user.tenantId, 'postagem', file.buffer, type.mime, type.ext)
+      const source = ['upload', 'arte', 'catalogo', 'ia', 'video'].includes(d.source ?? '') ? d.source! : 'upload'
+      const name = (d.name ?? file.originalname ?? '').trim().slice(0, 120) || (type.kind === 'imagem' ? 'Imagem' : 'Vídeo')
+      return await this.prisma.socialMedia.create({
+        data: { tenantId: user.tenantId, fileId: asset.id, kind: type.kind, mime: type.mime, name, source, width: w, height: h, size: file.size, createdById: user.id, createdByName: user.name.slice(0, 120) },
+        select: { id: true, kind: true, mime: true, name: true, source: true, width: true, height: true, size: true, createdByName: true, createdAt: true },
+      })
+    } finally {
+      if (tmp) await rm(tmp, { force: true }).catch(() => undefined)
+    }
   }
 
+  /** Arquivo da mídia no disco (enviado em partes: vídeo grande não passa pela memória e o player pode avançar). */
   async mediaFile(user: AuthUser, id: string) {
     this.assertCan(user, 'view')
     const m = await this.prisma.socialMedia.findFirst({ where: { id, tenantId: user.tenantId } })
     if (!m) throw new NotFoundException()
-    const { content } = await this.files.read(m.fileId)
-    return { mime: m.mime, content }
+    const { full } = await this.files.pathOf(m.fileId)
+    return { mime: m.mime, path: full }
   }
 
   async removeMedia(user: AuthUser, id: string, ctx: RequestCtx) {
@@ -520,8 +530,8 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
 
   private async mediaInfo(tenantId: string, ids: string[]): Promise<MediaInfo[]> {
     if (!ids.length) return []
-    const rows = await this.prisma.socialMedia.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, kind: true, width: true, height: true } })
-    return ids.map((id) => rows.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r).map((r) => ({ id: r.id, kind: r.kind as MediaInfo['kind'], width: r.width, height: r.height }))
+    const rows = await this.prisma.socialMedia.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, kind: true, width: true, height: true, size: true } })
+    return ids.map((id) => rows.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r).map((r) => ({ id: r.id, kind: r.kind as MediaInfo['kind'], width: r.width, height: r.height, size: r.size }))
   }
 
   private async clean(tenantId: string, d: PostInput): Promise<CleanPost> {
@@ -728,8 +738,8 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     if (!p || !open) throw new NotFoundException()
     const m = await this.prisma.socialMedia.findFirst({ where: { id: mediaId, tenantId: p.tenantId } })
     if (!m) throw new NotFoundException()
-    const { content } = await this.files.read(m.fileId)
-    return { mime: m.mime, content }
+    const { full } = await this.files.pathOf(m.fileId)
+    return { mime: m.mime, path: full }
   }
 
   // ---------- IA ----------
@@ -948,5 +958,17 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     if (idea.length < 5) throw new BadRequestException('Descreva a imagem (ex.: escavadeira trabalhando em obra, ao entardecer).')
     const format = (FORMATS as readonly string[]).includes(d.format ?? '') ? (d.format as PostFormat) : 'FEED'
     return this.ai.image(user.tenantId, imagePrompt(idea, format), format === 'FEED' ? '1:1' : '9:16')
+  }
+}
+
+/** Primeiros bytes do arquivo (para conferir o tipo sem ler o vídeo inteiro). */
+async function readHead(path: string, n: number) {
+  const fh = await open(path, 'r')
+  try {
+    const buf = Buffer.alloc(n)
+    const { bytesRead } = await fh.read(buf, 0, n, 0)
+    return buf.subarray(0, bytesRead)
+  } finally {
+    await fh.close()
   }
 }

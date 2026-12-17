@@ -28,6 +28,10 @@ describe('postagens: regras', () => {
     const base = { title: 't', caption: 'Legenda', accountIds: ['ig-1'], networks: ['instagram' as const], scheduledAt: null, mediaIds: [] }
     expect(missingForApproval({ ...base, format: 'REELS' }, [img(U1)])).toContain('Reels: escolha um vídeo (só um).')
     expect(missingForApproval({ ...base, format: 'STORIES' }, [img(U1), img(U2)])).toContain('Stories: uma imagem ou um vídeo por postagem.')
+    const vid = (size: number) => ({ id: U1, kind: 'video' as const, width: 1080, height: 1920, size })
+    expect(missingForApproval({ ...base, format: 'STORIES' }, [vid(150 * 1024 * 1024)])).toContain('Stories: o vídeo pode ter até 100 MB (limite da Meta para Stories). Use um vídeo menor ou publique como Reels.')
+    expect(missingForApproval({ ...base, format: 'STORIES' }, [vid(90 * 1024 * 1024)])).toEqual([])
+    expect(missingForApproval({ ...base, format: 'REELS' }, [vid(280 * 1024 * 1024)])).toEqual([])
     expect(missingForApproval({ ...base, format: 'FEED' }, [img(U1, 1080, 1920)])[0]).toMatch(/4:5/)
     expect(missingForApproval({ ...base, format: 'FEED' }, [img(U1, 1080, 1350)])).toEqual([])
     expect(missingForApproval({ ...base, format: 'FEED' }, [vid(U1), img(U2)])).toContain('Feed: vídeo vai sozinho (o carrossel é só de imagens).')

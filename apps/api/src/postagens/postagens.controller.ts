@@ -1,3 +1,8 @@
+import { mkdirSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { diskStorage } from 'multer'
+import { env } from '../config/env'
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiPropertyOptional, ApiTags } from '@nestjs/swagger'
@@ -155,6 +160,23 @@ const sendFile = (res: Response, f: { mime: string; content: Buffer }, cache: st
   res.send(f.content)
 }
 
+/** Arquivo do disco em partes (Range): vídeo grande não passa pela memória e o player e a Meta podem pedir pedaços. */
+const sendDisk = (res: Response, f: { mime: string; path: string }, cache: string) => {
+  res.sendFile(f.path, { acceptRanges: true, cacheControl: false, lastModified: false, dotfiles: 'allow', headers: { 'Content-Type': f.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': cache } }, (err) => {
+    if (err && !res.headersSent) res.status(404).end()
+  })
+}
+
+/** Upload das mídias direto para o disco (vídeo de até 300 MB). */
+const mediaUpload = diskStorage({
+  destination: (_req, _file, cb) => {
+    const dir = resolve(env.uploadDir, '_tmp')
+    mkdirSync(dir, { recursive: true })
+    cb(null, dir)
+  },
+  filename: (_req, _file, cb) => cb(null, `${randomUUID()}.part`),
+})
+
 @ApiTags('Postagens')
 @Controller('postagens')
 export class PostagensController {
@@ -218,14 +240,14 @@ export class PostagensController {
   @Post('midias')
   @HttpCode(200)
   @Throttle({ default: { limit: 40, ttl: 60_000 } })
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: VIDEO_MAX_BYTES, files: 1 } }))
+  @UseInterceptors(FileInterceptor('file', { storage: mediaUpload, limits: { fileSize: VIDEO_MAX_BYTES, files: 1 } }))
   addMedia(@CurrentUser() user: AuthUser, @UploadedFile() file: Express.Multer.File | undefined, @Body() dto: MediaUploadDto) {
     return this.svc.addMedia(user, file, dto)
   }
 
   @Get('midias/:id/arquivo')
   async mediaFile(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    sendFile(res, await this.svc.mediaFile(user, id), 'private, max-age=86400')
+    sendDisk(res, await this.svc.mediaFile(user, id), 'private, max-age=86400')
   }
 
   @Delete('midias/:id')
@@ -395,6 +417,6 @@ export class PublicPostagensController {
   @Get(':token/:media')
   async file(@Param('token') token: string, @Param('media', ParseUUIDPipe) media: string, @Res() res: Response) {
     if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return void res.status(404).end()
-    sendFile(res, await this.svc.publicMedia(token, media), 'public, max-age=3600')
+    sendDisk(res, await this.svc.publicMedia(token, media), 'public, max-age=3600')
   }
 }
