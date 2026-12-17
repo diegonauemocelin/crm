@@ -2,6 +2,25 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.46",
+      "date": "2026-12-17",
+      "title": "Frete do Mercado Livre com faixas de peso menores, peso certo na leitura do orçamento e NF nos CT-e",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Frete no Mercado Livre (ME1): a tabela agora tem faixas de peso menores (até 1, 2, 5, 10, 20, 30, 50, 100, 200 e 500 kg). Peça leve, como um filtro de 1 kg, não paga mais o frete de 10 kg. Gere a tabela de novo e envie ao Mercado Livre."
+        },
+        {
+          "type": "correcao",
+          "text": "Cotação de frete pelo print do orçamento: o peso vem primeiro do cadastro da Magazord pelo SKU e depois do peso bruto do cadastro da Tcar pelo código. Quando a IA informa um peso muito diferente do das peças parecidas cadastradas na Magazord (ex.: roda guia com 3 kg), vale o peso do cadastro, com aviso na linha."
+        },
+        {
+          "type": "melhoria",
+          "text": "CT-e: a lista mostra o número da nota fiscal vinculada (e o valor dela). O Excel exportado ganhou as colunas Valor NF(s) e Frete na NF."
+        }
+      ]
+    },
+    {
       "version": "3.1.45",
       "date": "2026-12-17",
       "title": "Compras como sistema próprio, redespacho à escolha e coleções do Shopify preservadas",
