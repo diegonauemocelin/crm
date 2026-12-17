@@ -193,3 +193,8 @@ export function sefazHealth(d: SefazHealthInput, now: Date): { state: 'OK' | 'IN
   }
   return { state: 'OK', message: '', since: null }
 }
+
+/** Chave do CT-e (44 dígitos) no XML distribuído (CT-e, evento ou resumo), ou null. */
+export function docKey(xml: string): string | null {
+  return /<(?:\w+:)?chCTe>(\d{44})</.exec(xml)?.[1] ?? /Id="CTe(\d{44})"/.exec(xml)?.[1] ?? null
+}

@@ -1122,7 +1122,7 @@ interface SefazView {
     lastStatus: string | null
     lastMessage: string | null
   } | null
-  runs: { id: string; cnpj?: string | null; trigger: string; byName: string | null; startedAt: string; finishedAt: string | null; status: string; message: string | null; documents: number; imported: number; duplicated: number; cancelled: number; skippedOld: number; ignored: number }[]
+  runs: { id: string; cnpj?: string | null; trigger: string; byName: string | null; startedAt: string; finishedAt: string | null; status: string; message: string | null; documents: number; imported: number; duplicated: number; cancelled: number; skippedOld: number; ignored: number; details?: { nsu: string; schema: string; key: string | null; reason: string }[] | null }[]
   intervals: number[]
   maxLookbackDays: number
   lookbackOptions?: number[]
@@ -1360,6 +1360,19 @@ function SefazCapture() {
                           {r.documents} documento(s) · {r.imported} novo(s) · {r.duplicated} repetido(s) · {r.cancelled} cancelado(s) · {r.skippedOld} fora do período{r.ignored ? ` · ${r.ignored} evento(s) ou resumo(s) sem uso` : ''}
                         </span>
                         {r.message && <span className="text-muted-foreground">{r.message}</span>}
+                        {!!r.details?.length && (
+                          <details className="w-full">
+                            <summary className="cursor-pointer text-muted-foreground underline">Ver o que não entrou ({r.details.length})</summary>
+                            <ul className="mt-1 space-y-0.5 pl-3">
+                              {r.details.map((x, i) => (
+                                <li key={i} className="font-mono text-[11px] break-all">
+                                  NSU {x.nsu || '—'} · {x.schema || 'sem tipo'}
+                                  {x.key ? ` · CT-e nº ${Number(x.key.slice(25, 34))} · chave ${x.key}` : ''} — <span className="font-sans">{x.reason}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
                       </li>
                     ))}
                   </ul>

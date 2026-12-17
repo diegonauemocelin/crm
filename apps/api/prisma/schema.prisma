@@ -3252,6 +3252,8 @@ model FreightSefazRun {
   ignored    Int       @default(0)
   startNsu   String?
   endNsu     String?
+  /// Documentos que não viraram CT-e novo nesta busca: [{ nsu, schema, key, reason }] (até 100), para conferir o que veio.
+  details    Json?
 
   @@index([tenantId, startedAt])
   @@map("freight_sefaz_runs")
