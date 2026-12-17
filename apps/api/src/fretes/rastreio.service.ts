@@ -1,6 +1,8 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import type { AuthUser } from '../common/types'
+import { MercadoLivreService } from '../marketplaces/mercadolivre.service'
 import { PrismaService } from '../prisma/prisma.service'
+import { isMlId, mlShipmentIdOf, mlTracking } from './rastreio-ml'
 import { PedidosService } from './pedidos.service'
 import { IntegracoesService } from './integracoes.service'
 import { nfFromKey, parseAlfaTracking, parseSswTracking, SSW_TRACKING_URL, type TrackingResult, trackingLine } from './rastreio'
@@ -34,6 +36,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     private readonly prisma: PrismaService,
     private readonly shipments: PedidosService,
     private readonly integrations: IntegracoesService,
+    private readonly ml: MercadoLivreService,
   ) {}
 
   onApplicationBootstrap() {
@@ -56,7 +59,13 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
    * Rastreio do pedido: pela API da transportadora quando ela tem integração ligada (Alfa, Jadlog, Braspress, Rodonaves,
    * Azul, pela NF); nas outras, no SSW pela chave da NF-e.
    */
-  private async fetchFor(s: { tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null }): Promise<TrackingResult> {
+  private async fetchFor(s: { id?: string; tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null; mlShipmentId?: string | null }): Promise<TrackingResult> {
+    // Venda do Mercado Livre (nota com o pedido da loja virtual que veio de lá): rastreio pela API do Mercado Livre.
+    const ml = await this.fetchMl(s).catch((e: unknown) => {
+      this.logger.warn(`Rastreio do Mercado Livre (${s.invoiceKey ?? s.id}): ${(e as Error).message}`)
+      return null
+    })
+    if (ml) return ml
     if (s.carrierId) {
       const c = await this.prisma.freightCarrier.findFirst({ where: { id: s.carrierId, tenantId: s.tenantId }, select: { name: true } })
       const nf = nfFromKey(s.invoiceKey)
@@ -74,6 +83,44 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     }
     if (!s.invoiceKey) return { found: false, message: 'Informe a chave da NF-e no pedido para rastrear.', carrier: null, events: [], deliveredAt: null }
     return this.fetchSsw(s.invoiceKey)
+  }
+
+  /**
+   * Envio do Mercado Livre do pedido: nota → pedido da loja virtual (PEDIDO ECOMMERCE nos dados adicionais) → pedido
+   * da Magazord vindo do Mercado Livre (número de lá) → pedido ou pack no Mercado Livre (o envio, só se for da conta
+   * ligada) → situação e histórico do envio. null = não é venda do Mercado Livre (segue o rastreio da transportadora).
+   */
+  private async fetchMl(s: { id?: string; tenantId: string; invoiceKey: string | null; mlShipmentId?: string | null }): Promise<TrackingResult | null> {
+    let shipmentId = s.mlShipmentId ?? null
+    if (!shipmentId) {
+      if (!s.invoiceKey) return null
+      const nf = await this.prisma.freightNfe.findFirst({ where: { tenantId: s.tenantId, key: s.invoiceKey, ecommerceOrder: { not: null } }, select: { ecommerceOrder: true } })
+      if (!nf?.ecommerceOrder) return null
+      const code = nf.ecommerceOrder.replace(/^0+/, '')
+      const order = await this.prisma.ecommerceOrder.findFirst({
+        where: { tenantId: s.tenantId, code: { in: [...new Set([nf.ecommerceOrder, code, code.padStart(13, '0')])] }, channel: { contains: 'Mercado', mode: 'insensitive' } },
+        select: { marketplaceOrderId: true },
+      })
+      if (!order) return null
+      if (!order.marketplaceOrderId || !isMlId(order.marketplaceOrderId)) return { found: false, message: 'Venda do Mercado Livre: o número do pedido de lá ainda não veio da Magazord (a cópia dos pedidos busca em até 30 minutos).', carrier: null, events: [], deliveredAt: null }
+      const cfg = await this.ml.config(s.tenantId)
+      if (cfg.status !== 'CONECTADO' || !cfg.userId) return { found: false, message: 'Venda do Mercado Livre: ligue a conta do Mercado Livre no CRM para rastrear.', carrier: null, events: [], deliveredAt: null }
+      // O "Identificador" da Magazord pode ser o pedido ou o pack (vários pedidos num envio).
+      const order404 = (e: unknown) => ((e as { status?: number }).status === 404 ? null : Promise.reject(e))
+      const o = await this.ml.apiGet<{ seller?: { id?: unknown } }>(s.tenantId, `/orders/${order.marketplaceOrderId}`).catch(order404)
+      if (o && String(o.seller?.id ?? '') !== cfg.userId) return { found: false, message: 'Venda do Mercado Livre: o pedido é de outra conta do Mercado Livre.', carrier: null, events: [], deliveredAt: null }
+      const body = o ?? (await this.ml.apiGet<unknown>(s.tenantId, `/packs/${order.marketplaceOrderId}`).catch(order404))
+      shipmentId = mlShipmentIdOf(body)
+      if (!shipmentId) return { found: false, message: 'Venda do Mercado Livre sem envio pelo Mercado Envios (entrega a combinar ou ainda sem envio).', carrier: null, events: [], deliveredAt: null }
+      if (s.id) await this.prisma.freightShipment.update({ where: { id: s.id }, data: { mlShipmentId: shipmentId } })
+    }
+    const h = { 'x-format-new': 'true' }
+    const [shipment, history, carrier] = await Promise.all([
+      this.ml.apiGet<unknown>(s.tenantId, `/shipments/${shipmentId}`, {}, undefined, undefined, h),
+      this.ml.apiGet<unknown>(s.tenantId, `/shipments/${shipmentId}/history`, {}, undefined, undefined, h).catch(() => []),
+      this.ml.apiGet<{ name?: unknown }>(s.tenantId, `/shipments/${shipmentId}/carrier`, {}, undefined, undefined, h).catch(() => null),
+    ])
+    return mlTracking(shipment, history, typeof carrier?.name === 'string' ? carrier.name : null)
   }
 
   /** Guarda a consulta e, se entregou, muda o pedido para entregue (com o histórico). */
@@ -179,7 +226,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
         where: { invoiceKey: { not: null }, status: { in: OPEN_STATUSES }, createdAt: { gte: since }, OR: [{ trackingAt: null }, { trackingAt: { lt: new Date(Date.now() - RECHECK_MS) } }] },
         orderBy: [{ trackingAt: { sort: 'asc', nulls: 'first' } }],
         take: BATCH,
-        select: { id: true, status: true, deliveredAt: true, invoiceKey: true, invoiceNumber: true, tenantId: true, unitId: true, carrierId: true },
+        select: { id: true, status: true, deliveredAt: true, invoiceKey: true, invoiceNumber: true, tenantId: true, unitId: true, carrierId: true, mlShipmentId: true },
       })
       let delivered = 0
       for (const s of list) {

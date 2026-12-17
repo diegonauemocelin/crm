@@ -88,6 +88,8 @@ export interface NfeData {
   protocolStatus: string | null
   /** Vendedor escrito nos dados adicionais da nota ("Vendedor: E-COMMERCE"). */
   seller: string | null
+  /** Número do pedido da loja virtual (Magazord) nos dados adicionais: "PEDIDO ECOMMERCE 0012610070626". */
+  ecommerceOrder: string | null
   /** Reforma tributária (NF-e do leiaute novo): totais de IBS, CBS, IS e o vNFTot. null no leiaute antigo. */
   reform?: ReformTotals | null
   /** Produtos da nota (para o histórico de peças compradas pelo cliente). */
@@ -147,6 +149,7 @@ export function parseNfeXml(raw: string): NfeData {
     destIbge: ibge.length === 7 ? ibge : null,
     protocolStatus: prot ? tag(prot, 'cStat') : null,
     seller: sellerOf(tag(block(inf, 'infAdic') ?? '', 'infCpl')),
+    ecommerceOrder: ecommerceOrderOf(tag(block(inf, 'infAdic') ?? '', 'infCpl')),
     reform: nfeReformTotals(block(inf, 'total') ?? ''),
     items: nfeItems(inf),
   }
@@ -161,6 +164,15 @@ export function sellerOf(text: string | null | undefined): string | null {
   const m = /vendedora?\s*[:\-]\s*(.+?)(?=\s{2,}|\s+(?:cond(?:i[cç][aã]o)?\.?|pagamento|forma|prazo|local|endere[cç]o|ped(?:ido)?|cod(?:igo)?\.?|obs|transp|data|valor|base|tel(?:efone)?|fone|e-?mail|nf|pix|cliente|representante)\b[^:]{0,30}:|[;|*]|$)/i.exec(t)
   const v = m?.[1]?.replace(/\*+/g, '').trim()
   return v ? v.slice(0, 80) : null
+}
+
+/**
+ * Número do pedido da loja virtual nos dados adicionais, como o ERP escreve: "***PEDIDO ECOMMERCE 0012610070626***"
+ * (também na remessa em garantia: "REFERENTE PEDIDO ECOMMERCE ..."). Só dígitos, de 6 a 20.
+ */
+export function ecommerceOrderOf(text: string | null | undefined): string | null {
+  const m = /pedido\s+e-?commerce\s*(?:n[º°o.]*\s*)?[:#-]?\s*(\d{6,20})\b/i.exec(String(text ?? ''))
+  return m?.[1] ?? null
 }
 
 /** Nota com transporte a conciliar: frete do emitente, do destinatário ou de terceiros (não próprio nem sem frete). */

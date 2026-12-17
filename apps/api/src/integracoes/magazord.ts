@@ -546,3 +546,25 @@ export function cartEmailItems(items: CartItem[], catalog: Map<string, { name: s
     }
   })
 }
+
+/**
+ * Número do pedido no Mercado Livre dentro do detalhe do pedido da Magazord (na tela: Marketplace › Identificador,
+ * ex.: 2000020289543920). Procura em todo o pedido um valor de 16 dígitos começando com 2000 (o formato dos pedidos
+ * e packs do Mercado Livre), preferindo campos com "marketplace" ou "identificador" no nome. O CRM confere o número
+ * na API do Mercado Livre antes de usar.
+ */
+export function mlOrderIdOf(d: unknown): string | null {
+  const found: { id: string; preferred: boolean }[] = []
+  const walk = (v: unknown, key: string, depth: number) => {
+    if (depth > 6 || found.length > 50) return
+    if (typeof v === 'string' || typeof v === 'number') {
+      const t = String(v).trim()
+      if (/^2000\d{12}$/.test(t)) found.push({ id: t, preferred: /marketplace|identificador|externo|ml/i.test(key) })
+      return
+    }
+    if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1))
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v as Record<string, unknown>)) walk(x, `${key}.${k}`, depth + 1)
+  }
+  walk(d, '', 0)
+  return (found.find((f) => f.preferred) ?? found[0])?.id ?? null
+}

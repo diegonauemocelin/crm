@@ -167,6 +167,7 @@ export class NfeService {
         if (await this.prisma.freightNfe.count({ where: { tenantId: T, key: nf.key } })) {
           // Reimportar a nota antiga traz o vendedor, as peças e o nome do cliente (guardados a partir de versões novas).
           if (nf.seller) await this.prisma.freightNfe.updateMany({ where: { tenantId: T, key: nf.key, seller: null }, data: { seller: nf.seller } })
+          if (nf.ecommerceOrder) await this.prisma.freightNfe.updateMany({ where: { tenantId: T, key: nf.key, ecommerceOrder: null }, data: { ecommerceOrder: nf.ecommerceOrder } })
           if (nf.items.length) await this.prisma.freightNfe.updateMany({ where: { tenantId: T, key: nf.key, items: { equals: Prisma.AnyNull } }, data: { items: nf.items as unknown as Prisma.InputJsonValue } })
           if (nf.destName) await this.prisma.freightNfe.updateMany({ where: { tenantId: T, key: nf.key, destName: null }, data: { destName: nf.destName } })
           await this.linkRecords(T, nf.key).catch((e: unknown) => this.logger.warn(`Atendimento da NF-e ${nf.key}: ${(e as Error).message}`))
@@ -301,6 +302,7 @@ export class NfeService {
         value: nf.value,
         freightValue: nf.freightValue,
         seller: nf.seller,
+        ecommerceOrder: nf.ecommerceOrder,
         freightMode: nf.freightMode?.slice(0, 2) ?? null,
         carrierCnpj: nf.carrierCnpj,
         carrierId,

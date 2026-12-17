@@ -207,14 +207,14 @@ export class MercadoLivreService implements OnApplicationBootstrap, OnModuleDest
     return p
   }
 
-  async apiGet<T>(tenantId: string, path: string, params: Record<string, string | number> = {}, apiVersion?: string, counter?: { calls: number }): Promise<T> {
+  async apiGet<T>(tenantId: string, path: string, params: Record<string, string | number> = {}, apiVersion?: string, counter?: { calls: number }, extraHeaders: Record<string, string> = {}): Promise<T> {
     const url = new URL(ML_API + path)
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v))
     for (let attempt = 0; attempt < 5; attempt++) {
       const token = await this.accessToken(tenantId)
       if (counter) counter.calls++
       const res = await this.fetcher(url, {
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(apiVersion ? { 'api-version': apiVersion } : {}) },
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(apiVersion ? { 'api-version': apiVersion } : {}), ...extraHeaders },
         signal: AbortSignal.timeout(60_000),
         redirect: 'error',
       })
