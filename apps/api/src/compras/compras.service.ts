@@ -10,8 +10,8 @@ import { fold } from '../tcar/tcar'
 import { codeKey, type ColumnMap, groupByKeys, guessColumns, ITEM_COLUMNS, parseItems, quoteText, waLink, waPhone } from './compras'
 
 type Action = 'view' | 'create' | 'edit' | 'delete'
-const MAX_BYTES = 20 * 1024 * 1024
-const MAX_ROWS = 100_000
+const MAX_BYTES = 100 * 1024 * 1024
+const MAX_ROWS = 500_000
 const PAGE = 50
 const n = (v: unknown) => (v === null || v === undefined ? null : Number(v))
 const clean = (v: string | null | undefined, max: number) => (v ?? '').replace(/\s+/g, ' ').trim().slice(0, max) || null
@@ -97,7 +97,7 @@ export class ComprasService {
 
   private async rowsOf(file: Express.Multer.File | undefined) {
     if (!file?.buffer?.length) throw new BadRequestException('Envie a tabela do fornecedor (Excel ou CSV).')
-    if (file.size > MAX_BYTES) throw new BadRequestException('Tabela grande demais (limite de 20 MB).')
+    if (file.size > MAX_BYTES) throw new BadRequestException('Tabela grande demais (limite de 100 MB).')
     let rows: string[][]
     try {
       rows = await readTable(file.buffer)
@@ -147,8 +147,9 @@ export class ComprasService {
     const replace = d.replace === true || d.replace === 'true'
     const existing = new Set((await this.prisma.purchaseItem.findMany({ where: { supplierId: supplier.id }, select: { codeKey: true } })).map((x) => x.codeKey))
     const keys = items.map((i) => i.codeKey)
+    const keySet = new Set(keys)
     const updated = keys.filter((k) => existing.has(k)).length
-    const removed = replace ? [...existing].filter((k) => !keys.includes(k)).length : 0
+    const removed = replace ? [...existing].filter((k) => !keySet.has(k)).length : 0
     const imp = await this.prisma.purchaseImport.create({
       data: { tenantId: user.tenantId, supplierId: supplier.id, fileName: (file?.originalname ?? 'tabela').slice(0, 200), rows: items.length, created: items.length - updated, updated, removed, createdByName: user.name.slice(0, 120) },
     })
@@ -165,7 +166,8 @@ export class ComprasService {
         const count = await tx.purchaseItem.count({ where: { supplierId: supplier.id } })
         await tx.purchaseSupplier.update({ where: { id: supplier.id }, data: { itemCount: count, importedAt: new Date() } })
       },
-      { timeout: 120_000 },
+      // Tabelas grandes (centenas de milhares de peças) levam alguns minutos.
+      { timeout: 290_000, maxWait: 20_000 },
     )
     await this.audit.byUser(user, ctx, 'compras.tabela.importar', 'purchase_supplier', supplier.id, { fornecedor: supplier.name, arquivo: imp.fileName, pecas: items.length, novas: imp.created, atualizadas: updated, removidas: removed })
     return { rows: items.length, created: imp.created, updated, removed, skipped, repeated }

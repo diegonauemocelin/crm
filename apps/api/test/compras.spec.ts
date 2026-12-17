@@ -71,3 +71,11 @@ describe('compras: cotação pelo WhatsApp', () => {
     expect(waLink('5549988861936', 'a b')).toBe('https://web.whatsapp.com/send?phone=5549988861936&text=a%20b')
   })
 })
+
+describe('planilha modelo da tela (Compras › Importar tabela)', () => {
+  it('os títulos do modelo são reconhecidos sozinhos', async () => {
+    const { guessColumns } = await import('../src/compras/compras')
+    const g = guessColumns([['Código', 'Referência', 'Referência 2', 'Referência 3', 'Descrição', 'Marca', 'Unidade', 'Preço', 'Foto'], ['A1', 'R', '', '', 'FILTRO', 'M', 'UN', '1,00', '']])
+    expect(g.map).toEqual({ code: 0, ref1: 1, ref2: 2, ref3: 3, name: 4, brand: 5, unit: 6, price: 7, photo: 8 })
+  })
+})
