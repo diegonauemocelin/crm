@@ -20,6 +20,7 @@ export const SISTEMAS: SistemaDef[] = [
   { id: 'mi', nome: 'Resultados de Marketing', descricao: 'Anúncios, Instagram, SEO, funil e recomendações da IA.', grupos: ['Resultados de Marketing'] },
   { id: 'ecommerce', nome: 'Loja Virtual', descricao: 'Catálogo, carrinhos abandonados e SEO dos produtos.', grupos: ['Loja Virtual'] },
   { id: 'marketplaces', nome: 'Marketplaces', descricao: 'Mercado Livre Ads e o Assistente das perguntas.', grupos: ['Marketplaces'] },
+  { id: 'compras', nome: 'Compras', descricao: 'Fornecedores, tabelas de peças, busca da peça e cotação pelo WhatsApp.', grupos: ['Compras'] },
   { id: 'fretes', nome: 'Logística e Fretes', descricao: 'Cotação de frete, tabelas das transportadoras, CT-e, faturas e conciliação.', grupos: ['Logística e Fretes'] },
   { id: 'admin', nome: 'Administração', descricao: 'Configurações, usuários, perfis e auditoria.', grupos: ['Administração'] },
 ]

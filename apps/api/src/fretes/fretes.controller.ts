@@ -419,6 +419,7 @@ class QuoteDto {
   @IsOptional() @IsBoolean() noInvoice?: boolean
   @ApiPropertyOptional({ enum: ['VENDA', 'COMPRA'] }) @IsOptional() @IsIn(['VENDA', 'COMPRA']) operation?: 'VENDA' | 'COMPRA'
   @IsOptional() @IsBoolean() redispatch?: boolean
+  @IsOptional() @IsIn(['FILIAL', 'CENTRO']) redispatchFrom?: 'FILIAL' | 'CENTRO'
 }
 
 class InternationalQuoteDto {
