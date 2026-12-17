@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.44",
+      "date": "2026-12-17",
+      "title": "Busca da SEFAZ mostra o que não entrou",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Logística e Fretes › Filiais › SEFAZ (captura de CT-e): cada busca guarda o que veio e não virou CT-e novo (resumo, documento fora do período ou recusado na importação), com o número do CT-e, a chave e o motivo. Em Últimas buscas, use “Ver o que não entrou”."
+        },
+        {
+          "type": "infra",
+          "text": "Testes do redespacho pela observação da transportadora recuperados (os do Centro Logístico ficaram em arquivo próprio)."
+        }
+      ]
+    },
+    {
       "version": "3.1.43",
       "date": "2026-12-17",
       "title": "Compras, redespacho pelo Centro Logístico SP e vídeos em alta nas postagens",
