@@ -293,8 +293,8 @@ export interface Ids {
 }
 
 /**
- * Variáveis do productSet. Produto novo: status escolhido, tags e estoque inicial. Produto que já existe: não mexe no
- * status (quem despublicou à mão continua despublicado) nem nas tags (a lista mandada substituiria as do Shopify).
+ * Variáveis do productSet. Produto novo: status escolhido, coleções, tags e estoque inicial. Produto que já existe: não
+ * mexe no status (quem despublicou à mão continua despublicado) nem nas coleções (as ajustadas no Shopify ficam).
  * Sem regra de preço, o preço não vai (fica o do Shopify).
  */
 export function productSetVars(c: ProductContent, ids: Ids, o: { status: 'DRAFT' | 'ACTIVE'; locationId: string | null; stock: number }) {
@@ -320,7 +320,8 @@ export function productSetVars(c: ProductContent, ids: Ids, o: { status: 'DRAFT'
   if (c.productType) input.productType = c.productType
   input.seo = { title: c.seoTitle, description: c.seoDescription }
   if (c.categoryId) input.category = c.categoryId
-  if (c.collections) input.collections = c.collections
+  // Coleções só no produto novo: depois quem organiza é a loja (mandar de novo substituiria as coleções ajustadas no Shopify).
+  if (isNew && c.collections) input.collections = c.collections
   input.tags = c.tags
   if (c.images.length) input.files = c.images.map((u) => ({ originalSource: u, contentType: 'IMAGE', alt: c.title.slice(0, 120) }))
   if (isNew) Object.assign(input, { handle: c.handle, status: o.status })

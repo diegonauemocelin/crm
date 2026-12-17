@@ -53,6 +53,9 @@ describe('Shopify: conteúdo do produto', () => {
     const u = productSetVars({ ...c, price: null }, { productId: 'gid://shopify/Product/9', variantId: 'gid://shopify/ProductVariant/8' }, { status: 'ACTIVE', locationId: 'L', stock: 4 })
     expect(u.identifier).toEqual({ id: 'gid://shopify/Product/9' })
     expect(u.input.status).toBeUndefined()
+    const withCol = productSetVars({ ...c, collections: ['gid://shopify/Collection/1'] }, { productId: null, variantId: null }, { status: 'DRAFT', locationId: null, stock: 0 })
+    expect(withCol.input.collections).toEqual(['gid://shopify/Collection/1'])
+    expect(productSetVars({ ...c, collections: ['gid://shopify/Collection/1'] }, { productId: 'gid://shopify/Product/9', variantId: null }, { status: 'ACTIVE', locationId: null, stock: 0 }).input.collections).toBeUndefined()
     expect(u.input.tags).toEqual(['JOHN DEERE'])
     const uv = (u.input.variants as Record<string, unknown>[])[0]!
     expect(uv.id).toBe('gid://shopify/ProductVariant/8')
@@ -83,7 +86,7 @@ describe('Shopify: marca, coleções e cadastro com IA', () => {
     expect(c.vendor).toBe('Caterpillar')
     expect(c.productType).toBe('Elétrico')
     expect(c.tags).toEqual(['CATERPILLAR', 'CATERPILLAR > Elétrico', '2612207', '416E', 'alavanca'])
-    const v = productSetVars(c, { productId: 'p', variantId: 'v' }, { status: 'DRAFT', locationId: null, stock: 0 })
+    const v = productSetVars(c, { productId: null, variantId: null }, { status: 'DRAFT', locationId: null, stock: 0 })
     expect(v.input.category).toBe('gid://shopify/TaxonomyCategory/x')
     expect(v.input.collections).toEqual(['c1', 'c2'])
     expect(v.input.seo).toEqual({ title: 'Alavanca 416E', description: 'Alavanca de reversão' })

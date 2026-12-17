@@ -367,7 +367,8 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
           continue
         }
         const line = lineIn(ai?.line ?? source.categories[0] ?? null, s.language)
-        const collections = s.collections ? await this.collectionIds(tenantId, s, collectionTitles(p.brand, line), publicationId) : null
+        // Coleções só para produto novo: nas atualizações não mexe (nem recria coleção apagada no Shopify).
+        const collections = s.collections && !row.shopifyProductId ? await this.collectionIds(tenantId, s, collectionTitles(p.brand, line), publicationId) : null
         const images = imageList(((row.images as string[] | null) ?? []).map((url) => ({ url })), p.image)
         const content = contentOf(p, { description: row.description, images }, s, { ai, line, collections })
         const hash = hashOf(content)
