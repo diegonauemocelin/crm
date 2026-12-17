@@ -95,6 +95,8 @@ export interface QuoteInput {
   operation?: 'VENDA' | 'COMPRA'
   /** Calcular também os acordos de redespacho (1º trecho pela tabela até a cidade do redespacho + % da nota no 2º). */
   redispatch?: boolean
+  /** Redespacho: FILIAL = a carga sai da filial (1º trecho + tabela de redespacho); CENTRO = já está no Centro Logístico (só a tabela de redespacho). */
+  redispatchFrom?: 'FILIAL' | 'CENTRO'
 }
 
 export type ResultStatus = 'OK' | 'SEM_COBERTURA' | 'RESTRITO' | 'FORA_FAIXA' | 'NAO_APLICAVEL' | 'VENCIDA' | 'SEM_VERSAO' | 'ERRO' | 'SEM_TABELA'
@@ -1320,7 +1322,7 @@ export class CotacaoService {
       volumes: d.volumes ?? [],
       goodsType: d.goodsType ?? null,
       noInvoice: !!d.noInvoice,
-      ...(d.redispatch ? { redispatch: true } : {}),
+      ...(d.redispatch ? { redispatch: true, redispatchFrom: d.redispatchFrom === 'CENTRO' ? 'CENTRO' : 'FILIAL' } : {}),
       quoteDate: iso(p.quoteDate),
       // Compra: origem no fornecedor (a UF de origem vem do CEP dele); refazer o cálculo usa a mesma regra.
       ...(p.purchase ? { operation: 'COMPRA' as const } : {}),
@@ -1345,9 +1347,13 @@ export class CotacaoService {
     // CPF é pessoa física e CNPJ, jurídica: a cotação guarda o tipo do documento informado.
     const docLen = (d.customerDoc ?? '').replace(/\D/g, '').length
     if (docLen === 11 || docLen === 14) d = { ...d, personType: docLen === 11 ? 'PF' : 'PJ' }
-    const { p, results } = await this.compute(user, d, !!d.allowExpired)
-    // Redespacho só quando a pessoa marca a opção na cotação.
-    if (d.redispatch) {
+    // Saindo do Centro Logístico: a origem é o CEP de lá e só entram as tabelas de redespacho.
+    const fromHub = d.redispatch && d.redispatchFrom === 'CENTRO' ? (await this.redispatches(user.tenantId)).hub : null
+    if (d.redispatch && d.redispatchFrom === 'CENTRO' && !fromHub) throw new BadRequestException('Cadastre o Centro Logístico (cidade, UF e CEP) em Logística e Fretes › Campanhas de frete › Redespacho.')
+    const { p, results } = fromHub ? await this.compute(user, { ...d, originZip: fromHub.zip }, !!d.allowExpired, { redispatch: true }) : await this.compute(user, d, !!d.allowExpired)
+    if (fromHub && !results.some((r) => r.status === 'OK')) results.push({ tableId: null, tableName: `Redespacho pelo ${fromHub.name}`, quoteName: 'Redespacho', carrierId: '', carrierName: `Saindo do ${fromHub.name}`, versionId: null, versionNumber: null, status: 'SEM_COBERTURA', reason: `Nenhuma transportadora de redespacho atende este destino saindo do ${fromHub.name} (tabela de redespacho ativa e vigente).`, total: null, subtotal: null, icms: null, components: [], weights: null, deadlineDays: null, deliveryDate: null, validUntil: null, rule: null, warnings: [], expiredUsed: false })
+    // Redespacho saindo da filial só quando a pessoa marca a opção na cotação.
+    if (d.redispatch && !fromHub) {
       results.push(...(await this.step('acordos de redespacho', this.redispatchResults(user, d, p, !!d.allowExpired))))
       results.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || (a.total ?? Infinity) - (b.total ?? Infinity) || (a.deadlineDays ?? 999) - (b.deadlineDays ?? 999))
     }

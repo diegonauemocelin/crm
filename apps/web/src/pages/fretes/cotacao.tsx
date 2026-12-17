@@ -846,6 +846,9 @@ function NewQuote() {
   const [allowExpired, setAllowExpired] = useState(false)
   const [noInvoice, setNoInvoice] = useState(false)
   const [redispatch, setRedispatch] = useState(false)
+  const [redispatchFrom, setRedispatchFrom] = useState<'FILIAL' | 'CENTRO'>('FILIAL')
+  const hubQ = useQuery({ queryKey: ['fretes', 'redespachos'], queryFn: () => api.get<{ hub: { name: string; city: string; uf: string; zip: string } | null }>('/fretes/redespachos'), enabled: redispatch, staleTime: 60_000 })
+  const hub = hubQ.data?.hub ?? null
   const [expiredReason, setExpiredReason] = useState('')
   const [quote, setQuote] = useState<Quote | null>(null)
 
@@ -951,6 +954,7 @@ function NewQuote() {
       noInvoice,
       operation,
       redispatch,
+      ...(redispatch ? { redispatchFrom } : {}),
     }
   }
 
@@ -1144,9 +1148,23 @@ function NewQuote() {
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Checkbox checked={noInvoice} onCheckedChange={(c) => setNoInvoice(c === true)} /> Sem nota fiscal (SVD, com declaração de conteúdo)
                 </label>
-                <label className="flex items-center gap-2 text-xs text-muted-foreground" title="Soma o 1º trecho até o Centro Logístico (% da nota com frete mínimo, Campanhas de frete) com as tabelas de redespacho das transportadoras">
-                  <Checkbox checked={redispatch} onCheckedChange={(c) => setRedispatch(c === true)} /> Redespacho (pelo Centro Logístico SP)
+                <label className="flex items-center gap-2 text-xs text-muted-foreground" title="Cotar pelas transportadoras de redespacho do Centro Logístico">
+                  <Checkbox checked={redispatch} onCheckedChange={(c) => setRedispatch(c === true)} /> Redespacho ({hub?.name ?? 'Centro Logístico'})
                 </label>
+                {redispatch && (
+                  <div className="space-y-1 rounded-md border p-2 text-xs">
+                    <p className="font-medium">Como vai a carga?</p>
+                    <label className="flex items-start gap-2">
+                      <input type="radio" name="q-redesp" className="mt-0.5" checked={redispatchFrom === 'FILIAL'} onChange={() => setRedispatchFrom('FILIAL')} />
+                      <span>Sai da filial: soma o 1º trecho até o {hub?.name ?? 'Centro Logístico'} (% da nota com frete mínimo) com a tabela de redespacho até o destino.</span>
+                    </label>
+                    <label className="flex items-start gap-2">
+                      <input type="radio" name="q-redesp" className="mt-0.5" checked={redispatchFrom === 'CENTRO'} onChange={() => setRedispatchFrom('CENTRO')} />
+                      <span>Já está no {hub?.name ?? 'Centro Logístico'}: a cotação sai de lá{hub ? ` (${hub.city}/${hub.uf}, CEP ${hub.zip.replace(/^(\d{5})(\d{3})$/, '$1-$2')})` : ''}, só pelas tabelas de redespacho.</span>
+                    </label>
+                    {hubQ.data && !hub && <p className="text-amber-700 dark:text-amber-300">Cadastre o Centro Logístico em Campanhas de frete › Redespacho.</p>}
+                  </div>
+                )}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="q-weight">Peso total (kg)</Label>

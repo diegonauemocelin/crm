@@ -7,6 +7,7 @@ import {
   LayoutGridIcon,
   type LucideIcon,
   MegaphoneIcon,
+  PackageSearchIcon,
   SettingsIcon,
   ShoppingCartIcon,
   StoreIcon,
@@ -28,6 +29,7 @@ export const SISTEMA_ICONES: Record<string, LucideIcon> = {
   mi: BrainCircuitIcon,
   ecommerce: ShoppingCartIcon,
   marketplaces: StoreIcon,
+  compras: PackageSearchIcon,
   fretes: TruckIcon,
   admin: SettingsIcon,
 }
