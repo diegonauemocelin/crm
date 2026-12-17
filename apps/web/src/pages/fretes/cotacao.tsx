@@ -83,7 +83,7 @@ const fmtDocBr = (d: string) => {
 const numText = (v: number | null) => (v === null ? '' : String(v).replace('.', ','))
 const emptyVolume = (): VolumeRow => ({ quantity: '1', weight: '', length: '', width: '', height: '' })
 
-type PartAi = { referencia: string; codigo?: string | null; descricao: string; quantidade: number; comprimento: number | null; largura: number | null; altura: number | null; peso: number | null; fonte: string | null; estimado: boolean; origem?: 'MAGAZORD' | 'IA' | 'ESTIMADO'; sku?: string | null }
+type PartAi = { referencia: string; codigo?: string | null; descricao: string; quantidade: number; comprimento: number | null; largura: number | null; altura: number | null; peso: number | null; fonte: string | null; estimado: boolean; origem?: 'MAGAZORD' | 'TCAR' | 'PARECIDA' | 'IA' | 'ESTIMADO'; sku?: string | null; aviso?: string | null }
 
 /**
  * Print do orçamento: a IA (Claude ou Gemini) lê código (SKU), referência, descrição e quantidade; o peso e as medidas
@@ -212,6 +212,14 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                               <Badge variant="outline" className="border-emerald-500/50 text-emerald-700 dark:text-emerald-300" title={i.fonte ?? undefined}>
                                 Magazord{i.sku ? ` · ${i.sku}` : ''}
                               </Badge>
+                            ) : i.origem === 'TCAR' ? (
+                              <Badge variant="outline" className="border-emerald-500/50 text-emerald-700 dark:text-emerald-300" title={i.fonte ?? undefined}>
+                                Peso do cadastro (Tcar){i.estimado ? ' · medidas ESTIMADAS' : ''}
+                              </Badge>
+                            ) : i.origem === 'PARECIDA' ? (
+                              <Badge variant="outline" className="border-sky-500/50 text-sky-700 dark:text-sky-300" title={i.fonte ?? undefined}>
+                                Peso corrigido · peças parecidas na Magazord
+                              </Badge>
                             ) : i.sku && i.estimado ? (
                               <Badge variant="outline" className="border-amber-500/50 text-amber-700 dark:text-amber-300" title="Produto achado na Magazord, mas sem peso ou medida no cadastro">
                                 Magazord sem medida · ESTIMADO
@@ -232,6 +240,13 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                     </p>
                   )}
                   {read.data?.warning && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{read.data.warning}</p>}
+                  {items
+                    .filter((i) => i.aviso)
+                    .map((i, k) => (
+                      <p key={`aviso-${k}`} className="mt-1 text-xs text-sky-700 dark:text-sky-300">
+                        {i.referencia || i.codigo}: {i.aviso}
+                      </p>
+                    ))}
                   {items.some((i) => i.estimado) && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Itens ESTIMADOS: medir e pesar antes de despachar.</p>}
                   {read.data?.packing && <PackingPanel p={read.data.packing} />}
                 </div>
@@ -267,7 +282,7 @@ function QuoteImageButton({ onUse }: { onUse: (rows: VolumeRow[], header: QuoteH
                         length: i.comprimento === null ? '' : String(i.comprimento).replace('.', ','),
                         width: i.largura === null ? '' : String(i.largura).replace('.', ','),
                         height: i.altura === null ? '' : String(i.altura).replace('.', ','),
-                        product: { sku: i.sku || i.codigo || i.referencia, name: i.descricao, warning: i.origem === 'MAGAZORD' ? null : i.estimado ? 'ESTIMADO pela IA: medir antes de despachar' : i.fonte ? `Medida da IA: ${i.fonte}` : null },
+                        product: { sku: i.sku || i.codigo || i.referencia, name: i.descricao, warning: i.origem === 'MAGAZORD' ? null : i.origem === 'PARECIDA' ? 'Peso de peças parecidas da Magazord (a IA divergiu): confirmar' : i.estimado ? 'ESTIMADO pela IA: medir antes de despachar' : i.fonte ? `Medida da IA: ${i.fonte}` : null },
                       })),
                       read.data?.header ?? null,
                     )
