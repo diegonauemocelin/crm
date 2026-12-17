@@ -2,6 +2,41 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.43",
+      "date": "2026-12-17",
+      "title": "Compras, redespacho pelo Centro Logístico SP e vídeos em alta nas postagens",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Compras (novo menu, só para quem tem a permissão Compras): cadastro de fornecedores com o WhatsApp do vendedor, importação da tabela de cada fornecedor (Excel ou CSV, escolhendo as colunas de código, referências, descrição, marca, preço e foto), busca da peça em todos os fornecedores pelo título, código ou referência (o código da Usaparts acha pelas referências da Tcar), com a foto e se já está cadastrada na Magazord, e cotação pelo WhatsApp Web: marque as peças de cada fornecedor, ajuste as quantidades e a mensagem abre pronta. As cotações enviadas ficam no histórico."
+        },
+        {
+          "type": "novo",
+          "text": "Cotação de frete com redespacho pelo Centro Logístico SP: marque “Redespacho” na cotação. O 1º trecho (filial até o Centro Logístico) é cobrado pela transportadora escolhida em Campanhas de frete, com % do valor da nota e frete mínimo; o 2º trecho vem das transportadoras marcadas “Faz redespacho”, pela tabela de redespacho delas (nova opção “Tabela de redespacho” no cadastro da tabela). O total e o prazo somam os dois trechos."
+        },
+        {
+          "type": "melhoria",
+          "text": "Postagens: vídeos em alta definição. Reels até 300 MB e vídeo nos Stories até 100 MB (limites da Meta); o vídeo vai direto para o disco do servidor e é entregue em partes, sem pesar a memória."
+        },
+        {
+          "type": "melhoria",
+          "text": "Postagens: a prévia mostra a imagem inteira no formato em que será publicada (feed quadrado, retrato ou paisagem; Stories e Reels em 9:16), sem cortar, e o carrossel mostra todas as imagens."
+        },
+        {
+          "type": "melhoria",
+          "text": "Fretes › CT-e: o filtro de filial traz os CT-es em que a filial é a tomadora do serviço (paga o frete); quem tem acesso só a algumas filiais vê também os CT-es que elas pagam."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação de frete: o texto para a transportadora (WhatsApp) leva o número da cotação."
+        },
+        {
+          "type": "correcao",
+          "text": "Cotação de frete: na filial que cota a Alfa pela tabela (sem chave da API), a cotação online da Alfa não mostra mais o aviso de erro."
+        }
+      ]
+    },
+    {
       "version": "3.1.42",
       "date": "2026-12-15",
       "title": "CT-e da Azul conferido pela API e Shopify mais estável",
