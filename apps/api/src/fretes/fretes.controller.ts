@@ -80,6 +80,7 @@ class CarrierDto {
   @IsOptional() @nullable @IsUUID() dropOffProviderId?: string | null
   @IsOptional() @IsBoolean() reconcile?: boolean
   @IsOptional() @IsBoolean() quote?: boolean
+  @IsOptional() @IsBoolean() redispatch?: boolean
   @IsOptional() @IsBoolean() pickup?: boolean
 }
 
@@ -217,7 +218,8 @@ class CampaignsDto {
 }
 
 class RedispatchesDto {
-  /** Lista completa dos acordos de redespacho (validada e limpa no serviço: cleanRedispatches). */
+  /** Centro Logístico (de onde sai o redespacho) e as opções do 1º trecho (validados no serviço: cleanRedispatches). */
+  @IsOptional() @IsObject() hub?: Record<string, unknown>
   @IsArray() @ArrayMaxSize(100) list!: unknown[]
 }
 
@@ -271,6 +273,7 @@ class TableDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) goodsTypes?: string[]
   @IsOptional() @IsString() personType?: string
   @IsOptional() @IsString() usage?: string
+  @IsOptional() @IsBoolean() redispatch?: boolean
   @IsOptional() @nullable @IsNumber() weightMin?: number | null
   @IsOptional() @nullable @IsNumber() weightMax?: number | null
   @IsOptional() @IsBoolean() weightPerVolume?: boolean
@@ -637,7 +640,7 @@ export class FretesController {
 
   @Put('redespachos')
   saveRedispatches(@CurrentUser() user: AuthUser, @Body() dto: RedispatchesDto, @ReqContext() ctx: RequestCtx) {
-    return this.quotes.saveRedispatches(user, dto.list, ctx)
+    return this.quotes.saveRedispatches(user, { hub: dto.hub, list: dto.list }, ctx)
   }
 
   @Get('campanhas')

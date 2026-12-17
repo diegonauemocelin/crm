@@ -1,34 +1,41 @@
-// Acordos de redespacho: a carga vai da filial até uma cidade (ex.: Guarulhos/SP) por uma transportadora fixa, pela
-// tabela dela, e de lá até o destino (ex.: Belém/PA) por outra transportadora, que cobra um % do valor da nota
-// (ex.: Zanotelli). Só regras (sem banco); testes em test/fretes-redespacho.spec.ts.
+// Redespacho pelo Centro Logístico SP: a carga vai da filial até o Centro Logístico por uma transportadora escolhida na
+// campanha (1º trecho: % do valor da nota, com frete mínimo) e de lá até o destino pelas transportadoras de redespacho,
+// cada uma com a tabela de redespacho dela (2º trecho). Só regras (sem banco); testes em test/fretes-redespacho.spec.ts.
 
 export const REDISPATCH_KEY = 'fretes.redespachos'
 
+/** De onde sai o redespacho. */
+export interface RedispatchHub {
+  name: string
+  city: string
+  uf: string
+  zip: string
+}
+
+/** 1º trecho (filial até o Centro Logístico): quem leva e quanto cobra. */
 export interface RedispatchAgreement {
   id: string
   name: string
   active: boolean
   /** Filiais de origem onde vale; vazio = todas. */
   unitIds: string[]
-  /** 1º trecho: quem leva da filial até a cidade do redespacho (cotada pela tabela dela). */
   leg1CarrierId: string
-  /** Cidade do redespacho (onde a 2ª transportadora pega a carga). */
-  hubCity: string
-  hubUf: string
-  hubZip: string
-  /** 2º trecho: quem leva da cidade do redespacho até o destino. */
-  leg2CarrierId: string
-  /** % sobre o valor da nota cobrado no 2º trecho. */
+  /** % sobre o valor da nota. */
   percent: number
-  /** Valor mínimo do 2º trecho (R$); null = sem mínimo. */
+  /** Frete mínimo (R$): vale quando o % da nota der menos. */
   minValue: number | null
-  /** Prazo do 2º trecho (dias úteis), somado ao do 1º; null = não informado. */
-  leg2Days: number | null
-  /** UFs de destino atendidas; vazio = todas. */
+  /** Prazo do 1º trecho (dias úteis), somado ao da tabela de redespacho; null = não informado. */
+  leg1Days: number | null
+  /** UFs de destino; vazio = todas. */
   ufs: string[]
   /** Cidades de destino ("Cidade/UF"); vazio = todas as cidades das UFs. */
   cities: string[]
   notes: string | null
+}
+
+export interface RedispatchConfig {
+  hub: RedispatchHub | null
+  list: RedispatchAgreement[]
 }
 
 const UF_RE = /^[A-Z]{2}$/
@@ -42,47 +49,50 @@ const fold = (s: string) =>
     .trim()
 const num = (v: unknown) => {
   if (v === null || v === undefined || String(v).trim() === '') return null
-  const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(',', '.'))
+  const n = typeof v === 'number' ? v : Number(String(v).replace(',', '.'))
   return Number.isFinite(n) ? n : null
 }
 const text = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 
-/** Valida e limpa a lista vinda da tela (o que não fecha é descartado ou corrigido). */
-export function cleanRedispatches(raw: unknown, newId: () => string): RedispatchAgreement[] {
-  if (!Array.isArray(raw)) return []
-  const out: RedispatchAgreement[] = []
-  for (const r of raw.slice(0, 100) as Record<string, unknown>[]) {
+export function cleanHub(raw: unknown): RedispatchHub | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const uf = text(r.uf, 2).toUpperCase()
+  const zip = String(r.zip ?? '').replace(/\D/g, '').slice(0, 8)
+  const city = text(r.city, 80)
+  if (!city || !UF_RE.test(uf) || zip.length !== 8) return null
+  return { name: text(r.name, 80) || 'Centro Logístico SP', city, uf, zip }
+}
+
+/** Valida e limpa o que veio da tela (o que não fecha é descartado). Aceita o formato antigo (só a lista). */
+export function cleanRedispatches(raw: unknown, newId: () => string): RedispatchConfig {
+  const obj = Array.isArray(raw) ? { hub: null, list: raw } : ((raw ?? {}) as { hub?: unknown; list?: unknown })
+  const list: RedispatchAgreement[] = []
+  for (const r of (Array.isArray(obj.list) ? obj.list : []).slice(0, 100) as Record<string, unknown>[]) {
     if (!r || typeof r !== 'object') continue
     const leg1 = String(r.leg1CarrierId ?? '')
-    const leg2 = String(r.leg2CarrierId ?? '')
-    const hubUf = text(r.hubUf, 2).toUpperCase()
-    const hubZip = String(r.hubZip ?? '').replace(/\D/g, '').slice(0, 8)
     const percent = num(r.percent)
-    if (!UUID_RE.test(leg1) || !UUID_RE.test(leg2) || !UF_RE.test(hubUf) || hubZip.length !== 8 || percent === null || percent < 0 || percent > 100) continue
+    if (!UUID_RE.test(leg1) || percent === null || percent < 0 || percent > 100) continue
     const min = num(r.minValue)
-    const days = num(r.leg2Days)
-    out.push({
+    const days = num(r.leg1Days)
+    list.push({
       id: typeof r.id === 'string' && UUID_RE.test(r.id) ? r.id : newId(),
-      name: text(r.name, 120) || `Redespacho via ${text(r.hubCity, 80)}/${hubUf}`,
+      name: text(r.name, 120),
       active: r.active !== false,
       unitIds: Array.isArray(r.unitIds) ? [...new Set(r.unitIds.map(String).filter((x) => UUID_RE.test(x)))] : [],
       leg1CarrierId: leg1,
-      hubCity: text(r.hubCity, 80),
-      hubUf,
-      hubZip,
-      leg2CarrierId: leg2,
       percent: Math.round(percent * 10_000) / 10_000,
       minValue: min !== null && min > 0 ? Math.round(min * 100) / 100 : null,
-      leg2Days: days !== null && days >= 0 && days <= 90 ? Math.round(days) : null,
+      leg1Days: days !== null && days >= 0 && days <= 90 ? Math.round(days) : null,
       ufs: Array.isArray(r.ufs) ? [...new Set(r.ufs.map((u) => String(u).toUpperCase()).filter((u) => UF_RE.test(u)))] : [],
       cities: Array.isArray(r.cities) ? [...new Set(r.cities.map((c) => text(c, 90)).filter((c) => /\/[A-Za-z]{2}$/.test(c)))].slice(0, 500) : [],
       notes: text(r.notes, 500) || null,
     })
   }
-  return out
+  return { hub: cleanHub(obj.hub), list }
 }
 
-/** O acordo vale para esta filial e este destino? */
+/** A opção do 1º trecho vale para esta filial e este destino? */
 export function redispatchApplies(a: RedispatchAgreement, unitIds: string[], destUf: string | null, destCity: string | null) {
   if (!a.active) return false
   if (a.unitIds.length && !a.unitIds.some((u) => unitIds.includes(u))) return false
@@ -94,8 +104,14 @@ export function redispatchApplies(a: RedispatchAgreement, unitIds: string[], des
   return !a.ufs.length || a.ufs.includes(uf)
 }
 
-/** Valor do 2º trecho: % da nota, com o mínimo do acordo. */
-export function leg2Value(a: Pick<RedispatchAgreement, 'percent' | 'minValue'>, cargoValue: number) {
+/** Valor do 1º trecho: % da nota; se der menos que o frete mínimo, cobra o mínimo. */
+export function leg1Value(a: Pick<RedispatchAgreement, 'percent' | 'minValue'>, cargoValue: number) {
   const v = Math.round(((cargoValue * a.percent) / 100) * 100) / 100
   return a.minValue !== null && v < a.minValue ? a.minValue : v
+}
+
+/** Id estável da combinação (1º trecho × tabela do redespacho), no formato de UUID (a escolha da cotação guarda o id). */
+export function comboId(agreementId: string, tableId: string, hash: (s: string) => string) {
+  const h = hash(`${agreementId}:${tableId}`).slice(0, 32)
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
 }

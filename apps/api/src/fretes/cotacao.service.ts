@@ -4,7 +4,7 @@ import { claudeVision, geminiGrounded } from '../mercado/ia'
 import { GEMINI_MODELS, SECRET_KEY } from '../assistente/constantes'
 import { decrypt } from '../common/crypto'
 import { pickVersionsAt } from './versoes'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { AuditService } from '../audit/audit.service'
 import type { RequestCtx } from '../common/decorators'
@@ -33,7 +33,7 @@ import { cleanSku, skuVolume } from './produto-sku'
 import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } from './caixas'
 import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 import { type Learned, learnDeadlines, learnedFor } from './prazo-real'
-import { cleanRedispatches, leg2Value, REDISPATCH_KEY, type RedispatchAgreement, redispatchApplies } from './redespacho'
+import { cleanRedispatches, comboId, leg1Value, REDISPATCH_KEY, type RedispatchConfig, redispatchApplies } from './redespacho'
 
 /**
  * Tabelas de frete conferidas com a transportadora e liberadas conforme o contrato (controle interno, marcado à mão).
@@ -140,12 +140,12 @@ export interface QuoteResult {
   cityInfo?: { pickupOnly: boolean; base: string | null; contact: string | null; note: string | null } | null
   /** Despacho pago a um prestador (somado ao total da cotação, fora da conciliação do CT-e). */
   dropOff?: { cost: number; provider: string | null } | null
-  /** Redespacho: os dois trechos (tableId é o id do acordo). */
+  /** Redespacho: os dois trechos (tableId é o id da combinação 1º trecho × tabela de redespacho). */
   redispatch?: {
     agreementId: string
     hub: string
-    leg1: { carrierId: string; carrierName: string; tableId: string | null; tableName: string | null; versionId: string | null; total: number | null; deadlineDays: number | null }
-    leg2: { carrierId: string; carrierName: string; percent: number; minValue: number | null; total: number; deadlineDays: number | null }
+    leg1: { carrierId: string; carrierName: string; percent: number; minValue: number | null; total: number; deadlineDays: number | null }
+    leg2: { carrierId: string; carrierName: string; tableId: string | null; tableName: string | null; versionId: string | null; total: number | null; deadlineDays: number | null }
   } | null
 }
 
@@ -484,81 +484,84 @@ export class CotacaoService {
     return list
   }
 
-  /** Acordos de redespacho (Logística e Fretes › Campanhas › Redespacho). */
-  async redispatches(tenantId: string): Promise<RedispatchAgreement[]> {
-    const raw = await this.settings.get<unknown[]>(tenantId, REDISPATCH_KEY, [])
-    return cleanRedispatches(Array.isArray(raw) ? raw : [], () => randomUUID())
+  /** Redespacho (Logística e Fretes › Campanhas): o Centro Logístico e as opções do 1º trecho. */
+  async redispatches(tenantId: string): Promise<RedispatchConfig> {
+    return cleanRedispatches(await this.settings.get<object>(tenantId, REDISPATCH_KEY, { hub: null, list: [] }), () => randomUUID())
   }
 
   async saveRedispatches(user: AuthUser, raw: unknown, ctx: RequestCtx) {
     assertCan(user, 'fretes_tabelas', 'edit')
-    const list = cleanRedispatches(raw, () => randomUUID())
-    await this.settings.set(user.tenantId, REDISPATCH_KEY, list)
-    await this.audit.byUser(user, ctx, 'frete.redespachos.alterados', 'settings', REDISPATCH_KEY, { acordos: list.map((a) => ({ nome: a.name, ativo: a.active, cidade: `${a.hubCity}/${a.hubUf}`, percentual: a.percent, minimo: a.minValue, ufs: a.ufs })) })
-    return list
+    const cfg = cleanRedispatches(raw, () => randomUUID())
+    if (cfg.list.length && !cfg.hub) throw new BadRequestException('Informe a cidade, a UF e o CEP do Centro Logístico.')
+    await this.settings.set(user.tenantId, REDISPATCH_KEY, cfg)
+    await this.audit.byUser(user, ctx, 'frete.redespachos.alterados', 'settings', REDISPATCH_KEY, { centro: cfg.hub, opcoes: cfg.list.map((a) => ({ nome: a.name, ativo: a.active, percentual: a.percent, minimo: a.minValue, ufs: a.ufs })) })
+    return cfg
   }
 
   /**
-   * Opções de redespacho da cotação: para cada acordo que vale para a filial e o destino, cota o 1º trecho (filial até a
-   * cidade do redespacho) pela tabela da transportadora do acordo e soma o % da nota do 2º trecho. O prazo é a soma.
+   * Opções de redespacho da cotação: cada transportadora do 1º trecho (campanha: % da nota com frete mínimo, até o
+   * Centro Logístico) somada a cada tabela de redespacho que atende o destino (2º trecho, saindo do Centro Logístico).
+   * O prazo é a soma dos dois.
    */
   private async redispatchResults(user: Pick<AuthUser, 'tenantId'>, d: QuoteInput, p: { unit: { id: string }; destUf: string | null; destCity: string | null; quoteDate: Date }, allowExpired: boolean): Promise<QuoteResult[]> {
+    const cfg = await this.redispatches(user.tenantId)
+    if (!cfg.hub) return []
+    const hub = cfg.hub
     const sib = await this.siblingUnits(user.tenantId, p.unit.id)
-    const list = (await this.redispatches(user.tenantId)).filter((a) => redispatchApplies(a, sib, p.destUf, p.destCity))
+    const list = cfg.list.filter((a) => redispatchApplies(a, sib, p.destUf, p.destCity))
     if (!list.length) return []
-    const carriers = new Map((await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(list.flatMap((a) => [a.leg1CarrierId, a.leg2CarrierId]))] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]))
+    // 2º trecho: tabelas de redespacho, com a origem no CEP do Centro Logístico.
+    const leg2 = await this.compute(user, { ...d, originZip: hub.zip, redispatch: false }, allowExpired, { redispatch: true })
+      .then((r) => r.results.filter((x) => x.status === 'OK' && x.total !== null && x.tableId))
+      .catch(() => [] as QuoteResult[])
+    const names = new Map((await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: list.map((a) => a.leg1CarrierId) } }, select: { id: true, name: true, quoteName: true } })).map((c) => [c.id, c.quoteName || c.name]))
     const out: QuoteResult[] = []
+    const money = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     for (const a of list) {
-      const hub = `${a.hubCity}/${a.hubUf}`
-      const leg1Name = carriers.get(a.leg1CarrierId) ?? 'Transportadora do 1º trecho'
-      const leg2Name = carriers.get(a.leg2CarrierId) ?? 'Transportadora do redespacho'
-      // 1º trecho: a carga vai para a transportadora do redespacho (pessoa jurídica) na cidade do acordo.
-      const leg1 = await this.compute(user, { ...d, destZip: a.hubZip, destCity: a.hubCity, destUf: a.hubUf, personType: 'PJ', customerDoc: null, customerName: null, redispatch: false }, allowExpired, { carrierIds: [a.leg1CarrierId] })
-        .then((r) => r.results.find((x) => x.status === 'OK' && x.total !== null) ?? r.results[0] ?? null)
-        .catch(() => null)
-      const l2 = leg2Value(a, d.cargoValue)
-      const ok = !!leg1 && leg1.status === 'OK' && leg1.total !== null
-      const total = ok ? Math.round((leg1.total! + l2) * 100) / 100 : null
-      const deadline = ok && leg1.deadlineDays !== null && a.leg2Days !== null ? leg1.deadlineDays + a.leg2Days : null
+      const leg1Name = names.get(a.leg1CarrierId) ?? 'Transportadora do 1º trecho'
+      const l1 = leg1Value(a, d.cargoValue)
       const pct = `${a.percent.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%`
-      out.push({
-        tableId: a.id,
-        tableName: `Redespacho via ${hub}`,
-        quoteName: `${leg2Name} · redespacho via ${hub}`,
-        carrierId: a.leg2CarrierId,
-        carrierName: `${leg2Name} (redespacho via ${hub})`,
-        versionId: null,
-        versionNumber: null,
-        status: ok ? 'OK' : 'ERRO',
-        reason: ok ? null : `1º trecho (${leg1Name} até ${hub}): ${leg1?.reason ?? 'sem tabela ativa da transportadora para esta filial'}`,
-        total,
-        subtotal: total,
-        icms: null,
-        components: ok
-          ? [
-              { code: 'REDESP_T1', name: `1º trecho: ${leg1Name} até ${hub}${leg1.tableName ? ` (${leg1.tableName})` : ''}`, cteName: null, value: leg1.total!, inTax: false, formula: '', skipped: false, missing: [] },
-              { code: 'REDESP_T2', name: `2º trecho: ${leg2Name}, ${pct} da nota${a.minValue !== null && l2 === a.minValue ? ' (mínimo do acordo)' : ''}`, cteName: null, value: l2, inTax: false, formula: '', skipped: false, missing: [] },
-            ]
-          : [],
-        weights: leg1?.weights ?? null,
-        deadlineDays: deadline,
-        deliveryDate: deadline !== null ? iso(addBusinessDays(p.quoteDate, deadline)) : null,
-        validUntil: leg1?.validUntil ?? null,
-        rule: null,
-        warnings: [
-          `Redespacho: ${leg1Name} leva até ${hub} e ${leg2Name} leva até o destino (${pct} do valor da nota${a.minValue !== null ? `, mínimo de R$ ${a.minValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : ''}). Vêm dois CT-es, um de cada transportadora.`,
-          ...(ok && a.leg2Days === null ? ['Prazo do 2º trecho não cadastrado no acordo: o prazo total não foi somado.'] : []),
-          ...(a.notes ? [a.notes] : []),
-          ...(leg1?.warnings ?? []).map((w) => `1º trecho: ${w}`),
-        ],
-        expiredUsed: !!leg1?.expiredUsed,
-        redispatch: {
-          agreementId: a.id,
-          hub,
-          leg1: { carrierId: a.leg1CarrierId, carrierName: leg1Name, tableId: leg1?.tableId ?? null, tableName: leg1?.tableName ?? null, versionId: leg1?.versionId ?? null, total: ok ? leg1.total : null, deadlineDays: leg1?.deadlineDays ?? null },
-          leg2: { carrierId: a.leg2CarrierId, carrierName: leg2Name, percent: a.percent, minValue: a.minValue, total: l2, deadlineDays: a.leg2Days },
-        },
-      })
+      const l1Label = `1º trecho: ${leg1Name} até o ${hub.name} (${pct} da nota${a.minValue !== null ? `, mínimo ${money(a.minValue)}` : ''}${a.minValue !== null && l1 === a.minValue ? ': cobrado o mínimo' : ''})`
+      if (!leg2.length) {
+        out.push({
+          tableId: null, tableName: `Redespacho pelo ${hub.name}`, quoteName: `${leg1Name} + redespacho`, carrierId: a.leg1CarrierId, carrierName: `${leg1Name} + redespacho (${hub.name})`,
+          versionId: null, versionNumber: null, status: 'SEM_COBERTURA', reason: `Nenhuma transportadora de redespacho atende este destino saindo do ${hub.name} (tabela de redespacho ativa e vigente).`,
+          total: null, subtotal: null, icms: null, components: [], weights: null, deadlineDays: null, deliveryDate: null, validUntil: null, rule: null, warnings: [], expiredUsed: false,
+        })
+        continue
+      }
+      for (const r of leg2) {
+        const total = Math.round((l1 + r.total!) * 100) / 100
+        const deadline = a.leg1Days !== null && r.deadlineDays !== null ? a.leg1Days + r.deadlineDays : null
+        out.push({
+          ...r,
+          tableId: comboId(a.id, r.tableId!, (x) => createHash('md5').update(x).digest('hex')),
+          tableName: `Redespacho pelo ${hub.name}: ${r.tableName ?? ''}`.trim(),
+          quoteName: `${leg1Name} + ${r.quoteName}`,
+          carrierName: `${r.carrierName} (redespacho pelo ${hub.name})`,
+          total,
+          subtotal: total,
+          components: [
+            { code: 'REDESP_T1', name: l1Label, cteName: null, value: l1, inTax: false, formula: '', skipped: false, missing: [] },
+            ...r.components.map((c) => ({ ...c, name: `2º trecho: ${c.name}` })),
+          ],
+          deadlineDays: deadline,
+          deliveryDate: deadline !== null ? iso(addBusinessDays(p.quoteDate, deadline)) : null,
+          warnings: [
+            `Redespacho: ${leg1Name} leva até o ${hub.name} (${hub.city}/${hub.uf}) e ${r.carrierName} leva até o destino pela tabela de redespacho. Vêm dois CT-es, um de cada transportadora.`,
+            ...(a.leg1Days === null ? ['Prazo do 1º trecho não cadastrado: o prazo mostrado é só o do redespacho.'] : []),
+            ...(a.notes ? [a.notes] : []),
+            ...r.warnings.map((w) => `2º trecho: ${w}`),
+          ],
+          campaign: null,
+          redispatch: {
+            agreementId: a.id,
+            hub: hub.name,
+            leg1: { carrierId: a.leg1CarrierId, carrierName: leg1Name, percent: a.percent, minValue: a.minValue, total: l1, deadlineDays: a.leg1Days },
+            leg2: { carrierId: r.carrierId, carrierName: r.carrierName, tableId: r.tableId, tableName: r.tableName, versionId: r.versionId, total: r.total, deadlineDays: r.deadlineDays },
+          },
+        })
+      }
     }
     return out
   }
@@ -1108,7 +1111,7 @@ export class CotacaoService {
     return new Set(withList.map((r) => r.carrierId).filter((id) => !served.has(id)))
   }
 
-  private async compute(user: Pick<AuthUser, 'tenantId'>, d: QuoteInput, allowExpired: boolean, lean?: { carrierIds?: string[] }) {
+  private async compute(user: Pick<AuthUser, 'tenantId'>, d: QuoteInput, allowExpired: boolean, lean?: { carrierIds?: string[]; redispatch?: boolean }) {
     // CPF informado é pessoa física; CNPJ, jurídica (vale o documento, não o botão). Sem documento, vale o escolhido.
     const docDigits = (d.customerDoc ?? '').replace(/\D/g, '').length
     if (docDigits === 11 || docDigits === 14) d = { ...d, personType: docDigits === 11 ? 'PF' : 'PJ' }
@@ -1124,8 +1127,14 @@ export class CotacaoService {
         usage: { in: ['COTACAO_CONCILIACAO', 'COTACAO'] },
         // Cotação de compra não traz tabela só de venda (e vice-versa).
         kind: { in: ['COMPRA_VENDA', d.operation === 'COMPRA' ? 'COMPRA' : 'VENDA'] },
-        OR: [{ unitIds: { isEmpty: true } }, { unitIds: { hasSome: sib } }],
-        carrier: { active: true, quote: true, kind: 'TRANSPORTADORA', OR: [{ unitIds: { isEmpty: true } }, { unitIds: { hasSome: sib } }] },
+        // Tabela de redespacho (sai do Centro Logístico SP) só entra no 2º trecho do redespacho.
+        ...(lean?.redispatch
+          ? { redispatch: true, carrier: { active: true, redispatch: true, kind: 'TRANSPORTADORA' } }
+          : {
+              redispatch: false,
+              OR: [{ unitIds: { isEmpty: true } }, { unitIds: { hasSome: sib } }],
+              carrier: { active: true, quote: true, kind: 'TRANSPORTADORA', OR: [{ unitIds: { isEmpty: true } }, { unitIds: { hasSome: sib } }] },
+            }),
       },
       include: { carrier: true },
     }))
@@ -1288,6 +1297,7 @@ export class CotacaoService {
         ...(carrierIds.length ? { carrierId: { in: carrierIds } } : {}),
         status: 'ATIVA',
         usage: { in: ['COTACAO_CONCILIACAO', 'COTACAO'] },
+        redispatch: false,
         OR: [{ unitIds: { isEmpty: true } }, { unitIds: { hasSome: sib } }],
         carrier: { active: true, quote: true, kind: 'TRANSPORTADORA' },
       },
@@ -1643,7 +1653,7 @@ export class CotacaoService {
     } catch (e) {
       return { reasons: [{ table: 'Dados do CT-e', reason: (e as Error).message }], noTables: false }
     }
-    const all = await this.prisma.freightTable.findMany({ where: { tenantId: user.tenantId, carrierId: d.carrierId, status: { not: 'RASCUNHO' } }, include: { carrier: true } })
+    const all = await this.prisma.freightTable.findMany({ where: { tenantId: user.tenantId, carrierId: d.carrierId, status: { not: 'RASCUNHO' }, redispatch: false }, include: { carrier: true } })
     // Filiais que saem do mesmo lugar valem juntas: mesmo CNPJ (ex.: E-commerce faturado pela Matriz) ou a mesma cidade de
     // origem do CT-e. Assim a tabela cadastrada para a Matriz confere o CT-e que caiu no E-commerce.
     const siblings = new Set(await this.siblingUnits(user.tenantId, d.unitId, d.originCity, d.originUf))

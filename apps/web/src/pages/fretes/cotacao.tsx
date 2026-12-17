@@ -1144,8 +1144,8 @@ function NewQuote() {
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Checkbox checked={noInvoice} onCheckedChange={(c) => setNoInvoice(c === true)} /> Sem nota fiscal (SVD, com declaração de conteúdo)
                 </label>
-                <label className="flex items-center gap-2 text-xs text-muted-foreground" title="Inclui os acordos de redespacho (Campanhas de frete): 1º trecho pela tabela até a cidade do redespacho + % da nota no 2º trecho">
-                  <Checkbox checked={redispatch} onCheckedChange={(c) => setRedispatch(c === true)} /> Redespacho (calcular os acordos de redespacho)
+                <label className="flex items-center gap-2 text-xs text-muted-foreground" title="Soma o 1º trecho até o Centro Logístico (% da nota com frete mínimo, Campanhas de frete) com as tabelas de redespacho das transportadoras">
+                  <Checkbox checked={redispatch} onCheckedChange={(c) => setRedispatch(c === true)} /> Redespacho (pelo Centro Logístico SP)
                 </label>
               </div>
               <div className="space-y-1.5">

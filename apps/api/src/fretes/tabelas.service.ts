@@ -40,6 +40,7 @@ export interface TableInput {
   goodsTypes?: string[]
   personType?: string
   usage?: string
+  redispatch?: boolean
   weightMin?: number | null
   weightMax?: number | null
   weightPerVolume?: boolean
@@ -213,6 +214,7 @@ export class TabelasService implements OnApplicationBootstrap {
       goodsTypes: t.goodsTypes,
       personType: t.personType,
       usage: t.usage,
+      redispatch: t.redispatch,
       weightMin: num(t.weightMin),
       weightMax: num(t.weightMax),
       weightPerVolume: t.weightPerVolume,
@@ -335,6 +337,7 @@ export class TabelasService implements OnApplicationBootstrap {
       goodsTypes: [...new Set((d.goodsTypes ?? []).map((g) => cleanText(g, 60)).filter(Boolean))].slice(0, 20),
       personType: pick(d.personType, PERSON_TYPES, 'AMBOS', 'Tipo de pessoa'),
       usage: pick(d.usage, USAGES, 'COTACAO_CONCILIACAO', 'Utilizada em'),
+      redispatch: d.redispatch === true,
       weightMin: d.weightMin ?? null,
       weightPerVolume: d.weightPerVolume === true,
       weightMax: d.weightMax ?? null,
@@ -579,6 +582,7 @@ export class TabelasService implements OnApplicationBootstrap {
         status: 'ATIVA',
         publishedVersionId: { not: null },
         usage: { in: ['COTACAO_CONCILIACAO', 'CONCILIACAO'] },
+        redispatch: false,
         ...unitListWhere(allowedUnits(user, 'fretes_tabelas')),
         ...(unitId ? { OR: [{ unitIds: { isEmpty: true } }, { unitIds: { has: unitId } }] } : {}),
       },

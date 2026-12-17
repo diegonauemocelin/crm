@@ -43,6 +43,7 @@ export interface CarrierInput {
   dropOffProviderId?: string | null
   reconcile?: boolean
   quote?: boolean
+  redispatch?: boolean
   pickup?: boolean
 }
 
@@ -75,6 +76,7 @@ export class TransportadorasService implements OnApplicationBootstrap, OnModuleD
       pickupCountsRequired: c.pickupCountsRequired,
       reconcile: c.reconcile,
       quote: c.quote,
+      redispatch: c.redispatch,
       pickup: c.pickup,
       autoCreated: c.autoCreated,
       dropOffCost: c.dropOffCost === null ? null : Number(c.dropOffCost),
@@ -207,6 +209,7 @@ export class TransportadorasService implements OnApplicationBootstrap, OnModuleD
       dropOffProviderId,
       reconcile: kind === 'PRESTADOR' ? true : d.reconcile !== false,
       quote: kind === 'PRESTADOR' ? false : d.quote !== false,
+      redispatch: kind === 'PRESTADOR' ? false : d.redispatch === true,
       pickup: d.pickup !== false,
     }
   }

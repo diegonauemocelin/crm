@@ -2901,6 +2901,8 @@ model FreightCarrier {
   reconcile              Boolean   @default(true)
   /// false: não entra na cotação de frete (só fica cadastrada, ex.: transportadora que veio pelo CT-e).
   quote                  Boolean   @default(true)
+  /// Faz redespacho: leva do Centro Logístico SP até o destino, pela tabela de redespacho dela.
+  redispatch             Boolean   @default(false)
   /// false: não faz coleta na empresa (fora de Agendar coletas e do painel de TV).
   pickup                 Boolean   @default(true)
   /// Cadastrada sozinha pelo CT-e (nome, CNPJ e filial); a empresa configura depois.
@@ -2936,6 +2938,8 @@ model FreightTable {
   validTo            DateTime @db.Date
   /// Filiais de origem onde vale. Vazio = todas.
   unitIds            String[] @default([]) @db.Uuid
+  /// Tabela de redespacho: sai do Centro Logístico SP (não entra na cotação normal nem na conciliação das filiais).
+  redispatch         Boolean  @default(false)
   goodsTypes         String[] @default([])
   /// AMBOS | PF | PJ
   personType         String   @default("AMBOS")
