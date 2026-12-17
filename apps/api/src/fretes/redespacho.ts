@@ -26,6 +26,11 @@ export interface RedispatchAgreement {
   leg1CarrierId: string
   /** Endereço do Centro Logístico até onde o 1º trecho leva. */
   hubId: string
+  /**
+   * Como o 1º trecho é cobrado: PERCENT = % da nota com frete mínimo (acordo); COTACAO = a cotação da própria
+   * transportadora até o CEP do Centro Logístico (tabela de frete do CRM, API ou SSW, a mais barata dela).
+   */
+  pricing: 'PERCENT' | 'COTACAO'
   /** % sobre o valor da nota. */
   percent: number
   /** Frete mínimo (R$): vale quando o % da nota der menos. */
@@ -98,7 +103,8 @@ export function cleanRedispatches(raw: unknown, newId: () => string): Redispatch
   for (const r of (Array.isArray(obj.list) ? obj.list : []).slice(0, 100) as Record<string, unknown>[]) {
     if (!r || typeof r !== 'object') continue
     const leg1 = String(r.leg1CarrierId ?? '')
-    const percent = num(r.percent)
+    const pricing = r.pricing === 'COTACAO' ? 'COTACAO' : 'PERCENT'
+    const percent = num(r.percent) ?? (pricing === 'COTACAO' ? 0 : null)
     if (!UUID_RE.test(leg1) || percent === null || percent < 0 || percent > 100) continue
     const min = num(r.minValue)
     const days = num(r.leg1Days)
@@ -110,6 +116,7 @@ export function cleanRedispatches(raw: unknown, newId: () => string): Redispatch
       unitIds: Array.isArray(r.unitIds) ? [...new Set(r.unitIds.map(String).filter((x) => UUID_RE.test(x)))] : [],
       leg1CarrierId: leg1,
       hubId,
+      pricing,
       percent: Math.round(percent * 10_000) / 10_000,
       minValue: min !== null && min > 0 ? Math.round(min * 100) / 100 : null,
       leg1Days: days !== null && days >= 0 && days <= 90 ? Math.round(days) : null,

@@ -148,7 +148,7 @@ export interface QuoteResult {
   redispatch?: {
     agreementId: string
     hub: string
-    leg1: { carrierId: string; carrierName: string; percent: number; minValue: number | null; total: number; deadlineDays: number | null }
+    leg1: { carrierId: string; carrierName: string; pricing?: 'PERCENT' | 'COTACAO'; percent: number; minValue: number | null; total: number; deadlineDays: number | null }
     leg2: { carrierId: string; carrierName: string; tableId: string | null; tableName: string | null; versionId: string | null; total: number | null; deadlineDays: number | null }
   } | null
 }
@@ -560,27 +560,54 @@ export class CotacaoService {
           .catch(() => [] as QuoteResult[]),
       )
     }
-    const names = new Map((await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: list.map((a) => a.leg1CarrierId) } }, select: { id: true, name: true, quoteName: true } })).map((c) => [c.id, c.quoteName || c.name]))
+    const carriers = await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, kind: 'TRANSPORTADORA' }, select: { id: true, name: true, quoteName: true } })
+    const names = new Map(carriers.map((c) => [c.id, c.quoteName || c.name]))
+    // 1º trecho pela cotação da transportadora (tabela, API ou SSW) até o CEP de cada endereço: uma cotação por endereço.
+    const leg1By = new Map<string, QuoteResult[]>()
+    for (const h of hubs.filter((x) => list.some((a) => a.hubId === x.id && a.pricing === 'COTACAO'))) {
+      leg1By.set(
+        h.id,
+        await this.compute(user, { ...d, destZip: h.zip, destCity: h.city, destUf: h.uf, customerDoc: null, customerName: null, personType: 'PJ', redispatch: false }, allowExpired)
+          .then((r) => r.results.filter((x) => x.status === 'OK' && x.total !== null))
+          .catch(() => [] as QuoteResult[]),
+      )
+    }
     const out: QuoteResult[] = []
     const money = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    const none = (a: { leg1CarrierId: string }, name: string, quoteName: string, reason: string): QuoteResult => ({
+      tableId: null, tableName: name, quoteName, carrierId: a.leg1CarrierId, carrierName: quoteName,
+      versionId: null, versionNumber: null, status: 'SEM_COBERTURA', reason,
+      total: null, subtotal: null, icms: null, components: [], weights: null, deadlineDays: null, deliveryDate: null, validUntil: null, rule: null, warnings: [], expiredUsed: false,
+    })
     for (const a of list) {
       const hub = hubs.find((h) => h.id === a.hubId)!
       const leg2 = leg2By.get(hub.id) ?? []
       const leg1Name = names.get(a.leg1CarrierId) ?? 'Transportadora do 1º trecho'
-      const l1 = leg1Value(a, d.cargoValue)
-      const pct = `${a.percent.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%`
-      const l1Label = `1º trecho: ${leg1Name} até o ${hub.name} (${pct} da nota${a.minValue !== null ? `, mínimo ${money(a.minValue)}` : ''}${a.minValue !== null && l1 === a.minValue ? ': cobrado o mínimo' : ''})`
+      let l1: number
+      let l1Label: string
+      let l1Days = a.leg1Days
+      if (a.pricing === 'COTACAO') {
+        // A mais barata da transportadora até o centro: tabela do CRM ou cotação online (API/SSW) dela.
+        const own = (leg1By.get(hub.id) ?? []).filter((r) => (r.carrierId || carrierIdByName(carriers, r.carrierName)) === a.leg1CarrierId).sort((x, y) => x.total! - y.total!)[0]
+        if (!own) {
+          out.push(none(a, `Redespacho pelo ${hub.name}`, `${leg1Name} + redespacho`, `${leg1Name} não cotou até o ${hub.name} (CEP ${hub.zip}): sem tabela ativa, API ou SSW que atenda esse CEP.`))
+          continue
+        }
+        l1 = own.total!
+        l1Days = own.deadlineDays ?? a.leg1Days
+        l1Label = `1º trecho: ${leg1Name} até o ${hub.name} pela ${own.online ? `cotação online (${own.tableName ?? 'API'})` : `tabela ${own.tableName ?? ''}`.trim()}`
+      } else {
+        l1 = leg1Value(a, d.cargoValue)
+        const pct = `${a.percent.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%`
+        l1Label = `1º trecho: ${leg1Name} até o ${hub.name} (${pct} da nota${a.minValue !== null ? `, mínimo ${money(a.minValue)}` : ''}${a.minValue !== null && l1 === a.minValue ? ': cobrado o mínimo' : ''})`
+      }
       if (!leg2.length) {
-        out.push({
-          tableId: null, tableName: `Redespacho pelo ${hub.name}`, quoteName: `${leg1Name} + redespacho`, carrierId: a.leg1CarrierId, carrierName: `${leg1Name} + redespacho (${hub.name})`,
-          versionId: null, versionNumber: null, status: 'SEM_COBERTURA', reason: `Nenhuma transportadora de redespacho atende este destino saindo do ${hub.name} (tabela de redespacho ativa e vigente).`,
-          total: null, subtotal: null, icms: null, components: [], weights: null, deadlineDays: null, deliveryDate: null, validUntil: null, rule: null, warnings: [], expiredUsed: false,
-        })
+        out.push(none(a, `Redespacho pelo ${hub.name}`, `${leg1Name} + redespacho (${hub.name})`, `Nenhuma transportadora de redespacho atende este destino saindo do ${hub.name} (tabela de redespacho ativa e vigente).`))
         continue
       }
       for (const r of leg2) {
         const total = Math.round((l1 + r.total!) * 100) / 100
-        const deadline = a.leg1Days !== null && r.deadlineDays !== null ? a.leg1Days + r.deadlineDays : null
+        const deadline = l1Days !== null && r.deadlineDays !== null ? l1Days + r.deadlineDays : null
         out.push({
           ...r,
           tableId: comboId(a.id, r.tableId!, (x) => createHash('md5').update(x).digest('hex')),
@@ -597,7 +624,7 @@ export class CotacaoService {
           deliveryDate: deadline !== null ? iso(addBusinessDays(p.quoteDate, deadline)) : null,
           warnings: [
             `Redespacho: ${leg1Name} leva até o ${hub.name} (${hub.city}/${hub.uf}) e ${r.carrierName} leva até o destino pela tabela de redespacho. Vêm dois CT-es, um de cada transportadora.`,
-            ...(a.leg1Days === null ? ['Prazo do 1º trecho não cadastrado: o prazo mostrado é só o do redespacho.'] : []),
+            ...(l1Days === null ? ['Prazo do 1º trecho não cadastrado: o prazo mostrado é só o do redespacho.'] : []),
             ...(a.notes ? [a.notes] : []),
             ...r.warnings.map((w) => `2º trecho: ${w}`),
           ],
@@ -605,7 +632,7 @@ export class CotacaoService {
           redispatch: {
             agreementId: a.id,
             hub: hub.name,
-            leg1: { carrierId: a.leg1CarrierId, carrierName: leg1Name, percent: a.percent, minValue: a.minValue, total: l1, deadlineDays: a.leg1Days },
+            leg1: { carrierId: a.leg1CarrierId, carrierName: leg1Name, pricing: a.pricing, percent: a.percent, minValue: a.minValue, total: l1, deadlineDays: l1Days },
             leg2: { carrierId: r.carrierId, carrierName: r.carrierName, tableId: r.tableId, tableName: r.tableName, versionId: r.versionId, total: r.total, deadlineDays: r.deadlineDays },
           },
         })

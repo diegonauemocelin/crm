@@ -62,3 +62,13 @@ describe('redespacho pelo Centro Logístico', () => {
     expect(comboId(ID, U1, h)).not.toBe(id)
   })
 })
+
+describe('1º trecho pela cotação da transportadora (tabela, API ou SSW)', () => {
+  it('guarda o modo; sem % vale 0 na cotação e é descartado no acordo de %', () => {
+    const c = cleanRedispatches({ hubs: [{ id: 'gru', ...hub }], list: [{ leg1CarrierId: C1, pricing: 'COTACAO' }, { leg1CarrierId: C1 }, { ...base, pricing: 'xx' }] }, () => ID)
+    expect(c.list.map((a) => [a.pricing, a.percent])).toEqual([
+      ['COTACAO', 0],
+      ['PERCENT', 5],
+    ])
+  })
+})
