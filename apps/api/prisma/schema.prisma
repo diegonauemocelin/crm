@@ -1892,45 +1892,48 @@ model TcarAction {
 /// NF-e de saída da empresa importadas por XML (Fretes › Pedidos): base dos pedidos de frete e do confronto com o
 /// CT-e. Sem nome nem CPF do destinatário (o nome fica só no pedido).
 model FreightNfe {
-  id           String    @id @default(uuid()) @db.Uuid
-  tenantId     String    @db.Uuid
-  key          String    @db.Char(44)
-  number       Int
-  series       String?
-  issuedAt     DateTime?
-  emitCnpj     String?   @db.Char(14)
-  unitId       String?   @db.Uuid
-  value        Decimal?  @db.Decimal(14, 2)
-  freightValue Decimal?  @db.Decimal(14, 2)
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  key            String    @db.Char(44)
+  number         Int
+  series         String?
+  issuedAt       DateTime?
+  emitCnpj       String?   @db.Char(14)
+  unitId         String?   @db.Uuid
+  value          Decimal?  @db.Decimal(14, 2)
+  freightValue   Decimal?  @db.Decimal(14, 2)
   /// Vendedor escrito nos dados adicionais da nota.
-  seller       String?
+  seller         String?
+  /// Pedido da loja virtual (Magazord) escrito nos dados adicionais ("PEDIDO ECOMMERCE 0012610070626").
+  ecommerceOrder String?
   /// modFrete da NF-e: 0 emitente (CIF), 1 destinatário (FOB), 2 terceiros, 3/4 próprio, 9 sem frete.
-  freightMode  String?
-  carrierCnpj  String?   @db.Char(14)
-  carrierId    String?   @db.Uuid
-  volumes      Int?
-  grossWeight  Decimal?  @db.Decimal(12, 3)
-  netWeight    Decimal?  @db.Decimal(12, 3)
+  freightMode    String?
+  carrierCnpj    String?   @db.Char(14)
+  carrierId      String?   @db.Uuid
+  volumes        Int?
+  grossWeight    Decimal?  @db.Decimal(12, 3)
+  netWeight      Decimal?  @db.Decimal(12, 3)
   /// Só CNPJ (empresa); destinatário pessoa física não tem o CPF guardado.
-  destCnpj     String?   @db.Char(14)
+  destCnpj       String?   @db.Char(14)
   /// Nome do destinatário (cliente) da nota.
-  destName     String?
+  destName       String?
   /// Produtos da nota [{ code, description, ncm, quantity, unit, unitPrice, total }] (histórico de peças do cliente).
-  items        Json?
-  destZip      String?   @db.Char(8)
-  destCity     String?
-  destUf       String?   @db.Char(2)
-  destIbge     String?   @db.Char(7)
-  shipmentId   String?   @db.Uuid
+  items          Json?
+  destZip        String?   @db.Char(8)
+  destCity       String?
+  destUf         String?   @db.Char(2)
+  destIbge       String?   @db.Char(7)
+  shipmentId     String?   @db.Uuid
   /// PEDIDO (pedido de frete criado/ligado) | SEM_FRETE (transporte próprio ou sem frete) | CANCELADA
-  status       String    @default("PEDIDO")
-  importId     String?   @db.Uuid
-  cancelledAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  status         String    @default("PEDIDO")
+  importId       String?   @db.Uuid
+  cancelledAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@unique([tenantId, key])
   @@index([tenantId, status])
+  @@index([tenantId, ecommerceOrder])
   @@map("freight_nfes")
 }
 
