@@ -1,28 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS } from '../src/fretes/catalogo'
-import { calculate, isRedispatchCity, measure } from '../src/fretes/motor'
+import { cleanRedispatches, leg2Value, redispatchApplies } from '../src/fretes/redespacho'
 
-const note = 'Azul e-commerce\nRedespacho: Campos Verdes, Crixas'
-const rule = { cepStart: 76510000, cepEnd: 76515999, uf: 'GO', city: null, weightMin: 2, weightMax: 3, deadlineDays: 8, restricted: false, values: { freight: 60 } }
-const base = [{ code: 'FRETE', name: 'Frete peso', formula: '$freight$', condition: null, order: 1, active: true, inTax: true }]
-const run = (components: typeof base, redispatch: boolean) => calculate(components as never, { ...DEFAULT_SETTINGS, icmsMode: 'NAO_INCIDE' }, { rule, by: 'CEP', exceeded: false, weightLimit: 3 } as never, { cargoValue: 200, personType: 'PF', measures: measure([], 2), redispatch })
+const U1 = '11111111-1111-4111-8111-111111111111'
+const C1 = '22222222-2222-4222-8222-222222222222'
+const C2 = '33333333-3333-4333-8333-333333333333'
+const base = { leg1CarrierId: C1, leg2CarrierId: C2, hubCity: 'Guarulhos', hubUf: 'sp', hubZip: '07000-000', percent: '2,5', ufs: ['pa', 'AP'] }
 
-describe('redespacho pela observação da transportadora', () => {
-  it('acha a cidade na lista, sem acento e maiúscula', () => {
-    expect(isRedispatchCity(note, 'Campos Verdes')).toBe(true)
-    expect(isRedispatchCity(note, 'CRIXÁS')).toBe(true)
-    expect(isRedispatchCity(note, 'Campos Belos')).toBe(false)
-    expect(isRedispatchCity('Azul e-commerce', 'Campos Verdes')).toBe(false)
-    expect(isRedispatchCity(null, 'Campos Verdes')).toBe(false)
+describe('acordos de redespacho', () => {
+  it('limpa a lista (descarta acordo sem transportadoras, CEP ou %)', () => {
+    const l = cleanRedispatches([base, { ...base, leg1CarrierId: 'x' }, { ...base, hubZip: '123' }, { ...base, percent: 200 }], () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
+    expect(l).toHaveLength(1)
+    expect(l[0]).toMatchObject({ name: 'Redespacho via Guarulhos/SP', hubUf: 'SP', hubZip: '07000000', percent: 2.5, ufs: ['PA', 'AP'], active: true, minValue: null, leg2Days: null })
   })
-
-  it('avisa quando a tabela não tem taxa de redespacho; cobra quando tem', () => {
-    expect(run(base, true).warnings.join(' ')).toMatch(/redespacho/)
-    expect(run(base, false).warnings.join(' ')).not.toMatch(/redespacho/)
-    const withFee = [...base, { code: 'REDESP', name: 'Redespacho', formula: '40', condition: '$is_redispatch$', order: 2, active: true, inTax: true }]
-    const r = run(withFee, true)
-    expect(r.total).toBe(100)
-    expect(r.warnings.join(' ')).not.toMatch(/redespacho/)
-    expect(run(withFee, false).total).toBe(60)
+  it('vale pela filial, UF e cidade', () => {
+    const [a] = cleanRedispatches([{ ...base, unitIds: [U1] }], () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
+    expect(redispatchApplies(a!, [U1], 'PA', 'Belém')).toBe(true)
+    expect(redispatchApplies(a!, ['outra'], 'PA', 'Belém')).toBe(false)
+    expect(redispatchApplies(a!, [U1], 'SC', 'Maravilha')).toBe(false)
+    const [b] = cleanRedispatches([{ ...base, cities: ['Belém/PA'] }], () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
+    expect(redispatchApplies(b!, [U1], 'pa', 'BELEM')).toBe(true)
+    expect(redispatchApplies(b!, [U1], 'PA', 'Santarém')).toBe(false)
+    expect(redispatchApplies({ ...b!, active: false }, [U1], 'PA', 'Belém')).toBe(false)
+  })
+  it('2º trecho: % da nota com mínimo', () => {
+    expect(leg2Value({ percent: 2.5, minValue: null }, 10_000)).toBe(250)
+    expect(leg2Value({ percent: 2.5, minValue: 300 }, 10_000)).toBe(300)
   })
 })

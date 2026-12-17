@@ -14,6 +14,7 @@ import { api, errorMessage } from '@/lib/api'
 import { UF_LIST } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/utils'
+import { RedispatchSection } from './redespacho'
 
 type Mode = 'PERCENT_NF' | 'PERCENT_NF_ACIMA' | 'REPASSE' | 'DESCONTO' | 'GRATIS' | 'ACRESCIMO' | 'DESPACHO' | 'ACORDO_CTE'
 type Place = 'CONCILIACAO' | 'CONFERENCIA'
@@ -300,6 +301,7 @@ export function FretesCampanhasPage() {
           </>
         )}
         {draft && <p className="text-sm text-amber-700 dark:text-amber-300">Há mudanças não salvas.</p>}
+        <RedispatchSection />
       </div>
     </RequirePermission>
   )

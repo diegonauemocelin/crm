@@ -842,6 +842,7 @@ function NewQuote() {
   const [seller, setSeller] = useState('')
   const [allowExpired, setAllowExpired] = useState(false)
   const [noInvoice, setNoInvoice] = useState(false)
+  const [redispatch, setRedispatch] = useState(false)
   const [expiredReason, setExpiredReason] = useState('')
   const [quote, setQuote] = useState<Quote | null>(null)
 
@@ -946,6 +947,7 @@ function NewQuote() {
       expiredReason: allowExpired ? expiredReason : null,
       noInvoice,
       operation,
+      redispatch,
     }
   }
 
@@ -1138,6 +1140,9 @@ function NewQuote() {
                 <MoneyInput id="q-value" value={cargoValue} onChange={setCargoValue} />
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Checkbox checked={noInvoice} onCheckedChange={(c) => setNoInvoice(c === true)} /> Sem nota fiscal (SVD, com declaração de conteúdo)
+                </label>
+                <label className="flex items-center gap-2 text-xs text-muted-foreground" title="Inclui os acordos de redespacho (Campanhas de frete): 1º trecho pela tabela até a cidade do redespacho + % da nota no 2º trecho">
+                  <Checkbox checked={redispatch} onCheckedChange={(c) => setRedispatch(c === true)} /> Redespacho (calcular os acordos de redespacho)
                 </label>
               </div>
               <div className="space-y-1.5">

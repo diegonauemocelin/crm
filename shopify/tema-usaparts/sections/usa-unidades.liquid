@@ -151,6 +151,17 @@
     .usa-uni--top .usa-uni__map { min-height: 0; aspect-ratio: 21 / 8; }
     .usa-uni--top .usa-uni__card:hover { transform: translateY(-2px); }
   }
+
+  /* Celular: o mapa em cima e o quadro da unidade embaixo dele (sem cobrir o pino) */
+  @media screen and (max-width: 749px) {
+    .usa-uni__map, .usa-uni--top .usa-uni__map { aspect-ratio: auto !important; min-height: 0; display: flex; flex-direction: column; }
+    .usa-uni__map .usa-uni__leaflet { position: relative; inset: auto; height: 30rem; }
+    .usa-uni__over { position: static; max-width: none; border-radius: 0; box-shadow: none; border-left: 0; border-top: 4px solid #ffab0f; }
+    .usa-uni__list > li { flex-basis: 85%; }
+    .usa-uni__card { padding: 1.2rem; grid-template-columns: 3.6rem minmax(0, 1fr); }
+    .usa-uni__pin { width: 3.6rem; height: 3.6rem; }
+    .usa-uni__city { font-size: 1.8rem; }
+  }
 </style>
 
 {%- capture pin -%}<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>{%- endcapture -%}

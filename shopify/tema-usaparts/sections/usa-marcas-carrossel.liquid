@@ -40,6 +40,7 @@
     scroll-snap-align: start;
     display: flex;
     justify-content: center;
+    align-items: center;
   }
   @media screen and (min-width: 750px) {
     .usa-marcas__item { flex-basis: calc((100% - 5 * 2.4rem) / 6); }
@@ -50,7 +51,10 @@
   .usa-marcas__circle {
     width: 100%;
     max-width: 13rem;
-    aspect-ratio: 1;
+    height: auto;
+    flex: 0 0 auto;
+    align-self: center;
+    aspect-ratio: 1 / 1;
     border-radius: 50%;
     background: #fff;
     display: flex;

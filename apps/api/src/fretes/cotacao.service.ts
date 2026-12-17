@@ -33,6 +33,7 @@ import { cleanSku, skuVolume } from './produto-sku'
 import { BOXES_KEY, cleanBoxes, type FreightBox, type PackItem, suggestBox } from './caixas'
 import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 import { type Learned, learnDeadlines, learnedFor } from './prazo-real'
+import { cleanRedispatches, leg2Value, REDISPATCH_KEY, type RedispatchAgreement, redispatchApplies } from './redespacho'
 
 /**
  * Tabelas de frete conferidas com a transportadora e liberadas conforme o contrato (controle interno, marcado à mão).
@@ -92,6 +93,8 @@ export interface QuoteInput {
   expiredReason?: string | null
   /** VENDA (padrão) ou COMPRA: só entram as tabelas desse tipo (e as de compra e venda). */
   operation?: 'VENDA' | 'COMPRA'
+  /** Calcular também os acordos de redespacho (1º trecho pela tabela até a cidade do redespacho + % da nota no 2º). */
+  redispatch?: boolean
 }
 
 export type ResultStatus = 'OK' | 'SEM_COBERTURA' | 'RESTRITO' | 'FORA_FAIXA' | 'NAO_APLICAVEL' | 'VENCIDA' | 'SEM_VERSAO' | 'ERRO' | 'SEM_TABELA'
@@ -137,6 +140,13 @@ export interface QuoteResult {
   cityInfo?: { pickupOnly: boolean; base: string | null; contact: string | null; note: string | null } | null
   /** Despacho pago a um prestador (somado ao total da cotação, fora da conciliação do CT-e). */
   dropOff?: { cost: number; provider: string | null } | null
+  /** Redespacho: os dois trechos (tableId é o id do acordo). */
+  redispatch?: {
+    agreementId: string
+    hub: string
+    leg1: { carrierId: string; carrierName: string; tableId: string | null; tableName: string | null; versionId: string | null; total: number | null; deadlineDays: number | null }
+    leg2: { carrierId: string; carrierName: string; percent: number; minValue: number | null; total: number; deadlineDays: number | null }
+  } | null
 }
 
 /** Valor do despacho (prestador que leva até a transportadora) dentro do total: sai na conferência do CT-e. */
@@ -472,6 +482,85 @@ export class CotacaoService {
     await this.settings.set(user.tenantId, CAMPAIGNS_KEY, list)
     await this.audit.byUser(user, ctx, 'frete.campanhas.alteradas', 'settings', CAMPAIGNS_KEY, { campanhas: list.map((c) => ({ nome: c.name, ativa: c.active, tipo: c.mode, valor: c.value, ufs: c.ufs, cidades: c.cities.length, transportadoras: c.carrierIds.length })) })
     return list
+  }
+
+  /** Acordos de redespacho (Logística e Fretes › Campanhas › Redespacho). */
+  async redispatches(tenantId: string): Promise<RedispatchAgreement[]> {
+    const raw = await this.settings.get<unknown[]>(tenantId, REDISPATCH_KEY, [])
+    return cleanRedispatches(Array.isArray(raw) ? raw : [], () => randomUUID())
+  }
+
+  async saveRedispatches(user: AuthUser, raw: unknown, ctx: RequestCtx) {
+    assertCan(user, 'fretes_tabelas', 'edit')
+    const list = cleanRedispatches(raw, () => randomUUID())
+    await this.settings.set(user.tenantId, REDISPATCH_KEY, list)
+    await this.audit.byUser(user, ctx, 'frete.redespachos.alterados', 'settings', REDISPATCH_KEY, { acordos: list.map((a) => ({ nome: a.name, ativo: a.active, cidade: `${a.hubCity}/${a.hubUf}`, percentual: a.percent, minimo: a.minValue, ufs: a.ufs })) })
+    return list
+  }
+
+  /**
+   * Opções de redespacho da cotação: para cada acordo que vale para a filial e o destino, cota o 1º trecho (filial até a
+   * cidade do redespacho) pela tabela da transportadora do acordo e soma o % da nota do 2º trecho. O prazo é a soma.
+   */
+  private async redispatchResults(user: Pick<AuthUser, 'tenantId'>, d: QuoteInput, p: { unit: { id: string }; destUf: string | null; destCity: string | null; quoteDate: Date }, allowExpired: boolean): Promise<QuoteResult[]> {
+    const sib = await this.siblingUnits(user.tenantId, p.unit.id)
+    const list = (await this.redispatches(user.tenantId)).filter((a) => redispatchApplies(a, sib, p.destUf, p.destCity))
+    if (!list.length) return []
+    const carriers = new Map((await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(list.flatMap((a) => [a.leg1CarrierId, a.leg2CarrierId]))] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name]))
+    const out: QuoteResult[] = []
+    for (const a of list) {
+      const hub = `${a.hubCity}/${a.hubUf}`
+      const leg1Name = carriers.get(a.leg1CarrierId) ?? 'Transportadora do 1º trecho'
+      const leg2Name = carriers.get(a.leg2CarrierId) ?? 'Transportadora do redespacho'
+      // 1º trecho: a carga vai para a transportadora do redespacho (pessoa jurídica) na cidade do acordo.
+      const leg1 = await this.compute(user, { ...d, destZip: a.hubZip, destCity: a.hubCity, destUf: a.hubUf, personType: 'PJ', customerDoc: null, customerName: null, redispatch: false }, allowExpired, { carrierIds: [a.leg1CarrierId] })
+        .then((r) => r.results.find((x) => x.status === 'OK' && x.total !== null) ?? r.results[0] ?? null)
+        .catch(() => null)
+      const l2 = leg2Value(a, d.cargoValue)
+      const ok = !!leg1 && leg1.status === 'OK' && leg1.total !== null
+      const total = ok ? Math.round((leg1.total! + l2) * 100) / 100 : null
+      const deadline = ok && leg1.deadlineDays !== null && a.leg2Days !== null ? leg1.deadlineDays + a.leg2Days : null
+      const pct = `${a.percent.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%`
+      out.push({
+        tableId: a.id,
+        tableName: `Redespacho via ${hub}`,
+        quoteName: `${leg2Name} · redespacho via ${hub}`,
+        carrierId: a.leg2CarrierId,
+        carrierName: `${leg2Name} (redespacho via ${hub})`,
+        versionId: null,
+        versionNumber: null,
+        status: ok ? 'OK' : 'ERRO',
+        reason: ok ? null : `1º trecho (${leg1Name} até ${hub}): ${leg1?.reason ?? 'sem tabela ativa da transportadora para esta filial'}`,
+        total,
+        subtotal: total,
+        icms: null,
+        components: ok
+          ? [
+              { code: 'REDESP_T1', name: `1º trecho: ${leg1Name} até ${hub}${leg1.tableName ? ` (${leg1.tableName})` : ''}`, cteName: null, value: leg1.total!, inTax: false, formula: '', skipped: false, missing: [] },
+              { code: 'REDESP_T2', name: `2º trecho: ${leg2Name}, ${pct} da nota${a.minValue !== null && l2 === a.minValue ? ' (mínimo do acordo)' : ''}`, cteName: null, value: l2, inTax: false, formula: '', skipped: false, missing: [] },
+            ]
+          : [],
+        weights: leg1?.weights ?? null,
+        deadlineDays: deadline,
+        deliveryDate: deadline !== null ? iso(addBusinessDays(p.quoteDate, deadline)) : null,
+        validUntil: leg1?.validUntil ?? null,
+        rule: null,
+        warnings: [
+          `Redespacho: ${leg1Name} leva até ${hub} e ${leg2Name} leva até o destino (${pct} do valor da nota${a.minValue !== null ? `, mínimo de R$ ${a.minValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : ''}). Vêm dois CT-es, um de cada transportadora.`,
+          ...(ok && a.leg2Days === null ? ['Prazo do 2º trecho não cadastrado no acordo: o prazo total não foi somado.'] : []),
+          ...(a.notes ? [a.notes] : []),
+          ...(leg1?.warnings ?? []).map((w) => `1º trecho: ${w}`),
+        ],
+        expiredUsed: !!leg1?.expiredUsed,
+        redispatch: {
+          agreementId: a.id,
+          hub,
+          leg1: { carrierId: a.leg1CarrierId, carrierName: leg1Name, tableId: leg1?.tableId ?? null, tableName: leg1?.tableName ?? null, versionId: leg1?.versionId ?? null, total: ok ? leg1.total : null, deadlineDays: leg1?.deadlineDays ?? null },
+          leg2: { carrierId: a.leg2CarrierId, carrierName: leg2Name, percent: a.percent, minValue: a.minValue, total: l2, deadlineDays: a.leg2Days },
+        },
+      })
+    }
+    return out
   }
 
   /** Alíquotas internas de ICMS por UF cadastradas pela empresa (frete dentro do mesmo estado). */
@@ -1221,6 +1310,7 @@ export class CotacaoService {
       volumes: d.volumes ?? [],
       goodsType: d.goodsType ?? null,
       noInvoice: !!d.noInvoice,
+      ...(d.redispatch ? { redispatch: true } : {}),
       quoteDate: iso(p.quoteDate),
       // Compra: origem no fornecedor (a UF de origem vem do CEP dele); refazer o cálculo usa a mesma regra.
       ...(p.purchase ? { operation: 'COMPRA' as const } : {}),
@@ -1246,6 +1336,11 @@ export class CotacaoService {
     const docLen = (d.customerDoc ?? '').replace(/\D/g, '').length
     if (docLen === 11 || docLen === 14) d = { ...d, personType: docLen === 11 ? 'PF' : 'PJ' }
     const { p, results } = await this.compute(user, d, !!d.allowExpired)
+    // Redespacho só quando a pessoa marca a opção na cotação.
+    if (d.redispatch) {
+      results.push(...(await this.step('acordos de redespacho', this.redispatchResults(user, d, p, !!d.allowExpired))))
+      results.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || (a.total ?? Infinity) - (b.total ?? Infinity) || (a.deadlineDays ?? 999) - (b.deadlineDays ?? 999))
+    }
     const ok = results.filter((r) => r.status === 'OK')
     const erpData = await this.step('documento da Tcar', this.erpDataFor(user.tenantId, d))
     const q = await this.prisma.freightQuote.create({
