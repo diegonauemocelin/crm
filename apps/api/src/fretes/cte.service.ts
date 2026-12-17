@@ -27,7 +27,7 @@ import { type ReformTotals, reformCharged } from '../fiscal/reforma'
 import { autoCarrierFromCte, companyRoles, cteUnitFilter, type CteData, internalRateFrom, parseCteCancel, parseCteXml, type RateLearning } from './cte'
 import { money } from './formula'
 import { agreementFor, agreementLabel, reconcileByAgreement } from './regras-nota'
-import { CTE_SHEET_HEADER, cteSheetRow } from './cte-planilha'
+import { CTE_SHEET_HEADER, cteSheetRow, nfNumberOf } from './cte-planilha'
 import { toXlsx } from '../marketing/arquivos'
 import { carrierIdsOf, emitterCnpjsOf, expandCarrierFilter } from './filtro-transportadoras'
 
@@ -932,9 +932,21 @@ export class CteService implements OnApplicationBootstrap {
     const rows = await this.prisma.freightCte.findMany({ where: { AND: and }, orderBy: f.order === 'divergencia' ? [{ difference: { sort: 'desc', nulls: 'last' } }, { issuedAt: 'desc' }] : [{ issuedAt: 'desc' }, { createdAt: 'desc' }], take: EXPORT_MAX })
     const carriers = await this.prisma.freightCarrier.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } })
     const names = new Map(carriers.map((c) => [c.id, c.name]))
+    // Valor das NF-es (e o frete destacado nelas), pelas notas lidas no CRM.
+    const keys = [...new Set(rows.flatMap((r) => r.nfeKeys))]
+    const nfes = new Map<string, { value: number | null; freight: number | null }>()
+    for (let i = 0; i < keys.length; i += 5000) {
+      for (const x of await this.prisma.freightNfe.findMany({ where: { tenantId: user.tenantId, key: { in: keys.slice(i, i + 5000) } }, select: { key: true, value: true, freightValue: true } })) nfes.set(x.key, { value: n(x.value), freight: n(x.freightValue) })
+    }
+    const sumOf = (ks: string[], f: 'value' | 'freight') => {
+      const v = ks.map((k) => nfes.get(k)?.[f]).filter((x): x is number => x !== null && x !== undefined)
+      return v.length ? Math.round(v.reduce((a, b) => a + b, 0) * 100) / 100 : null
+    }
     const sheet = rows.map((r) =>
       cteSheetRow({
         ...r,
+        nfeValue: sumOf(r.nfeKeys, 'value'),
+        nfeFreight: sumOf(r.nfeKeys, 'freight'),
         carrierName: (r.carrierId && names.get(r.carrierId)) || null,
         weight: n(r.weight),
         cargoValue: n(r.cargoValue),
@@ -972,11 +984,17 @@ export class CteService implements OnApplicationBootstrap {
     const confront = await this.confrontFor(user.tenantId, rows)
     // Vendedor (dados adicionais da nota) e frete destacado na nota, para conferir tabela × CT-e × nota na mesma linha.
     const nfeKeys = [...new Set(rows.flatMap((r) => r.nfeKeys))]
-    const nfes = nfeKeys.length ? await this.prisma.freightNfe.findMany({ where: { tenantId: user.tenantId, key: { in: nfeKeys } }, select: { key: true, seller: true, freightValue: true } }) : []
+    const nfes = nfeKeys.length ? await this.prisma.freightNfe.findMany({ where: { tenantId: user.tenantId, key: { in: nfeKeys } }, select: { key: true, seller: true, freightValue: true, value: true } }) : []
     const nfeOf = (r: (typeof rows)[number]) => {
       const found = nfes.filter((x) => r.nfeKeys.includes(x.key))
       const sellers = [...new Set(found.map((x) => x.seller).filter((x): x is string => !!x))]
-      return { seller: sellers.join(', ') || null, nfeFreight: found.length ? Math.round(found.reduce((s, x) => s + (n(x.freightValue) ?? 0), 0) * 100) / 100 : null }
+      return {
+        seller: sellers.join(', ') || null,
+        nfeFreight: found.length ? Math.round(found.reduce((s, x) => s + (n(x.freightValue) ?? 0), 0) * 100) / 100 : null,
+        // Número das NF-es do CT-e (pela chave) e o valor delas (das notas lidas no CRM).
+        nfeNumbers: r.nfeKeys.map(nfNumberOf).filter(Boolean),
+        nfeValue: found.some((x) => x.value !== null) ? Math.round(found.reduce((s, x) => s + (n(x.value) ?? 0), 0) * 100) / 100 : null,
+      }
     }
     return {
       total,

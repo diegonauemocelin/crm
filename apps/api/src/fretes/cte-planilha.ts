@@ -7,6 +7,8 @@ export const CTE_SHEET_HEADER = [
   'CHAVE DE ACESSO CT-e',
   'EMISSÃO',
   'NRO. NF(S)',
+  'VALOR NF(S)',
+  'FRETE NA NF',
   'NOME CLIENTE/FORNECEDOR',
   'CPF/CNPJ CLIENTE/FORNECEDOR',
   'DESTINO/ORIGEM',
@@ -47,6 +49,10 @@ export interface CteSheetRow {
   carrierName: string | null
   emitName: string | null
   nfeKeys: string[]
+  /** Soma do valor das NF-es do CT-e (notas lidas no CRM); null = sem as notas. */
+  nfeValue?: number | null
+  /** Frete destacado nas NF-es. */
+  nfeFreight?: number | null
   companyRoles: string[]
   fiscalStatus: string
   protocol: string | null
@@ -105,6 +111,8 @@ export function cteSheetRow(c: CteSheetRow): (string | number | null)[] {
     c.key,
     brDateTime(c.issuedAt),
     c.nfeKeys.map(nfNumberOf).filter(Boolean).join(', '),
+    c.nfeValue ?? null,
+    c.nfeFreight ?? null,
     (venda ? c.recipientName : c.senderName) ?? '',
     (venda ? c.recipientDoc : c.senderDoc) ?? '',
     venda ? place(c.cityFim, c.ufFim) : place(c.cityIni, c.ufIni),

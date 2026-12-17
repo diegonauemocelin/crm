@@ -40,6 +40,9 @@ interface Cte {
   /** Vendedor dos dados adicionais da NF-e e frete destacado na nota (lista). */
   seller?: string | null
   nfeFreight?: number | null
+  /** Número das NF-es do CT-e e o valor delas (notas lidas no CRM). */
+  nfeNumbers?: string[]
+  nfeValue?: number | null
   key: string
   number: string | null
   series: string | null
@@ -588,6 +591,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
                       {c.number ?? '—'}
                     </Link>
                     <span className="block text-xs font-normal text-muted-foreground">{c.issuedAt ? dayBr(c.issuedAt) : '—'}</span>
+                    {!!c.nfeNumbers?.length && <span className="block text-xs font-normal text-muted-foreground" title={c.nfeValue !== null && c.nfeValue !== undefined ? `Valor da NF: ${money(c.nfeValue)}` : undefined}>NF {c.nfeNumbers.join(', ')}</span>}
                   </TableCell>
                   <TableCell className="text-sm">
                     {c.carrierName ?? c.emitName ?? '—'}
@@ -747,6 +751,12 @@ function CteCard({ c }: { c: Cte }) {
           <p className="text-xs text-muted-foreground">Transportadora</p>
           <p className="font-medium">{c.carrierName ?? c.emitName ?? '—'}</p>
           {c.seller && <p className="text-xs text-muted-foreground">Vendedor: {c.seller}</p>}
+          {!!c.nfeNumbers?.length && (
+            <p className="text-xs text-muted-foreground">
+              NF {c.nfeNumbers.join(', ')}
+              {c.nfeValue !== null && c.nfeValue !== undefined && ` · valor ${money(c.nfeValue)}`}
+            </p>
+          )}
         </div>
         <div>
           <p className="text-xs text-muted-foreground">{other.label}</p>
