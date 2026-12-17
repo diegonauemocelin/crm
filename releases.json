@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.48",
+      "date": "2026-12-17",
+      "title": "Rastreio dos envios do Mercado Livre",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Rastreamento: as vendas do Mercado Livre (Mercado Envios) agora são rastreadas pela API do Mercado Livre. O CRM lê o pedido da loja virtual nas observações da nota (PEDIDO ECOMMERCE), acha o pedido do Mercado Livre pela Magazord e mostra a situação do envio (em preparação, a caminho, entregue), marcando o pedido como entregue sozinho."
+        },
+        {
+          "type": "melhoria",
+          "text": "Notas fiscais: o número do pedido da loja virtual escrito nas observações (\"PEDIDO ECOMMERCE ...\") fica guardado junto da nota. Para as notas antigas, importe o .zip de novo."
+        }
+      ]
+    },
+    {
       "version": "3.1.47",
       "date": "2026-12-17",
       "title": "Redespacho com vários endereços e 1º trecho pela cotação da transportadora; Compras com tabelas maiores",
