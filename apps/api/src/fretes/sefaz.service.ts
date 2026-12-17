@@ -7,10 +7,11 @@ import { can } from '../common/permissions'
 import type { AuthUser } from '../common/types'
 import type { FreightSefazConfig } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
+import type { Prisma } from '../generated/prisma/client'
 import { assertCan } from './acesso'
 import { CteService } from './cte.service'
 import { sefazSituation } from './sefaz-situacao'
-import { distEnvelope, docKind, FULL_READ_DAYS, emittedAt, LOOKBACK_OPTIONS, MAX_LOOKBACK_DAYS, nsuLess, parseDistResponse, pfxToPem, readCertificate, SEFAZ_ENDPOINT, SEFAZ_INTERVALS, SEFAZ_WAIT_MS, type SefazEnv, SOAP_ACTION, UF_CODE, withinDays } from './sefaz'
+import { distEnvelope, docKey, docKind, FULL_READ_DAYS, emittedAt, LOOKBACK_OPTIONS, MAX_LOOKBACK_DAYS, nsuLess, parseDistResponse, pfxToPem, readCertificate, SEFAZ_ENDPOINT, SEFAZ_INTERVALS, SEFAZ_WAIT_MS, type SefazEnv, SOAP_ACTION, UF_CODE, withinDays } from './sefaz'
 
 const TICK_MS = 10 * 60_000
 /** Consultas por rodada (cada uma traz até 50 documentos). */
@@ -341,6 +342,11 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
     const c = await this.prisma.freightSefazConfig.findUniqueOrThrow({ where: { id: configId } })
     const run = await this.prisma.freightSefazRun.create({ data: { tenantId: c.tenantId, configId, trigger, byName: by?.name?.slice(0, 120) ?? null, startNsu: c.lastNsu } })
     const totals = { documents: 0, imported: 0, duplicated: 0, cancelled: 0, skippedOld: 0, ignored: 0 }
+    /** O que veio e não virou CT-e novo (tipo, chave e motivo), para conferir na tela. */
+    const details: { nsu: string; schema: string; key: string | null; reason: string }[] = []
+    const note = (nsu: string, schema: string, xml: string, reason: string) => {
+      if (details.length < 100) details.push({ nsu, schema: schema.slice(0, 60), key: docKey(xml), reason: reason.slice(0, 200) })
+    }
     let status = 'OK'
     let message = ''
     let cStat: string | null = null
@@ -385,9 +391,13 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
           const kind = docKind(d)
           const at = kind === 'CTE' ? emittedAt(d.xml) : null
           if (at && (!newest || at > newest)) newest = at
-          if (kind === 'OUTRO') totals.ignored++
-          else if (kind === 'CTE' && !withinDays(d.xml, lookbackDays)) totals.skippedOld++
-          else docs.push({ name: `NSU ${d.nsu}`, text: d.xml })
+          if (kind === 'OUTRO') {
+            totals.ignored++
+            note(d.nsu, d.schema, d.xml, 'Documento que não é CT-e completo (resumo, CT-e OS ou outro): não entra.')
+          } else if (kind === 'CTE' && !withinDays(d.xml, lookbackDays)) {
+            totals.skippedOld++
+            note(d.nsu, d.schema, d.xml, `Emitido antes do período configurado (${lookbackDays} dias).`)
+          } else docs.push({ name: `NSU ${d.nsu}`, text: d.xml })
         }
         if (docs.length) {
           const res = await this.ctes.importDocs(user, docs, ctx, 'SEFAZ')
@@ -395,6 +405,10 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
           totals.duplicated += res.duplicated
           totals.cancelled += res.cancelled
           totals.ignored += res.ignored.length
+          for (const ig of res.ignored) {
+            const doc = r.docs.find((x) => `NSU ${x.nsu}` === ig.file)
+            note(doc?.nsu ?? '', doc?.schema ?? '', doc?.xml ?? '', ig.reason)
+          }
         }
         if (r.ultNsu) ultNsu = r.ultNsu
         if (r.maxNsu) maxNsu = r.maxNsu
@@ -429,7 +443,7 @@ export class SefazService implements OnApplicationBootstrap, OnModuleDestroy {
         ...(c.catchUp && (status === 'OK' || status === 'SEM_DOCUMENTOS') && !!maxNsu && !nsuLess(ultNsu, maxNsu) ? { catchUp: false } : {}),
       },
     })
-    const done = await this.prisma.freightSefazRun.update({ where: { id: run.id }, data: { ...totals, status, cStat, message: `${message}${status === 'ERRO' ? '' : upTo}`.slice(0, 300), finishedAt: now, endNsu: ultNsu } })
+    const done = await this.prisma.freightSefazRun.update({ where: { id: run.id }, data: { ...totals, details: details.length ? (details as unknown as Prisma.InputJsonValue) : undefined, status, cStat, message: `${message}${status === 'ERRO' ? '' : upTo}`.slice(0, 300), finishedAt: now, endNsu: ultNsu } })
     await this.audit.log({ tenantId: c.tenantId, userId: by?.id ?? null, userEmail: by?.email ?? null, action: 'frete.sefaz.busca', entity: 'freight_sefaz_run', entityId: run.id, data: { origem: trigger, situacao: status, cStat, ...totals } })
     return done
   }

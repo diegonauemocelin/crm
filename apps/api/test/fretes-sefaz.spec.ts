@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { companyRoles } from '../src/fretes/cte'
-import { distEnvelope, docKind, emittedAt, MAX_LOOKBACK_DAYS, nsuLess, parseDistResponse, pfxToPem, readCertificate, unzipDoc, withinDays } from '../src/fretes/sefaz'
+import { docKey, distEnvelope, docKind, emittedAt, MAX_LOOKBACK_DAYS, nsuLess, parseDistResponse, pfxToPem, readCertificate, unzipDoc, withinDays } from '../src/fretes/sefaz'
 
 const zip = (xml: string) => gzipSync(Buffer.from(xml, 'utf8')).toString('base64')
 
@@ -71,5 +71,13 @@ describe('fretes: captura de CT-e na SEFAZ (Distribuição DF-e)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('chave do documento distribuído', () => {
+  it('acha a chave no CT-e e no evento', () => {
+    expect(docKey('<cteProc><CTe><infCte Id="CTe41261200428307002212570010006779091006779090" versao="4.00">')).toBe('41261200428307002212570010006779091006779090')
+    expect(docKey('<procEventoCTe><chCTe>41261200428307002212570010006779091006779090</chCTe>')).toBe('41261200428307002212570010006779091006779090')
+    expect(docKey('<resumo/>')).toBeNull()
   })
 })
