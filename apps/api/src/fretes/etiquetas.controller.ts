@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query
 import { FilesInterceptor } from '@nestjs/platform-express'
 import { ApiTags } from '@nestjs/swagger'
 import { Type } from 'class-transformer'
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator'
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator'
 import type { Response } from 'express'
 import { CurrentUser, ReqContext, type RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
@@ -21,6 +21,7 @@ class LabelUpdateDto {
   @IsOptional() @IsInt() @Min(1) @Max(200) lengthCm?: number | null
   @IsOptional() @IsInt() @Min(1) @Max(200) widthCm?: number | null
   @IsOptional() @IsInt() @Min(1) @Max(200) heightCm?: number | null
+  @IsOptional() @IsBoolean() useDelivery?: boolean
 }
 
 class LabelIdsDto {

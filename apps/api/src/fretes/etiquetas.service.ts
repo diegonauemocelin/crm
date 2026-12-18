@@ -6,7 +6,7 @@ import { FilesService } from '../files/files.service'
 import { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { allowedUnits, assertCan } from './acesso'
-import { correiosMsg, labelFromNfe, labelProblems, type LabelNfe, pdfOf, prePostagemBody, reciboOf } from './etiqueta-correios'
+import { correiosMsg, labelFromNfe, labelProblems, type LabelNfe, labelTarget, pdfOf, prePostagemBody, reciboOf } from './etiqueta-correios'
 import { IntegracoesService } from './integracoes.service'
 import { expandUpload } from './nfe'
 
@@ -58,7 +58,10 @@ export class EtiquetasService {
       destCity: r.destCity,
       destUf: r.destUf,
       value: d.value,
-      address: d.recipient.endereco,
+      address: labelTarget(d).endereco,
+      recipientAddress: d.recipient.endereco,
+      delivery: d.delivery ? { nome: d.delivery.nome, endereco: d.delivery.endereco } : null,
+      useDelivery: !!(d.useDelivery && d.delivery),
       service: r.service,
       serviceName: r.serviceName,
       weightKg: r.weightKg === null ? null : Number(r.weightKg),
@@ -107,9 +110,9 @@ export class EtiquetasService {
           unitId,
           nfeKey: n.key,
           nfNumber: n.number,
-          recipientName: n.recipient.nome,
-          destCity: n.recipient.endereco.cidade,
-          destUf: n.recipient.endereco.uf || null,
+          recipientName: labelTarget(n).nome,
+          destCity: labelTarget(n).endereco.cidade,
+          destUf: labelTarget(n).endereco.uf || null,
           data: n as unknown as Prisma.InputJsonValue,
           weightKg: n.weightKg,
           createdByName: user.name,
@@ -122,7 +125,7 @@ export class EtiquetasService {
   }
 
   /** Serviço, peso e medidas (de um ou vários rascunhos de uma vez). */
-  async update(user: AuthUser, ids: string[], d: { service?: string | null; weightKg?: number | null; lengthCm?: number | null; widthCm?: number | null; heightCm?: number | null }) {
+  async update(user: AuthUser, ids: string[], d: { service?: string | null; weightKg?: number | null; lengthCm?: number | null; widthCm?: number | null; heightCm?: number | null; useDelivery?: boolean }) {
     assertCan(user, 'fretes_pedidos', 'edit')
     const products = (await this.integrations.correiosProducts(user.tenantId)).products
     if (d.service && !products.some((p) => p.code === d.service)) throw new BadRequestException('Serviço fora do contrato cadastrado.')
@@ -135,7 +138,21 @@ export class EtiquetasService {
     if (d.lengthCm !== undefined) data.lengthCm = d.lengthCm
     if (d.widthCm !== undefined) data.widthCm = d.widthCm
     if (d.heightCm !== undefined) data.heightCm = d.heightCm
-    const r = await this.prisma.correiosLabel.updateMany({ where: { AND: [this.where(user), { id: { in: ids.slice(0, 500) } }, { status: { in: ['RASCUNHO', 'ERRO'] } }] }, data })
+    const where = { AND: [this.where(user), { id: { in: ids.slice(0, 500) } }, { status: { in: ['RASCUNHO', 'ERRO'] } }] }
+    const r = await this.prisma.correiosLabel.updateMany({ where, data })
+    // Endereço da etiqueta: destinatário da nota ou local de entrega (só nas notas que têm o grupo <entrega>).
+    if (d.useDelivery !== undefined) {
+      for (const row of await this.prisma.correiosLabel.findMany({ where, select: { id: true, data: true } })) {
+        const n = row.data as unknown as LabelNfe
+        if (!n.delivery) continue
+        const next: LabelNfe = { ...n, useDelivery: d.useDelivery }
+        const t = labelTarget(next)
+        await this.prisma.correiosLabel.update({
+          where: { id: row.id },
+          data: { data: next as unknown as Prisma.InputJsonValue, recipientName: t.nome, destCity: t.endereco.cidade, destUf: t.endereco.uf || null, status: 'RASCUNHO', error: null },
+        })
+      }
+    }
     return { count: r.count }
   }
 

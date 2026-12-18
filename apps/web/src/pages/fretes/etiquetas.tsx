@@ -14,6 +14,9 @@ import { api, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { money } from '@/lib/format'
 
+type Addr = { cep: string; logradouro: string; numero: string; complemento?: string; bairro: string; cidade: string; uf: string }
+const cepFmt = (c: string) => c.replace(/^(\d{5})(\d{3})$/, '$1-$2')
+
 interface Label {
   id: string
   code: number
@@ -23,7 +26,10 @@ interface Label {
   destCity: string | null
   destUf: string | null
   value: number
-  address: { cep: string; logradouro: string; numero: string; bairro: string; cidade: string; uf: string }
+  address: Addr
+  recipientAddress: Addr
+  delivery: { nome: string; endereco: Addr } | null
+  useDelivery: boolean
   service: string | null
   serviceName: string | null
   weightKg: number | null
@@ -101,6 +107,11 @@ function Etiquetas() {
       toast.success(`${r.count} etiqueta(s) atualizada(s).`)
       refresh()
     },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const pickAddress = useMutation({
+    mutationFn: (v: { id: string; useDelivery: boolean }) => api.patch<{ count: number }>('/fretes/etiquetas', { ids: [v.id], useDelivery: v.useDelivery }),
+    onSuccess: () => refresh(),
     onError: (e) => toast.error(errorMessage(e)),
   })
   const generate = useMutation({
@@ -256,10 +267,31 @@ function Etiquetas() {
                     </span>
                   </TableCell>
                   <TableCell className="text-xs">
-                    {r.address.logradouro}, {r.address.numero} – {r.address.bairro}
+                    {r.delivery && (
+                      <select
+                        className="mb-1 h-7 rounded-md border bg-transparent px-1 text-xs"
+                        aria-label="Endereço da etiqueta"
+                        value={r.useDelivery ? 'entrega' : 'dest'}
+                        disabled={!editable || !(r.status === 'RASCUNHO' || r.status === 'ERRO') || pickAddress.isPending}
+                        onChange={(e) => pickAddress.mutate({ id: r.id, useDelivery: e.target.value === 'entrega' })}
+                      >
+                        <option value="entrega">Local de entrega (da nota)</option>
+                        <option value="dest">Endereço do destinatário</option>
+                      </select>
+                    )}
                     <span className="block">
-                      {r.destCity}/{r.destUf} · CEP {r.address.cep.replace(/^(\d{5})(\d{3})$/, '$1-$2')}
+                      {r.address.logradouro}, {r.address.numero}
+                      {r.address.complemento ? ` (${r.address.complemento})` : ''} – {r.address.bairro}
                     </span>
+                    <span className="block">
+                      {r.destCity}/{r.destUf} · CEP {cepFmt(r.address.cep)}
+                    </span>
+                    {r.delivery && (
+                      <span className="mt-1 block text-muted-foreground">
+                        {r.useDelivery ? 'Destinatário: ' : 'Entrega: '}
+                        {(r.useDelivery ? r.recipientAddress : r.delivery.endereco).cidade}/{(r.useDelivery ? r.recipientAddress : r.delivery.endereco).uf} · CEP {cepFmt((r.useDelivery ? r.recipientAddress : r.delivery.endereco).cep)}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="text-sm">{r.serviceName ? `${r.serviceName} (${r.service})` : <span className="text-muted-foreground">—</span>}</TableCell>
                   <TableCell className="text-xs">

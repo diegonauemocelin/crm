@@ -3,7 +3,7 @@ import type { AuthUser } from '../common/types'
 import { MercadoLivreService } from '../marketplaces/mercadolivre.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { isMlId, mlShipmentIdOf, mlTracking } from './rastreio-ml'
-import { isCorreiosCode, parseCorreiosTracking } from './etiqueta-correios'
+import { isCorreiosCode, parseCorreiosTracking, prePostCodeFor, prePostItems } from './etiqueta-correios'
 import { PedidosService } from './pedidos.service'
 import { IntegracoesService } from './integracoes.service'
 import { nfFromKey, parseAlfaTracking, parseSswTracking, SSW_TRACKING_URL, type TrackingResult, trackingLine } from './rastreio'
@@ -49,6 +49,31 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     if (this.timer) clearInterval(this.timer)
   }
 
+  /** Pré-postagens do contrato dos Correios (últimos 45 dias), guardadas 20 minutos por empresa. */
+  private prePosts = new Map<string, { at: number; list: ReturnType<typeof prePostItems>['items'] }>()
+  private async correiosPrePosts(tenantId: string) {
+    const hit = this.prePosts.get(tenantId)
+    if (hit && Date.now() - hit.at < 20 * 60_000) return hit.list
+    const day = (d: Date) => d.toISOString().slice(0, 10)
+    const to = new Date()
+    const from = new Date(Date.now() - 45 * 86_400_000)
+    const list: ReturnType<typeof prePostItems>['items'] = []
+    for (const q of [`status=POSTADO&dataInicialCriacaoPrePostagem=${day(from)}&dataFinalCriacaoPrePostagem=${day(to)}`, 'status=PREPOSTADO']) {
+      for (let page = 0; page < 40; page++) {
+        const r = await this.integrations.correiosCall(tenantId, 'GET', `/prepostagem/v2/prepostagens?${q}&page=${page}&size=50`)
+        if (r.status >= 300) {
+          this.logger.warn(`Pré-postagens dos Correios (${q.split('&')[0]}): HTTP ${r.status}`)
+          break
+        }
+        const p = prePostItems(r.body)
+        list.push(...p.items)
+        if (!p.next) break
+      }
+    }
+    this.prePosts.set(tenantId, { at: Date.now(), list })
+    return list
+  }
+
   private async fetchSsw(key: string): Promise<TrackingResult> {
     const res = await fetch(SSW_TRACKING_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ chave_nfe: key }), signal: AbortSignal.timeout(15_000) })
     const body = await res.json().catch(() => null)
@@ -60,7 +85,22 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
    * Rastreio do pedido: pela API da transportadora quando ela tem integração ligada (Alfa, Jadlog, Braspress, Rodonaves,
    * Azul, pela NF); nas outras, no SSW pela chave da NF-e.
    */
-  private async fetchFor(s: { id?: string; tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null; mlShipmentId?: string | null; trackingCode?: string | null }): Promise<TrackingResult> {
+  private async fetchFor(s: { id?: string; tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null; mlShipmentId?: string | null; trackingCode?: string | null; customerDoc?: string | null }): Promise<TrackingResult> {
+    const carrier = s.carrierId ? await this.prisma.freightCarrier.findFirst({ where: { id: s.carrierId, tenantId: s.tenantId }, select: { name: true } }) : null
+    const correios = !!carrier && /correios|sedex/i.test(carrier.name)
+    // Correios sem o código no pedido: procura nas pré-postagens do contrato pela chave ou pelo número da nota.
+    if (correios && !isCorreiosCode(s.trackingCode)) {
+      const code = await this.correiosPrePosts(s.tenantId)
+        .then((list) => prePostCodeFor(list, { key: s.invoiceKey, number: s.invoiceNumber, doc: s.customerDoc ?? null }))
+        .catch((e: unknown) => {
+          this.logger.warn(`Pré-postagens dos Correios: ${(e as Error).message}`)
+          return null
+        })
+      if (code) {
+        s = { ...s, trackingCode: code }
+        if (s.id) await this.prisma.freightShipment.updateMany({ where: { id: s.id, trackingCode: null }, data: { trackingCode: code } })
+      }
+    }
     // Código de objeto dos Correios (etiqueta gerada no CRM ou informado no pedido): rastreio no contrato (SRO Rastro).
     if (isCorreiosCode(s.trackingCode)) {
       const r = await this.integrations.correiosCall(s.tenantId, 'GET', `/srorastro/v1/objetos/${encodeURIComponent(s.trackingCode!.trim().toUpperCase())}?resultado=T`).catch(() => null)
@@ -72,8 +112,18 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
       return null
     })
     if (ml) return ml
+    if (correios) {
+      if (isCorreiosCode(s.trackingCode)) return { found: false, message: 'Os Correios não responderam o rastreio agora; tente de novo em instantes.', carrier: 'Correios', events: [], deliveredAt: null }
+      return {
+        found: false,
+        message: 'Correios: o pedido ainda não tem o código de rastreio e a nota não foi achada nas pré-postagens do contrato. Gere a etiqueta em Logística e Fretes › Etiquetas Correios ou informe o código (ex.: AB123456789BR) no pedido.',
+        carrier: 'Correios',
+        events: [],
+        deliveredAt: null,
+      }
+    }
     if (s.carrierId) {
-      const c = await this.prisma.freightCarrier.findFirst({ where: { id: s.carrierId, tenantId: s.tenantId }, select: { name: true } })
+      const c = carrier
       const nf = nfFromKey(s.invoiceKey)
       const number = nf?.number ?? s.invoiceNumber?.replace(/\D/g, '') ?? ''
       if (c && /\balfa\b/i.test(c.name)) {
@@ -148,6 +198,26 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     const r = await this.fetchFor(s).catch((e: unknown) => ({ found: false, message: `Rastreamento fora do ar: ${(e as Error).message}`.slice(0, 200), carrier: null, events: [], deliveredAt: null }) satisfies TrackingResult)
     const delivered = await this.apply(s, r).catch(() => false)
     return { available: true as const, ...r, markedDelivered: delivered }
+  }
+
+  /**
+   * Busca pelo código dos Correios (ex.: AP930926702BR): histórico direto nos Correios (SRO) e o pedido do CRM com esse
+   * código; sem pedido com o código, liga pela chave da NF da pré-postagem do contrato.
+   */
+  async correiosLookup(user: AuthUser, raw: string) {
+    assertCan(user, 'fretes_pedidos', 'view')
+    const code = raw.replace(/\s+/g, '').toUpperCase()
+    if (!isCorreiosCode(code)) return { valid: false as const, code, message: 'Código dos Correios tem 2 letras, 9 números e 2 letras (ex.: AP930926702BR).' }
+    const r = await this.integrations.correiosCall(user.tenantId, 'GET', `/srorastro/v1/objetos/${code}?resultado=T`).catch((e: unknown) => ({ status: 0, body: null, error: (e as Error).message }))
+    const tracking: TrackingResult = r.status && r.status < 300 ? parseCorreiosTracking(r.body) : { found: false, message: 'error' in r ? r.error : `Os Correios responderam HTTP ${r.status}.`, carrier: 'Correios', events: [], deliveredAt: null }
+    let linked = false
+    if (!(await this.prisma.freightShipment.findFirst({ where: { tenantId: user.tenantId, trackingCode: { equals: code, mode: 'insensitive' } }, select: { id: true } }))) {
+      const pp = await this.integrations.correiosCall(user.tenantId, 'GET', `/prepostagem/v2/prepostagens?codigoObjeto=${code}`).catch(() => null)
+      const hit = pp && pp.status < 300 ? prePostItems(pp.body).items.find((i) => i.code === code) : undefined
+      if (hit?.key.length === 44) linked = (await this.prisma.freightShipment.updateMany({ where: { tenantId: user.tenantId, invoiceKey: hit.key, trackingCode: null }, data: { trackingCode: code } })).count > 0
+    }
+    const found = await this.list(user, { search: code })
+    return { valid: true as const, code, tracking, linked, shipments: found.items }
   }
 
   /**
@@ -249,7 +319,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
         where: { invoiceKey: { not: null }, status: { in: OPEN_STATUSES }, createdAt: { gte: since }, OR: [{ trackingAt: null }, { trackingAt: { lt: new Date(Date.now() - RECHECK_MS) } }] },
         orderBy: [{ trackingAt: { sort: 'asc', nulls: 'first' } }],
         take: BATCH,
-        select: { id: true, status: true, deliveredAt: true, invoiceKey: true, invoiceNumber: true, tenantId: true, unitId: true, carrierId: true, mlShipmentId: true, trackingCode: true },
+        select: { id: true, status: true, deliveredAt: true, invoiceKey: true, invoiceNumber: true, tenantId: true, unitId: true, carrierId: true, mlShipmentId: true, trackingCode: true, customerDoc: true },
       })
       let delivered = 0
       for (const s of list) {

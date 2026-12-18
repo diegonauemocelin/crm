@@ -319,6 +319,12 @@ export class FretesOperacaoController {
     return this.tracking.list(user, { search: q.busca, carrierId: q.transportadora, situation: q.situacao, uf: q.uf, unitId: q.filial, from: q.de, to: q.ate, page: q.pagina, seller: q.vendedor })
   }
 
+  /** Busca pelo código de rastreio dos Correios (histórico direto nos Correios). */
+  @Get('rastreamento/correios/:codigo')
+  trackingCorreios(@CurrentUser() user: AuthUser, @Param('codigo') codigo: string) {
+    return this.tracking.correiosLookup(user, String(codigo).slice(0, 20))
+  }
+
   @Get('pedidos/:id/rastreio')
   trackShipment(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.tracking.track(user, id)

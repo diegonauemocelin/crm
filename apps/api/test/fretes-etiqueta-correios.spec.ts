@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { correiosMsg, labelFromNfe, labelProblems, pdfOf, prePostagemBody, reciboOf } from '../src/fretes/etiqueta-correios'
+import { correiosMsg, labelFromNfe, labelProblems, pdfOf, prePostagemBody, prePostCodeFor, prePostItems, reciboOf } from '../src/fretes/etiqueta-correios'
 
 const xml = `<?xml version="1.0"?><nfeProc><NFe><infNFe Id="NFe42261201704079000102550010001536611844602584"><ide><nNF>153661</nNF></ide>
 <emit><CNPJ>01704079000102</CNPJ><xNome>USAPARTS IMPORTADORA DE PECAS</xNome><enderEmit><xLgr>RODOVIA BR 282 KM 606</xLgr><nro>SN</nro><xBairro>INDUSTRIAL</xBairro><xMun>MARAVILHA</xMun><UF>SC</UF><CEP>89874000</CEP><fone>4936640888</fone></enderEmit></emit>
@@ -24,6 +24,31 @@ describe('etiqueta dos Correios pela NF-e', () => {
     expect(b.destinatario).toMatchObject({ cpfCnpj: '12345678909', dddCelular: '44', celular: '998235335', endereco: { complemento: 'CASA', regiao: 'PR' } })
     expect(b.remetente).toMatchObject({ dddTelefone: '49', telefone: '36640888' })
     expect(b.itensDeclaracaoConteudo).toEqual([{ conteudo: 'ATUADOR MOTOR PASSO', quantidade: '1', valor: '3084.89' }])
+  })
+  it('local de entrega da nota: padrão da etiqueta, com troca pelo operador', () => {
+    const withEntrega = xml.replace('<det ', '<entrega><CPF>12345678909</CPF><xNome>CLIENTE TESTE DA SILVA</xNome><xLgr>RUA JOSE CARLOS MUFATTO</xLgr><nro>1924</nro><xCpl>EXPRESSO SAO MIGUEL</xCpl><xBairro>JARDIM RIVIERA</xBairro><xMun>CAMBE</xMun><UF>PR</UF><CEP>86187025</CEP></entrega><det ')
+    const n = labelFromNfe(withEntrega)
+    expect(n.useDelivery).toBe(true)
+    expect(n.delivery).toMatchObject({ nome: 'CLIENTE TESTE DA SILVA', fone: '44998235335', endereco: { cidade: 'CAMBE', cep: '86187025', complemento: 'EXPRESSO SAO MIGUEL' } })
+    expect(prePostagemBody(n, { service: '03298', weightKg: 3, length: 30, width: 20, height: 15 }).destinatario.endereco).toMatchObject({ cidade: 'CAMBE', cep: '86187025' })
+    expect(prePostagemBody({ ...n, useDelivery: false }, { service: '03298', weightKg: 3, length: 30, width: 20, height: 15 }).destinatario.endereco).toMatchObject({ cidade: 'MARINGA' })
+    expect(labelFromNfe(xml)).toMatchObject({ delivery: null, useDelivery: false })
+  })
+  it('acha o código da nota nas pré-postagens do contrato', () => {
+    const key = '42261201704079000102550010001535541591980184'
+    const p = prePostItems({
+      itens: [
+        { codigoObjeto: 'AP930926702BR', chaveNFe: key, statusAtual: 3, destinatario: { cpfCnpj: '46190218000157' } },
+        { codigoObjeto: 'AP000000001BR', numeroNotaFiscal: '000153444', statusAtual: 2, destinatario: { cpfCnpj: '15.357.089/0001-15' } },
+        { codigoObjeto: 'AP000000002BR', chaveNFe: '42261201704079000102550010001530000000000000', statusAtual: 5 },
+      ],
+      page: { next: true },
+    })
+    expect(p.next).toBe(true)
+    expect(p.items).toHaveLength(2)
+    expect(prePostCodeFor(p.items, { key, number: '153554', doc: null })).toBe('AP930926702BR')
+    expect(prePostCodeFor(p.items, { key: null, number: '153444', doc: '15357089000115' })).toBe('AP000000001BR')
+    expect(prePostCodeFor(p.items, { key: null, number: '153444', doc: '00000000000000' })).toBeNull()
   })
   it('recibo, PDF e erro nas respostas', () => {
     expect(reciboOf({ idRecibo: 'abc' })).toBe('abc')

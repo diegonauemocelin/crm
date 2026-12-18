@@ -8,6 +8,7 @@ import { CarrierPicker, carrierParam } from '@/components/fretes/check-picker'
 import { FilialSwitch } from '@/components/fretes/filial-switch'
 import { EmptyState, ErrorState, PageHeader, RequirePermission, TableSkeleton } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -50,6 +51,61 @@ const SITUATIONS: [string, string][] = [
   ['SEM_RASTREIO', 'Sem rastreio'],
 ]
 const UFS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ')
+
+const CORREIOS_CODE = /^[A-Z]{2}\d{9}[A-Z]{2}$/
+interface CorreiosLookup {
+  valid: boolean
+  code: string
+  message?: string
+  linked?: boolean
+  shipments?: Row[]
+  tracking?: { found: boolean; message: string; deliveredAt: string | null; events: { at: string | null; city: string | null; occurrence: string; description: string | null }[] }
+}
+
+/** Histórico do objeto direto nos Correios (busca por código de rastreio). */
+function CorreiosResult({ code, onOpen }: { code: string; onOpen: (r: Row) => void }) {
+  const q = useQuery({ queryKey: ['fretes', 'rastreamento', 'correios', code], queryFn: () => api.get<CorreiosLookup>(`/fretes/rastreamento/correios/${encodeURIComponent(code)}`) })
+  const d = q.data
+  return (
+    <Card>
+      <CardContent className="space-y-2 py-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">Correios · {code}</span>
+          {d?.tracking?.deliveredAt && <Badge variant="outline">entregue {dayBr(d.tracking.deliveredAt)}</Badge>}
+          {d?.linked && <span className="text-xs text-emerald-700 dark:text-emerald-300">código ligado ao pedido da nota</span>}
+          {d?.shipments?.[0] && (
+            <Button size="sm" variant="outline" className="ml-auto" onClick={() => onOpen(d.shipments![0]!)}>
+              Abrir {d.shipments[0].invoiceNumber ? `NF ${d.shipments[0].invoiceNumber}` : `pedido ${d.shipments[0].code}`}
+            </Button>
+          )}
+        </div>
+        {q.isLoading ? (
+          <span className="text-muted-foreground">Consultando os Correios…</span>
+        ) : q.error ? (
+          <span className="text-destructive">Não deu para consultar os Correios agora.</span>
+        ) : !d?.valid ? (
+          <span className="text-muted-foreground">{d?.message}</span>
+        ) : !d.tracking?.events.length ? (
+          <span className="text-muted-foreground">{d.tracking?.message}</span>
+        ) : (
+          <ol className="space-y-1.5">
+            {d.tracking.events.slice(0, 12).map((e, i) => (
+              <li key={i} className="border-l-2 pl-2">
+                <span className="font-medium">{e.occurrence}</span>
+                {e.description && <span className="block text-xs">{e.description}</span>}
+                <span className="block text-xs text-muted-foreground">
+                  {e.at ? dateTime(e.at) : ''}
+                  {e.city ? ` · ${e.city}` : ''}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+        {d?.valid && !d.shipments?.length && <span className="block text-xs text-muted-foreground">Nenhum pedido do CRM com este código (a nota não foi achada na pré-postagem dos Correios).</span>}
+      </CardContent>
+    </Card>
+  )
+}
 
 const doc = (d: string | null) => {
   const x = (d ?? '').replace(/\D/g, '')
@@ -118,7 +174,7 @@ function TrackingList() {
           }}
         >
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input className="pl-8" placeholder="NF, chave da NF-e, pedido, nome ou CNPJ/CPF do cliente, cidade ou ocorrência" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input className="pl-8" placeholder="NF, chave da NF-e, pedido, cliente, cidade, ocorrência ou código dos Correios" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
         <CarrierPicker carriers={carriers} value={carrierParam(get('transportadora'))} onChange={(v) => setParam('transportadora', v.join(','))} />
         {(sellers.data?.length ?? 0) > 1 && (
@@ -143,6 +199,7 @@ function TrackingList() {
         <span className="text-sm text-muted-foreground">até</span>
         <Input type="date" className="w-40" aria-label="Pedidos até" value={get('ate')} onChange={(e) => setParam('ate', e.target.value)} />
       </div>
+      {CORREIOS_CODE.test(get('busca').replace(/\s+/g, '').toUpperCase()) && <CorreiosResult code={get('busca').replace(/\s+/g, '').toUpperCase()} onOpen={setOpen} />}
       {list.isLoading ? (
         <TableSkeleton rows={8} />
       ) : list.error ? (
