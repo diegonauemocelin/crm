@@ -3,6 +3,7 @@ import type { AuthUser } from '../common/types'
 import { MercadoLivreService } from '../marketplaces/mercadolivre.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { isMlId, mlShipmentIdOf, mlTracking } from './rastreio-ml'
+import { isCorreiosCode, parseCorreiosTracking } from './etiqueta-correios'
 import { PedidosService } from './pedidos.service'
 import { IntegracoesService } from './integracoes.service'
 import { nfFromKey, parseAlfaTracking, parseSswTracking, SSW_TRACKING_URL, type TrackingResult, trackingLine } from './rastreio'
@@ -59,7 +60,12 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
    * Rastreio do pedido: pela API da transportadora quando ela tem integração ligada (Alfa, Jadlog, Braspress, Rodonaves,
    * Azul, pela NF); nas outras, no SSW pela chave da NF-e.
    */
-  private async fetchFor(s: { id?: string; tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null; mlShipmentId?: string | null }): Promise<TrackingResult> {
+  private async fetchFor(s: { id?: string; tenantId: string; unitId: string; carrierId: string | null; invoiceKey: string | null; invoiceNumber: string | null; mlShipmentId?: string | null; trackingCode?: string | null }): Promise<TrackingResult> {
+    // Código de objeto dos Correios (etiqueta gerada no CRM ou informado no pedido): rastreio no contrato (SRO Rastro).
+    if (isCorreiosCode(s.trackingCode)) {
+      const r = await this.integrations.correiosCall(s.tenantId, 'GET', `/srorastro/v1/objetos/${encodeURIComponent(s.trackingCode!.trim().toUpperCase())}?resultado=T`).catch(() => null)
+      if (r && r.status < 300) return parseCorreiosTracking(r.body)
+    }
     // Venda do Mercado Livre (nota com o pedido da loja virtual que veio de lá): rastreio pela API do Mercado Livre.
     const ml = await this.fetchMl(s).catch((e: unknown) => {
       this.logger.warn(`Rastreio do Mercado Livre (${s.invoiceKey ?? s.id}): ${(e as Error).message}`)
@@ -138,7 +144,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
   async track(user: AuthUser, id: string) {
     assertCan(user, 'fretes_pedidos', 'view')
     const s = await this.shipments.find(user, id)
-    if (!s.invoiceKey && !s.invoiceNumber) return { available: false as const, message: 'Informe a chave da NF-e no pedido para rastrear.' }
+    if (!s.invoiceKey && !s.invoiceNumber && !isCorreiosCode(s.trackingCode)) return { available: false as const, message: 'Informe a chave da NF-e no pedido para rastrear.' }
     const r = await this.fetchFor(s).catch((e: unknown) => ({ found: false, message: `Rastreamento fora do ar: ${(e as Error).message}`.slice(0, 200), carrier: null, events: [], deliveredAt: null }) satisfies TrackingResult)
     const delivered = await this.apply(s, r).catch(() => false)
     return { available: true as const, ...r, markedDelivered: delivered }
@@ -243,7 +249,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
         where: { invoiceKey: { not: null }, status: { in: OPEN_STATUSES }, createdAt: { gte: since }, OR: [{ trackingAt: null }, { trackingAt: { lt: new Date(Date.now() - RECHECK_MS) } }] },
         orderBy: [{ trackingAt: { sort: 'asc', nulls: 'first' } }],
         take: BATCH,
-        select: { id: true, status: true, deliveredAt: true, invoiceKey: true, invoiceNumber: true, tenantId: true, unitId: true, carrierId: true, mlShipmentId: true },
+        select: { id: true, status: true, deliveredAt: true, invoiceKey: true, invoiceNumber: true, tenantId: true, unitId: true, carrierId: true, mlShipmentId: true, trackingCode: true },
       })
       let delivered = 0
       for (const s of list) {

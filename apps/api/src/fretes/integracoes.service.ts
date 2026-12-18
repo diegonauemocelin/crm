@@ -679,6 +679,29 @@ export class IntegracoesService {
     return this.dhlRates(d, origin, dest, true, p).catch((e: unknown) => [{ source: 'DHL' as const, serviceId: '', carrier: 'DHL Express', service: '', price: null, deadlineDays: null, error: `DHL Express: ${(e as Error).message}`.slice(0, 200) }])
   }
 
+  /**
+   * Chamada à API dos Correios com o contrato da empresa (token do cartão de postagem): etiquetas (Pré-postagem).
+   * Devolve o status e o corpo como vieram.
+   */
+  async correiosCall(tenantId: string, method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+    const c = await this.config(tenantId)
+    if (!c.correios.enabled || !c.correios.accessCodeEnc || !c.correios.postCard) throw new BadRequestException('Ligue os Correios (usuário, código de acesso e cartão de postagem) em Logística e Fretes › Filiais › Cotação online.')
+    const token = await this.correiosToken(tenantId, c.correios)
+    const res = await fetch(`${CORREIOS_BASE}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(60_000),
+    })
+    return { status: res.status, body: await res.json().catch(() => null) }
+  }
+
+  /** Serviços do contrato dos Correios cadastrados (para escolher na etiqueta). */
+  async correiosProducts(tenantId: string) {
+    const c = await this.config(tenantId)
+    return { enabled: !!(c.correios.enabled && c.correios.accessCodeEnc && c.correios.postCard), products: c.correios.products }
+  }
+
   /** Só os Correios (contrato), para a resposta automática de frete no Mercado Livre. Erro quando não está configurado. */
   async correiosQuote(tenantId: string, from: string, to: string, p: PackageInput): Promise<OnlineQuote[]> {
     const c = await this.config(tenantId)
