@@ -1354,7 +1354,7 @@ export class CotacaoService {
         FROM freight_shipments s
         LEFT JOIN (
           SELECT "shipmentId", min("issuedAt") AS issued FROM freight_ctes
-          WHERE "tenantId" = ${tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' GROUP BY "shipmentId"
+          WHERE "tenantId" = ${tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' AND "ignoredAt" IS NULL GROUP BY "shipmentId"
         ) c ON c."shipmentId" = s.id
         WHERE s."tenantId" = ${tenantId}::uuid AND s.status <> 'CANCELADO' AND s."carrierId" IS NOT NULL AND s."deliveredAt" IS NOT NULL
           AND s."deliveredAt" > now() - interval '365 days'

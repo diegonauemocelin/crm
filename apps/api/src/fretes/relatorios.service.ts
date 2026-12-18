@@ -71,7 +71,7 @@ export class FretesRelatoriosService {
         SELECT sum(n.value) AS sales, sum(CASE WHEN n."freightMode" = '0' THEN COALESCE(n."freightValue", 0) ELSE 0 END) AS charged, min(n.seller) AS seller
         FROM freight_nfes n WHERE n."tenantId" = c."tenantId" AND n.key = ANY(c."nfeKeys") AND n.status <> 'CANCELADA' HAVING count(*) > 0
       ) nf ON true
-      WHERE c."tenantId" = ${t}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."companyRoles" && ARRAY['REMETENTE', 'EXPEDIDOR']::text[]
+      WHERE c."tenantId" = ${t}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."ignoredAt" IS NULL AND c."companyRoles" && ARRAY['REMETENTE', 'EXPEDIDOR']::text[]
         AND COALESCE(c."issuedAt", c."createdAt") >= ${from} AND COALESCE(c."issuedAt", c."createdAt") < ${end} ${this.unitSql(user, f.unitId, 'c."unitId"')}
       LIMIT 200000`
     const map = (await this.settings.get<{ map: ChannelMap }>(t, 'fretes_canais', { map: {} })).map
@@ -140,7 +140,7 @@ export class FretesRelatoriosService {
       carrierIdsOf(f.carrierId).length ? Prisma.sql`AND c."carrierId" = ANY(${carrierIdsOf(f.carrierId)}::uuid[])` : Prisma.empty,
       f.uf ? Prisma.sql`AND c."ufFim" = ${f.uf.toUpperCase().slice(0, 2)}` : Prisma.empty,
     ]
-    const where = Prisma.sql`c."tenantId" = ${t}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND COALESCE(c."issuedAt", c."createdAt") >= ${from} AND COALESCE(c."issuedAt", c."createdAt") < ${end} ${this.unitSql(user, f.unitId, 'c."unitId"')} ${Prisma.join(extra, ' ')}`
+    const where = Prisma.sql`c."tenantId" = ${t}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."ignoredAt" IS NULL AND COALESCE(c."issuedAt", c."createdAt") >= ${from} AND COALESCE(c."issuedAt", c."createdAt") < ${end} ${this.unitSql(user, f.unitId, 'c."unitId"')} ${Prisma.join(extra, ' ')}`
     const [rows, rec] = await Promise.all([this.facts(where), this.ctes.recSettings(t)])
     return { from: from.toISOString(), to: new Date(end.getTime() - DAY).toISOString(), tolerance: rec.nfeValor, ...summarize(rows, rec.nfeValor) }
   }
@@ -151,7 +151,7 @@ export class FretesRelatoriosService {
     const { from, end } = this.period(f)
     const t = user.tenantId
     const unit = this.unitSql(user, f.unitId, 'c."unitId"')
-    const base = Prisma.sql`c."tenantId" = ${t}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND COALESCE(c."issuedAt", c."createdAt") >= ${from} AND COALESCE(c."issuedAt", c."createdAt") < ${end} ${unit}`
+    const base = Prisma.sql`c."tenantId" = ${t}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."ignoredAt" IS NULL AND COALESCE(c."issuedAt", c."createdAt") >= ${from} AND COALESCE(c."issuedAt", c."createdAt") < ${end} ${unit}`
     const money = [
       { key: 'ctes', label: 'CT-es', type: 'int' as const },
       { key: 'cobrado', label: 'Cobrado', type: 'money' as const },
@@ -252,7 +252,7 @@ export class FretesRelatoriosService {
       const u = f.unitId ? Prisma.sql`AND i."unitId" = ${f.unitId}::uuid` : units ? Prisma.sql`AND i."unitId" = ANY(${units}::uuid[])` : Prisma.empty
       const rows = await this.prisma.$queryRaw<Record<string, unknown>[]>`
         SELECT fc.name AS transportadora, i.number AS fatura, to_char(i."dueAt", 'DD/MM/YYYY') AS vencimento, i.total AS valor,
-          (SELECT sum(c."approvedValue") FROM freight_ctes c WHERE c."invoiceId" = i.id AND c."fiscalStatus" <> 'CANCELADO') AS aprovado,
+          (SELECT sum(c."approvedValue") FROM freight_ctes c WHERE c."invoiceId" = i.id AND c."fiscalStatus" <> 'CANCELADO' AND c."ignoredAt" IS NULL) AS aprovado,
           i."paidValue" AS pago, to_char(i."paidAt", 'DD/MM/YYYY') AS pagamento, i.status AS situacao
         FROM freight_invoices i JOIN freight_carriers fc ON fc.id = i."carrierId"
         WHERE i."tenantId" = ${t}::uuid AND i."dueAt" >= ${from} AND i."dueAt" < ${end} ${u} ORDER BY i."dueAt"`
@@ -364,7 +364,7 @@ export class FretesRelatoriosService {
     }
     if (allow('fretes_cte')) {
       const units = allowedUnits(user, 'fretes_cte')
-      const scope = { tenantId: t, fiscalStatus: { not: 'CANCELADO' }, ...(units ? { unitId: { in: units } } : {}) }
+      const scope = { tenantId: t, fiscalStatus: { not: 'CANCELADO' }, ignoredAt: null, ...(units ? { unitId: { in: units } } : {}) }
       const [divergent, noRef, contest] = await Promise.all([
         this.prisma.freightCte.aggregate({ where: { ...scope, recStatus: 'DIVERGENTE', decision: null }, _count: { _all: true }, _sum: { difference: true } }),
         this.prisma.freightCte.count({ where: { ...scope, recStatus: 'SEM_REFERENCIA', decision: null } }),

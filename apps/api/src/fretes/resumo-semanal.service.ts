@@ -76,7 +76,7 @@ export class FretesResumoSemanalService implements OnApplicationBootstrap, OnMod
     const { from, to } = weeklyPeriod(date)
     const start = new Date(`${from}T00:00:00-03:00`)
     const end = new Date(new Date(`${to}T00:00:00-03:00`).getTime() + 86_400_000)
-    const where = Prisma.sql`c."tenantId" = ${tenantId}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND COALESCE(c."issuedAt", c."createdAt") >= ${start} AND COALESCE(c."issuedAt", c."createdAt") < ${end} ${cfg.unitId ? Prisma.sql`AND c."unitId" = ${cfg.unitId}::uuid` : Prisma.empty}`
+    const where = Prisma.sql`c."tenantId" = ${tenantId}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."ignoredAt" IS NULL AND COALESCE(c."issuedAt", c."createdAt") >= ${start} AND COALESCE(c."issuedAt", c."createdAt") < ${end} ${cfg.unitId ? Prisma.sql`AND c."unitId" = ${cfg.unitId}::uuid` : Prisma.empty}`
     const [facts, rec, branding, unit] = await Promise.all([
       this.reports.facts(where),
       this.ctes.recSettings(tenantId),

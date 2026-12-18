@@ -3418,6 +3418,9 @@ model FreightCte {
   contestStatus String?
   creditValue   Decimal?  @db.Decimal(14, 2)
   contestNote   String?
+  /// Encerrado sem contar: fica fora dos painéis, relatórios, conciliação e economia (quem e quando).
+  ignoredAt     DateTime?
+  ignoredBy     String?
   invoiceId     String?   @db.Uuid
   /// Análise inteligente (IA) da conciliação: CteAiResult (fretes/cte-ia.ts) + modelo e data.
   aiAnalysis    Json?

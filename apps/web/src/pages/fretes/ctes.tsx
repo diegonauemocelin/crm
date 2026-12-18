@@ -95,6 +95,8 @@ interface Cte {
   decidedByName: string | null
   decidedAt: string | null
   contestStatus: string | null
+  ignoredAt?: string | null
+  ignoredBy?: string | null
   creditValue: number | null
   contestNote: string | null
   invoiceId: string | null
@@ -168,6 +170,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   const order = params.get('ordem') ?? ''
   const freightPay = params.get('frete') ?? ''
   const cancelPending = params.get('cancelados') === 'pendentes'
+  const fiscal = params.get('fiscal') ?? ''
   // Período: atalhos (hoje, 7, 30 e 60 dias) ou datas informadas.
   const period = params.get('periodo') ?? (params.get('de') || params.get('ate') ? 'data' : '')
   const preset = PERIODS.find((x) => x.value === period)?.days
@@ -222,6 +225,7 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
   if (order) qs.set('ordem', order)
   if (freightPay) qs.set('frete', freightPay)
   if (cancelPending) qs.set('cancelados', 'pendentes')
+  if (fiscal) qs.set('fiscal', fiscal)
   if (active.unitId) qs.set('filial', active.unitId)
   const [exporting, setExporting] = useState(false)
   const exportXlsx = async () => {
@@ -466,6 +470,16 @@ function CteList({ pendingOnly }: { pendingOnly: boolean }) {
             <SelectItem value="__all__">Qualquer tomador (CIF e FOB)</SelectItem>
             <SelectItem value="CIF">Empresa é a tomadora (CIF, paga o frete)</SelectItem>
             <SelectItem value="FOB">Outro é o tomador (FOB)</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={fiscal || '__all__'} onValueChange={(v) => setParam('fiscal', v === '__all__' ? '' : v)}>
+          <SelectTrigger className="w-48" aria-label="Situação fiscal">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">Autorizados e cancelados</SelectItem>
+            <SelectItem value="AUTORIZADOS">Só autorizados</SelectItem>
+            <SelectItem value="CANCELADOS">Só cancelados</SelectItem>
           </SelectContent>
         </Select>
         {!pendingOnly && (
@@ -1265,7 +1279,7 @@ function ShipmentLink({ cte, editable, onDone }: { cte: Cte; editable: boolean; 
 function DecisionCard({ cte, editable, onDone }: { cte: Cte; editable: boolean; onDone: (d: Cte, msg: string) => void }) {
   const [decision, setDecision] = useState<'APROVADO' | 'APROVADO_COTADO' | 'CONTESTADO' | ''>('')
   const [note, setNote] = useState('')
-  const [result, setResult] = useState<'ACEITA' | 'RECUSADA' | ''>('')
+  const [result, setResult] = useState<'ACEITA' | 'RECUSADA' | 'ENCERRADA' | ''>('')
   const [credit, setCredit] = useState<number | null>(cte.expectedTotal !== null ? Math.max(0, Math.round((cte.total - (cte.approvedValue ?? cte.expectedTotal)) * 100) / 100) : null)
   const [contestNote, setContestNote] = useState('')
   const decide = useMutation({
@@ -1276,6 +1290,11 @@ function DecisionCard({ cte, editable, onDone }: { cte: Cte; editable: boolean; 
   const contest = useMutation({
     mutationFn: () => api.post<Cte>(`/fretes/ctes/${cte.id}/contestacao`, { result, creditValue: result === 'ACEITA' ? credit : null, note: contestNote || null }),
     onSuccess: (d) => (onDone(d, 'Resultado da contestação registrado.'), setResult('')),
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const reopen = useMutation({
+    mutationFn: () => api.post<Cte>(`/fretes/ctes/${cte.id}/voltar-a-contar`, {}),
+    onSuccess: (d) => onDone(d, 'O CT-e voltou a contar nos painéis (contestação aberta de novo).'),
     onError: (e) => toast.error(errorMessage(e)),
   })
   return (
@@ -1297,7 +1316,18 @@ function DecisionCard({ cte, editable, onDone }: { cte: Cte; editable: boolean; 
             </p>
             {cte.contestStatus && (
               <p>
-                <Badge variant="outline">{CONTEST[cte.contestStatus]}</Badge> {cte.contestNote}
+                <Badge variant="outline">{CONTEST[cte.contestStatus] ?? cte.contestStatus}</Badge> {cte.contestNote}
+              </p>
+            )}
+            {cte.ignoredAt && (
+              <p className="text-xs text-muted-foreground">
+                Fora dos painéis desde {dateTime(cte.ignoredAt)}
+                {cte.ignoredBy ? ` · ${cte.ignoredBy}` : ''}
+                {editable && (
+                  <Button size="sm" variant="link" className="h-auto px-1" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
+                    Voltar a contar
+                  </Button>
+                )}
               </p>
             )}
           </div>
@@ -1314,8 +1344,10 @@ function DecisionCard({ cte, editable, onDone }: { cte: Cte; editable: boolean; 
               <SelectContent>
                 <SelectItem value="ACEITA">Aceita pela transportadora (crédito ou abatimento)</SelectItem>
                 <SelectItem value="RECUSADA">Recusada (paga o cobrado)</SelectItem>
+                <SelectItem value="ENCERRADA">Encerrar sem contar nos painéis</SelectItem>
               </SelectContent>
             </Select>
+            {result === 'ENCERRADA' && <p className="text-xs text-muted-foreground">Finaliza a contestação e o CT-e sai dos painéis, relatórios, conciliação do pedido e economia. Dá para voltar a contar depois.</p>}
             {result === 'ACEITA' && (
               <div className="space-y-1.5">
                 <Label htmlFor="ct-credit">Crédito obtido</Label>

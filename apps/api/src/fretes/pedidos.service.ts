@@ -186,7 +186,7 @@ export class PedidosService {
       const ids = await this.prisma.$queryRaw<{ id: string }[]>`
         SELECT s.id FROM freight_shipments s
         JOIN freight_nfes n ON n."tenantId" = s."tenantId" AND n.key = s."invoiceKey"
-        JOIN (SELECT "shipmentId", sum(total) AS total FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' GROUP BY "shipmentId") c ON c."shipmentId" = s.id
+        JOIN (SELECT "shipmentId", sum(total) AS total FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' AND "ignoredAt" IS NULL GROUP BY "shipmentId") c ON c."shipmentId" = s.id
         WHERE s."tenantId" = ${user.tenantId}::uuid AND n."freightMode" = '0' AND ${cond}`
       and.push({ id: { in: ids.map((r) => r.id) } })
     }
@@ -195,7 +195,7 @@ export class PedidosService {
       const ids = await this.prisma.$queryRaw<{ id: string }[]>`
         SELECT s.id FROM freight_shipments s
         JOIN freight_nfes n ON n."tenantId" = s."tenantId" AND n.key = s."invoiceKey"
-        LEFT JOIN (SELECT "shipmentId", sum(total) AS total, sum("expectedTotal") AS expected FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' GROUP BY "shipmentId") c ON c."shipmentId" = s.id
+        LEFT JOIN (SELECT "shipmentId", sum(total) AS total, sum("expectedTotal") AS expected FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' AND "ignoredAt" IS NULL GROUP BY "shipmentId") c ON c."shipmentId" = s.id
         WHERE s."tenantId" = ${user.tenantId}::uuid AND n."freightMode" = '0'
           AND ((c.total > 0 AND COALESCE(n."freightValue", 0) - c.total < ${-rec.nfeValor}::numeric)
             OR (c.expected > 0 AND COALESCE(n."freightValue", 0) - c.expected < ${-rec.nfeValor}::numeric)
@@ -220,7 +220,7 @@ export class PedidosService {
     const keys = rows.map((r) => r.invoiceKey).filter((x): x is string => !!x)
     const [carriers, ctes, nfes] = await Promise.all([
       this.prisma.freightCarrier.findMany({ where: { id: { in: rows.map((r) => r.carrierId).filter((x): x is string => !!x) } }, select: { id: true, name: true } }),
-      this.prisma.freightCte.findMany({ where: { shipmentId: { in: rows.map((r) => r.id) } }, select: { shipmentId: true, number: true, total: true, recStatus: true, fiscalStatus: true, expectedTotal: true } }),
+      this.prisma.freightCte.findMany({ where: { shipmentId: { in: rows.map((r) => r.id) } }, select: { shipmentId: true, number: true, total: true, recStatus: true, fiscalStatus: true, expectedTotal: true, ignoredAt: true } }),
       keys.length ? this.prisma.freightNfe.findMany({ where: { tenantId: user.tenantId, key: { in: keys } }, select: { key: true, freightValue: true, freightMode: true, seller: true } }) : [],
     ])
     return {
@@ -316,7 +316,7 @@ export class PedidosService {
       LEFT JOIN freight_nfes n ON n."tenantId" = s."tenantId" AND n.key = s."invoiceKey"
       LEFT JOIN (
         SELECT "shipmentId", sum(total) AS total, CASE WHEN count("expectedTotal") > 0 THEN sum("expectedTotal") END AS expected, string_agg(number, ', ') AS numbers, bool_or("recSource" = 'REGRA_NF') AS rule
-        FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' GROUP BY "shipmentId"
+        FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' AND "ignoredAt" IS NULL GROUP BY "shipmentId"
       ) c ON c."shipmentId" = s.id
       WHERE ${Prisma.join(conds, ' AND ')}`
     const page = Math.max(1, f.page ?? 1)
@@ -348,7 +348,7 @@ export class PedidosService {
           JOIN freight_nfes n ON n."tenantId" = s."tenantId" AND n.key = s."invoiceKey"
           JOIN (
             SELECT "shipmentId", sum(total) AS total, string_agg(number, ', ') AS numbers
-            FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' GROUP BY "shipmentId"
+            FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' AND "ignoredAt" IS NULL GROUP BY "shipmentId"
           ) c ON c."shipmentId" = s.id
           WHERE ${Prisma.join(sellerConds, ' AND ')} AND n."freightMode" = '0' AND c.total > 0
         ) x
@@ -456,9 +456,9 @@ export class PedidosService {
   }
 
   /** Frete na nota × soma dos CT-es não cancelados do pedido (coluna "Frete na nota"). */
-  private freightCheck(key: string | null, nfes: { key: string; freightValue: Prisma.Decimal | null; freightMode: string | null }[], ctes: { total: Prisma.Decimal; fiscalStatus: string }[], tolerance: number) {
+  private freightCheck(key: string | null, nfes: { key: string; freightValue: Prisma.Decimal | null; freightMode: string | null }[], ctes: { total: Prisma.Decimal; fiscalStatus: string; ignoredAt: Date | null }[], tolerance: number) {
     const nf = key ? nfes.find((x) => x.key === key) : undefined
-    const valid = ctes.filter((c) => c.fiscalStatus !== 'CANCELADO')
+    const valid = ctes.filter((c) => c.fiscalStatus !== 'CANCELADO' && !c.ignoredAt)
     const total = valid.length ? Math.round(valid.reduce((s, c) => s + Number(c.total), 0) * 100) / 100 : null
     return compareFreight(nf ? { freightMode: nf.freightMode, freightValue: n(nf.freightValue) } : null, total, tolerance)
   }
@@ -649,7 +649,7 @@ export class PedidosService {
 }
 
 /** Valor esperado pela tabela de frete do CRM: soma do esperado dos CT-es não cancelados do pedido (null sem CT-e conferido). */
-function tableExpected(ctes: { expectedTotal: Prisma.Decimal | null; fiscalStatus: string }[]) {
-  const valid = ctes.filter((c) => c.fiscalStatus !== 'CANCELADO' && c.expectedTotal !== null)
+function tableExpected(ctes: { expectedTotal: Prisma.Decimal | null; fiscalStatus: string; ignoredAt: Date | null }[]) {
+  const valid = ctes.filter((c) => c.fiscalStatus !== 'CANCELADO' && !c.ignoredAt && c.expectedTotal !== null)
   return valid.length ? Math.round(valid.reduce((t, c) => t + Number(c.expectedTotal), 0) * 100) / 100 : null
 }

@@ -157,7 +157,7 @@ export class FaturasService {
     const units = allowedUnits(user, 'fretes_financeiro')
     const list = (numbers ?? '').split(/[^\d]+/).filter(Boolean).map((x) => String(Number(x)))
     const rows = await this.prisma.freightCte.findMany({
-      where: { tenantId: user.tenantId, carrierId, invoiceId: null, fiscalStatus: { not: 'CANCELADO' }, ...(units ? { unitId: { in: units } } : {}), ...(list.length ? { number: { in: list } } : {}) },
+      where: { tenantId: user.tenantId, carrierId, invoiceId: null, fiscalStatus: { not: 'CANCELADO' }, ignoredAt: null, ...(units ? { unitId: { in: units } } : {}), ...(list.length ? { number: { in: list } } : {}) },
       orderBy: { issuedAt: 'asc' },
       take: 1000,
     })

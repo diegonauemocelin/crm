@@ -38,6 +38,8 @@ const EXPORT_MAX = 20_000
 export type CteFilters = {
   /** Cancelados depois de recebidos e ainda não conferidos no ERP. */
   cancelPending?: boolean
+  /** Situação fiscal: AUTORIZADOS (sem os cancelados) ou CANCELADOS. */
+  fiscal?: 'AUTORIZADOS' | 'CANCELADOS'
   unitId?: string; carrierId?: string; recStatus?: string; decision?: string; from?: string; to?: string; search?: string; page?: number; pending?: boolean; kind?: 'VENDA' | 'COMPRA'; uf?: string; order?: 'divergencia'; pays?: 'CIF' | 'FOB'; divergences?: string[]; sellers?: string[] }
 
 export const REC_KEY = 'fretes.conciliacao'
@@ -178,7 +180,7 @@ export class CteService implements OnApplicationBootstrap {
     if (!ids.length) return
     try {
       const since = new Date(Date.now() - 180 * 86_400_000)
-      const list = await this.prisma.freightCte.findMany({ where: { tenantId: user.tenantId, carrierId: { in: ids }, fiscalStatus: { not: 'CANCELADO' }, OR: [{ issuedAt: { gte: since } }, { issuedAt: null, createdAt: { gte: since } }] }, select: { id: true, decision: true, decidedByName: true }, take: 20_000 })
+      const list = await this.prisma.freightCte.findMany({ where: { tenantId: user.tenantId, carrierId: { in: ids }, fiscalStatus: { not: 'CANCELADO' }, ignoredAt: null, OR: [{ issuedAt: { gte: since } }, { issuedAt: null, createdAt: { gte: since } }] }, select: { id: true, decision: true, decidedByName: true }, take: 20_000 })
       for (const c of list) {
         if (c.decision && c.decidedByName?.startsWith('Conciliação automática')) await this.prisma.freightCte.update({ where: { id: c.id }, data: { decision: null, approvedValue: null, decidedByName: null, decidedAt: null } })
         await this.reconcileOne(user, c.id).catch((e) => this.logger.warn(`Conciliar CT-e ${c.id} pela regra da nota: ${(e as Error).message}`))
@@ -254,6 +256,8 @@ export class CteService implements OnApplicationBootstrap {
       contestStatus: c.contestStatus,
       creditValue: n(c.creditValue),
       contestNote: c.contestNote,
+      ignoredAt: c.ignoredAt,
+      ignoredBy: c.ignoredBy,
       invoiceId: c.invoiceId,
       importedByName: c.importedByName,
       createdAt: c.createdAt,
@@ -718,7 +722,7 @@ export class CteService implements OnApplicationBootstrap {
   /** Concilia de novo todos os CT-es sem referência (depois de cadastrar ou corrigir tabelas). */
   async reprocessPending(user: AuthUser, ctx: RequestCtx) {
     assertCan(user, 'fretes_cte', 'edit')
-    const rows = await this.prisma.freightCte.findMany({ where: { AND: [await this.scopeWhere(user), { recStatus: { in: ['SEM_REFERENCIA', 'DIVERGENTE'] }, decision: null, fiscalStatus: { not: 'CANCELADO' } }] }, select: { id: true }, orderBy: { issuedAt: 'desc' }, take: 2000 })
+    const rows = await this.prisma.freightCte.findMany({ where: { AND: [await this.scopeWhere(user), { recStatus: { in: ['SEM_REFERENCIA', 'DIVERGENTE'] }, decision: null, fiscalStatus: { not: 'CANCELADO' }, ignoredAt: null }] }, select: { id: true }, orderBy: { issuedAt: 'desc' }, take: 2000 })
     for (const r of rows) await this.reconcileOne(user, r.id)
     const still = await this.prisma.freightCte.count({ where: { id: { in: rows.map((r) => r.id) }, recStatus: { in: ['SEM_REFERENCIA', 'DIVERGENTE'] } } })
     await this.audit.byUser(user, ctx, 'frete.cte.reconciliados', 'freight_cte', undefined, { total: rows.length, semReferencia: still })
@@ -781,10 +785,16 @@ export class CteService implements OnApplicationBootstrap {
   }
 
   /** Resultado da contestação: aceita (com o crédito/abatimento obtido) ou recusada (paga o cobrado). */
-  async contestResult(user: AuthUser, id: string, d: { result: 'ACEITA' | 'RECUSADA'; creditValue?: number | null; note?: string | null }, ctx: RequestCtx) {
+  async contestResult(user: AuthUser, id: string, d: { result: 'ACEITA' | 'RECUSADA' | 'ENCERRADA'; creditValue?: number | null; note?: string | null }, ctx: RequestCtx) {
     assertCan(user, 'fretes_cte', 'edit')
     const c = await this.find(user, id)
     if (c.contestStatus !== 'ABERTA') throw new BadRequestException('Não há contestação aberta neste CT-e.')
+    // Encerrar sem contar: finaliza a contestação e o CT-e sai dos painéis, relatórios, conciliação e economia.
+    if (d.result === 'ENCERRADA') {
+      await this.prisma.freightCte.update({ where: { id }, data: { contestStatus: 'ENCERRADA', creditValue: null, contestNote: cleanText(d.note, 1000) || null, ignoredAt: new Date(), ignoredBy: user.name.slice(0, 120) } })
+      await this.audit.byUser(user, ctx, 'frete.cte.contestacao', 'freight_cte', id, { chave: c.key, resultado: 'ENCERRADA', foraDosPaineis: true })
+      return this.get(user, id)
+    }
     const total = Number(c.total)
     let credit: number | null = null
     let approved = total
@@ -795,6 +805,16 @@ export class CteService implements OnApplicationBootstrap {
     }
     await this.prisma.freightCte.update({ where: { id }, data: { contestStatus: d.result, creditValue: credit, approvedValue: approved, contestNote: cleanText(d.note, 1000) || null } })
     await this.audit.byUser(user, ctx, 'frete.cte.contestacao', 'freight_cte', id, { chave: c.key, resultado: d.result, credito: credit, aprovado: approved })
+    return this.get(user, id)
+  }
+
+  /** Volta a contar nos painéis um CT-e encerrado sem contar (a contestação volta a ficar aberta). */
+  async reopenIgnored(user: AuthUser, id: string, ctx: RequestCtx) {
+    assertCan(user, 'fretes_cte', 'edit')
+    const c = await this.find(user, id)
+    if (!c.ignoredAt) throw new BadRequestException('Este CT-e já conta nos painéis.')
+    await this.prisma.freightCte.update({ where: { id }, data: { ignoredAt: null, ignoredBy: null, contestStatus: c.contestStatus === 'ENCERRADA' ? 'ABERTA' : c.contestStatus } })
+    await this.audit.byUser(user, ctx, 'frete.cte.contestacao', 'freight_cte', id, { chave: c.key, resultado: 'REABERTA' })
     return this.get(user, id)
   }
 
@@ -890,6 +910,8 @@ export class CteService implements OnApplicationBootstrap {
     if (f.decision === 'SEM_DECISAO') and.push({ decision: null })
     else if (f.decision === 'CONTESTACAO_ABERTA') and.push({ contestStatus: 'ABERTA' })
     else if (f.decision) and.push({ decision: f.decision })
+    if (f.fiscal === 'AUTORIZADOS') and.push({ fiscalStatus: { not: 'CANCELADO' } })
+    else if (f.fiscal === 'CANCELADOS') and.push({ fiscalStatus: 'CANCELADO' })
     if (f.cancelPending) and.push({ fiscalStatus: 'CANCELADO', cancelledAt: { not: null }, cancelAckAt: null })
     if (f.pending) and.push({ OR: [{ recStatus: { in: ['DIVERGENTE', 'SEM_REFERENCIA'] }, decision: null }, { contestStatus: 'ABERTA' }] })
     if (f.from) and.push({ issuedAt: { gte: new Date(`${f.from}T00:00:00-03:00`) } })
@@ -966,7 +988,7 @@ export class CteService implements OnApplicationBootstrap {
     const page = Math.max(1, f.page ?? 1)
     const where = { AND: and }
     // Totais: fora da conciliação e cancelados não entram (a não ser filtrando por eles).
-    const sumWhere: Prisma.FreightCteWhereInput[] = [...and, { fiscalStatus: { not: 'CANCELADO' } }, ...(f.recStatus === 'FORA' ? [] : [{ recStatus: { not: 'FORA' } }])]
+    const sumWhere: Prisma.FreightCteWhereInput[] = [...and, { fiscalStatus: { not: 'CANCELADO' }, ignoredAt: null }, ...(f.recStatus === 'FORA' ? [] : [{ recStatus: { not: 'FORA' } }])]
     const [total, rows, sums, byStatus, over, under, withRef] = await Promise.all([
       this.prisma.freightCte.count({ where }),
       this.prisma.freightCte.findMany({ where, orderBy: f.order === 'divergencia' ? [{ difference: { sort: 'desc', nulls: 'last' } }, { issuedAt: 'desc' }] : [{ issuedAt: 'desc' }, { createdAt: 'desc' }], skip: (page - 1) * PAGE, take: PAGE }),
@@ -1091,7 +1113,7 @@ export class CteService implements OnApplicationBootstrap {
     const since = new Date(Date.now() - days * 86_400_000)
     const rows = await this.prisma.freightCte.findMany({
       where: {
-        AND: [await this.scopeWhere(user), { issuedAt: { gte: since } }, { fiscalStatus: { not: 'CANCELADO' } }, { recStatus: { in: ['CONCILIADO', 'DIVERGENTE', 'SEM_REFERENCIA'] } }, ...(f.unitId ? [{ unitId: f.unitId }] : []), ...(carrierIdsOf(f.carrierId).length ? [{ carrierId: { in: carrierIdsOf(f.carrierId) } }] : [])],
+        AND: [await this.scopeWhere(user), { issuedAt: { gte: since } }, { fiscalStatus: { not: 'CANCELADO' }, ignoredAt: null }, { recStatus: { in: ['CONCILIADO', 'DIVERGENTE', 'SEM_REFERENCIA'] } }, ...(f.unitId ? [{ unitId: f.unitId }] : []), ...(carrierIdsOf(f.carrierId).length ? [{ carrierId: { in: carrierIdsOf(f.carrierId) } }] : [])],
       },
       select: { id: true, number: true, carrierId: true, emitName: true, recStatus: true, recTypes: true, total: true, expectedTotal: true, difference: true, icms: true, cityFim: true, ufFim: true, recDetail: true, recSource: true },
       orderBy: { issuedAt: 'desc' },

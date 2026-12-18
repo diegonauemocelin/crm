@@ -158,7 +158,7 @@ export class PainelService {
              c.icms ->> 'value' AS "icmsValue", c.icms ->> 'cst' AS "icmsCst", c."expectedTotal" AS expected, c.difference, c.decision,
              c."approvedValue" AS approved, c."creditValue" AS credit, c."contestStatus" AS contest, c."recStatus"
         FROM freight_ctes c LEFT JOIN freight_carriers fc ON fc.id = c."carrierId"
-       WHERE c."tenantId" = ${user.tenantId}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."issuedAt" >= ${from} AND c."issuedAt" < ${end}
+       WHERE c."tenantId" = ${user.tenantId}::uuid AND c."fiscalStatus" <> 'CANCELADO' AND c."ignoredAt" IS NULL AND c."issuedAt" >= ${from} AND c."issuedAt" < ${end}
          ${scope ? Prisma.sql`AND c."unitId" = ANY(${scope}::uuid[])` : Prisma.empty}
          ${carrierIds.length ? Prisma.sql`AND c."carrierId" = ANY(${carrierIds}::uuid[])` : Prisma.empty}
          ${f.pays === 'CIF' ? Prisma.sql`AND 'TOMADOR' = ANY(c."companyRoles")` : f.pays === 'FOB' ? Prisma.sql`AND NOT ('TOMADOR' = ANY(c."companyRoles"))` : Prisma.empty}
@@ -247,7 +247,7 @@ export class PainelService {
     const n = (d: Prisma.Decimal | null | undefined) => (d === null || d === undefined ? 0 : Number(d))
     const total = n(sel._sum.selectedTotal)
     // CT-es (cobrado de verdade), faturas e entregas: os números que vêm depois da cotação.
-    const cteWhere: Prisma.FreightCteWhereInput = { tenantId: user.tenantId, ...byCarriers, fiscalStatus: { not: 'CANCELADO' }, issuedAt: { gte: from, lt: end }, ...(scope ? { unitId: { in: scope } } : {}) }
+    const cteWhere: Prisma.FreightCteWhereInput = { tenantId: user.tenantId, ...byCarriers, fiscalStatus: { not: 'CANCELADO' }, ignoredAt: null, issuedAt: { gte: from, lt: end }, ...(scope ? { unitId: { in: scope } } : {}) }
     const shipWhere: Prisma.FreightShipmentWhereInput = { tenantId: user.tenantId, ...byCarriers, createdAt: { gte: from, lt: end }, ...(scope ? { unitId: { in: scope } } : {}) }
     const [cteAgg, cteByStatus, pendingDecision, invOpen, invPaid, delivered] = await Promise.all([
       this.prisma.freightCte.aggregate({ where: cteWhere, _count: { _all: true }, _sum: { total: true, expectedTotal: true, approvedValue: true, creditValue: true, difference: true } }),
