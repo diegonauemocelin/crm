@@ -3114,11 +3114,15 @@ model FreightQuote {
   /// Cotação liberada a usar tabela vencida: quem autorizou e por quê.
   expiredAllowedReason String?
   notes                String?
+  /// Vendedor da venda (vendedor do CRM): escolhido na cotação, achado pelo print do orçamento ou o do usuário.
+  sellerId             String?   @db.Uuid
+  sellerName           String?
   createdById          String    @db.Uuid
   createdByName        String
   createdAt            DateTime  @default(now())
 
   @@unique([tenantId, code])
+  @@index([tenantId, sellerId])
   @@index([tenantId, unitId, createdAt])
   @@index([tenantId, createdAt])
   @@map("freight_quotes")

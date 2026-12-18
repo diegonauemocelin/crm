@@ -421,6 +421,7 @@ class QuoteDto {
   @IsOptional() @IsBoolean() redispatch?: boolean
   @IsOptional() @IsIn(['FILIAL', 'CENTRO']) redispatchFrom?: 'FILIAL' | 'CENTRO'
   @IsOptional() @nullable @IsString() @Matches(/^[A-Za-z0-9-]{1,60}$/) redispatchHubId?: string | null
+  @IsOptional() @nullable @IsUUID() sellerId?: string | null
 }
 
 class InternationalQuoteDto {
@@ -443,6 +444,8 @@ class SimulateDto extends QuoteDto {
 
 class QuoteListDto extends PageDto {
   @IsOptional() @IsUUID() filial?: string
+  @IsOptional() @IsUUID() vendedor?: string
+  @IsOptional() @IsIn(['VENDA', 'COMPRA']) tipo?: 'VENDA' | 'COMPRA'
   @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
   @IsOptional() @IsIn(['CALCULADA', 'SELECIONADA', 'CANCELADA']) situacao?: string
   @IsOptional() @Matches(DATE) de?: string
@@ -1049,7 +1052,12 @@ export class FretesController {
 
   @Get('cotacoes')
   listQuotes(@CurrentUser() user: AuthUser, @Query() q: QuoteListDto) {
-    return this.quotes.list(user, { unitId: q.filial, carrierId: q.transportadora, status: q.situacao, from: q.de, to: q.ate, search: q.busca, page: q.pagina })
+    return this.quotes.list(user, { unitId: q.filial, carrierId: q.transportadora, status: q.situacao, from: q.de, to: q.ate, search: q.busca, page: q.pagina, sellerId: q.vendedor, operation: q.tipo })
+  }
+
+  @Get('cotacoes/vendedores')
+  quoteSellers(@CurrentUser() user: AuthUser) {
+    return this.quotes.quoteSellers(user)
   }
 
   @Get('cotacoes/:id')

@@ -25,6 +25,8 @@ interface Row {
   invoiceNumber: string | null
   customerName: string | null
   customerDoc: string | null
+  /** Vendedor escrito na nota. */
+  seller?: string | null
   destCity: string | null
   destUf: string | null
   carrierName: string | null
@@ -80,15 +82,17 @@ function TrackingList() {
     setPage(1)
   }
   const qs = new URLSearchParams({ pagina: String(page) })
-  for (const [k, p] of [['busca', 'busca'], ['situacao', 'situacao'], ['transportadora', 'transportadora'], ['uf', 'uf'], ['de', 'de'], ['ate', 'ate']] as const) if (get(p)) qs.set(k, get(p))
+  for (const [k, p] of [['busca', 'busca'], ['situacao', 'situacao'], ['transportadora', 'transportadora'], ['uf', 'uf'], ['de', 'de'], ['ate', 'ate'], ['vendedor', 'vendedor']] as const) if (get(p)) qs.set(k, get(p))
   if (active.unitId) qs.set('filial', active.unitId)
   const list = useQuery({
     queryKey: ['fretes', 'rastreamento', qs.toString()],
-    queryFn: () => api.get<{ total: number; pageSize: number; counts: Record<string, number>; items: Row[] }>(`/fretes/rastreamento?${qs}`),
+    queryFn: () => api.get<{ total: number; pageSize: number; ownOnly?: boolean; counts: Record<string, number>; items: Row[] }>(`/fretes/rastreamento?${qs}`),
     placeholderData: keepPreviousData,
     enabled: !!active.ctx.data,
   })
   const carriers = active.ctx.data?.carriers ?? []
+  // Vendedores das notas (quem só vê os próprios recebe só os nomes dele).
+  const sellers = useQuery({ queryKey: ['fretes', 'pedidos', 'vendedores'], queryFn: () => api.get<{ name: string; count: number }[]>('/fretes/pedidos/vendedores'), staleTime: 300_000 })
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1
   return (
     <div className="space-y-4">
@@ -117,6 +121,16 @@ function TrackingList() {
           <Input className="pl-8" placeholder="NF, chave da NF-e, pedido, nome ou CNPJ/CPF do cliente, cidade ou ocorrência" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
         <CarrierPicker carriers={carriers} value={carrierParam(get('transportadora'))} onChange={(v) => setParam('transportadora', v.join(','))} />
+        {(sellers.data?.length ?? 0) > 1 && (
+          <select className="h-9 max-w-56 rounded-md border bg-transparent px-2 text-sm" aria-label="Vendedor" value={get('vendedor')} onChange={(e) => setParam('vendedor', e.target.value)}>
+            <option value="">{list.data?.ownOnly ? 'Meus pedidos' : 'Todos os vendedores'}</option>
+            {sellers.data!.map((x) => (
+              <option key={x.name} value={x.name}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        )}
         <select className="h-9 rounded-md border bg-transparent px-2 text-sm" aria-label="Estado de destino" value={get('uf')} onChange={(e) => setParam('uf', e.target.value)}>
           <option value="">Todos os estados</option>
           {UFS.map((u) => (
@@ -162,6 +176,7 @@ function TrackingList() {
                   <TableCell className="text-sm">
                     {r.customerName ?? '—'}
                     {r.customerDoc && <span className="block text-xs text-muted-foreground">{doc(r.customerDoc)}</span>}
+                    {r.seller && <span className="block text-xs text-muted-foreground">Vendedor: {r.seller}</span>}
                   </TableCell>
                   <TableCell className="text-sm">{r.destCity ? `${r.destCity}/${r.destUf ?? ''}` : '—'}</TableCell>
                   <TableCell className="text-sm">

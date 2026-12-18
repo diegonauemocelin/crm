@@ -24,6 +24,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { api, ApiError, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { dateTime, dayBr, money, pctOf } from '@/lib/format'
+import { sellerMatches } from '@/lib/vendedor'
 import { fmtNum, formatCep, maskCep, parseBr, type Quote, QUOTE_STATUS, type QuoteResult, RESULT_STATUS, useActiveUnit } from '@/lib/fretes'
 import { cn } from '@/lib/utils'
 import { carrierQuoteText } from '@/lib/fretes-texto'
@@ -858,6 +859,10 @@ function NewQuote() {
   const [batch, setBatch] = useState(false)
   const [notes, setNotes] = useState('')
   const [seller, setSeller] = useState('')
+  // Vendedor da venda (vendedor do CRM): começa no vendedor ligado a quem cota; o print do orçamento escolhe pelo nome.
+  const sellersQ = useQuery({ queryKey: ['fretes', 'cotacoes', 'vendedores'], queryFn: () => api.get<{ own: boolean; mine: string | null; sellers: { id: string; name: string }[] }>('/fretes/cotacoes/vendedores'), staleTime: 300_000 })
+  const [sellerId, setSellerId] = useState<string | null>(null)
+  const sellerSel = sellerId ?? sellersQ.data?.mine ?? ''
   const [allowExpired, setAllowExpired] = useState(false)
   const [noInvoice, setNoInvoice] = useState(false)
   const [redispatch, setRedispatch] = useState(false)
@@ -971,6 +976,7 @@ function NewQuote() {
       expiredReason: allowExpired ? expiredReason : null,
       noInvoice,
       operation,
+      sellerId: operation === 'VENDA' ? sellerSel || null : null,
       redispatch,
       ...(redispatch ? { redispatchFrom, ...(redispatchFrom === 'CENTRO' && redispatchHubId ? { redispatchHubId } : {}) } : {}),
     }
@@ -1156,6 +1162,24 @@ function NewQuote() {
                 <Label htmlFor="q-ref">Pedido ou NF de referência</Label>
                 <Input id="q-ref" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={80} />
               </div>
+              {operation === 'VENDA' && (
+                <div className="space-y-1.5">
+                  <Label>Vendedor</Label>
+                  <Select value={sellerSel || '__none__'} onValueChange={(v) => setSellerId(v === '__none__' ? '' : v)} disabled={!!sellersQ.data?.own}>
+                    <SelectTrigger className="w-full" aria-label="Vendedor">
+                      <SelectValue placeholder="Escolha o vendedor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {!sellersQ.data?.own && <SelectItem value="__none__">Sem vendedor</SelectItem>}
+                      {(sellersQ.data?.sellers ?? []).map((x) => (
+                        <SelectItem key={x.id} value={x.id}>
+                          {x.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </div>
 
             <FormStep n={3} icon={PackageIcon} title="Mercadoria e volumes" />
@@ -1241,7 +1265,12 @@ function NewQuote() {
                         setErpType('ORCAMENTO')
                         setErpNumber(h.numero)
                       }
-                      if (h.vendedor) setSeller(h.vendedor)
+                      if (h.vendedor) {
+                        setSeller(h.vendedor)
+                        const found = sellersQ.data?.sellers.find((x) => sellerMatches(h.vendedor, x.name))
+                        if (found && !sellersQ.data?.own) setSellerId(found.id)
+                        else if (!found) toast.info(`Vendedor do orçamento (${h.vendedor}) não achado nos vendedores do CRM: escolha na cotação.`)
+                      }
                       // Observação do orçamento vai para as observações da cotação (sem repetir se já estiver lá).
                       if (h.observacao) setNotes((n) => (n.includes(h.observacao!) ? n : [n.trim(), h.observacao!].filter(Boolean).join('\n').slice(0, 2000)))
                       // Número do pedido citado na observação (ex.: "PEDIDO ECOMMERCE 0012612935109") vira a referência.
@@ -1819,7 +1848,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
             )}
           </CardTitle>
           <CardDescription>
-            {money(quote.cargoValue)} · peso real {fmtNum(quote.realWeight)} kg · {fmtNum(quote.cubicMeters, 4)} m³ · {quote.personType === 'PF' ? 'pessoa física' : 'pessoa jurídica'} · {dateTime(quote.createdAt)} por {quote.createdByName}
+            {money(quote.cargoValue)} · peso real {fmtNum(quote.realWeight)} kg · {fmtNum(quote.cubicMeters, 4)} m³ · {quote.personType === 'PF' ? 'pessoa física' : 'pessoa jurídica'} · {dateTime(quote.createdAt)} por {quote.createdByName}{quote.sellerName ? ` · vendedor ${quote.sellerName}` : ''}
           </CardDescription>
           <QuotedItems quote={quote} />
           {quote.expiredAllowedReason && <p className="mt-1 text-xs text-destructive">Tabela vencida liberada: {quote.expiredAllowedReason}</p>}
@@ -2161,8 +2190,13 @@ function QuoteList() {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('__all__')
   const [carriersSel, setCarriersSel] = useState<string[]>([])
+  const [kind, setKind] = useState('__all__')
+  const [sellerF, setSellerF] = useState('__all__')
+  const sellersQ = useQuery({ queryKey: ['fretes', 'cotacoes', 'vendedores'], queryFn: () => api.get<{ own: boolean; mine: string | null; sellers: { id: string; name: string }[] }>('/fretes/cotacoes/vendedores'), staleTime: 300_000 })
   const [page, setPage] = useState(1)
   const params = new URLSearchParams({ pagina: String(page) })
+  if (kind !== '__all__') params.set('tipo', kind)
+  if (sellerF !== '__all__') params.set('vendedor', sellerF)
   if (q) params.set('busca', q)
   if (status !== '__all__') params.set('situacao', status)
   if (carriersSel.length) params.set('transportadora', carriersSel.join(','))
@@ -2242,6 +2276,31 @@ function QuoteList() {
             ))}
           </SelectContent>
         </Select>
+        <Select value={kind} onValueChange={(v) => (setKind(v), setPage(1))}>
+          <SelectTrigger className="w-40" aria-label="Compra ou venda">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">Compra e venda</SelectItem>
+            <SelectItem value="VENDA">Só venda</SelectItem>
+            <SelectItem value="COMPRA">Só compra</SelectItem>
+          </SelectContent>
+        </Select>
+        {!sellersQ.data?.own && !!sellersQ.data?.sellers.length && (
+          <Select value={sellerF} onValueChange={(v) => (setSellerF(v), setPage(1))}>
+            <SelectTrigger className="w-52" aria-label="Vendedor">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">Todos os vendedores</SelectItem>
+              {sellersQ.data.sellers.map((x) => (
+                <SelectItem key={x.id} value={x.id}>
+                  {x.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         <CarrierPicker carriers={active.ctx.data?.carriers ?? []} value={carriersSel} onChange={(v) => (setCarriersSel(v), setPage(1))} />
         <Button type="submit" variant="outline">
           Buscar
@@ -2297,6 +2356,7 @@ function QuoteList() {
                     <Link to={`${base}/cotacoes/${r.id}`} onClick={(e) => e.stopPropagation()}>
                       {r.code}
                     </Link>
+                    <span className={`block text-[10px] font-semibold uppercase ${r.operation === 'COMPRA' ? 'text-sky-600 dark:text-sky-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{r.operation === 'COMPRA' ? 'Compra' : 'Venda'}</span>
                   </TableCell>
                   <TableCell className="text-sm">{dateTime(r.createdAt)}</TableCell>
                   <TableCell className="hidden text-sm md:table-cell">{r.unitName}</TableCell>
@@ -2307,7 +2367,8 @@ function QuoteList() {
                   <TableCell className="hidden text-sm lg:table-cell">
                     {[r.reference, r.erpDocNumber && `${r.erpDocType === 'PRE_NOTA' ? 'Pré-nota' : 'Orçamento'} ${r.erpDocNumber}`].filter(Boolean).join(' · ')}
                     {(r.customerName || r.customerDoc) && <span className="block">{[r.customerName, r.customerDoc && fmtDocBr(r.customerDoc)].filter(Boolean).join(' · ')}</span>}
-                    {!r.reference && !r.erpDocNumber && !r.customerName && !r.customerDoc && '—'}
+                    {r.sellerName && <span className="block text-xs text-muted-foreground">Vendedor: {r.sellerName}</span>}
+                    {!r.reference && !r.erpDocNumber && !r.customerName && !r.customerDoc && !r.sellerName && '—'}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {money(r.bestTotal)}

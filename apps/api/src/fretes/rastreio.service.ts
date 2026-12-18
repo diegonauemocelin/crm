@@ -149,7 +149,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
    * Busca por NF, chave, pedido, nome ou CPF/CNPJ do cliente, cidade ou ocorrência; filtros de situação, transportadora,
    * estado, filial e período (data do pedido).
    */
-  async list(user: AuthUser, f: { search?: string; carrierId?: string; situation?: string; uf?: string; unitId?: string; from?: string; to?: string; page?: number }) {
+  async list(user: AuthUser, f: { search?: string; carrierId?: string; situation?: string; uf?: string; unitId?: string; from?: string; to?: string; page?: number; seller?: string }) {
     assertCan(user, 'fretes_pedidos', 'view')
     f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     const units = allowedUnits(user, 'fretes_pedidos')
@@ -158,6 +158,19 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     if (f.unitId) base.push({ unitId: f.unitId })
     if (carrierIdsOf(f.carrierId).length) base.push({ carrierId: { in: carrierIdsOf(f.carrierId) } })
     if (f.uf) base.push({ destUf: f.uf.toUpperCase().slice(0, 2) })
+    // Vendedor da nota: o escolhido no filtro; quem só vê os próprios fica preso aos nomes dele.
+    const own = await this.shipments.ownSellers(user)
+    const pick = f.seller?.trim()
+    const names = own ? (pick ? own.filter((n) => n === pick) : own) : pick ? [pick] : null
+    if (names) {
+      const ids = names.length
+        ? await this.prisma.$queryRaw<{ id: string }[]>`
+            SELECT s.id FROM freight_shipments s
+            JOIN freight_nfes n ON n."tenantId" = s."tenantId" AND n.key = s."invoiceKey"
+            WHERE s."tenantId" = ${user.tenantId}::uuid AND n.seller = ANY(${names})`
+        : []
+      base.push({ id: { in: ids.map((r) => r.id) } })
+    }
     if (f.from) base.push({ createdAt: { gte: new Date(`${f.from}T00:00:00-03:00`) } })
     if (f.to) base.push({ createdAt: { lt: new Date(new Date(`${f.to}T00:00:00-03:00`).getTime() + 86_400_000) } })
     const term = f.search?.trim()
@@ -202,16 +215,20 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
       ...Object.values(SITUATIONS).map((w) => this.prisma.freightShipment.count({ where: { AND: [...base, w] } })),
     ])
     const carriers = await this.prisma.freightCarrier.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(rows.map((r) => r.carrierId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } })
+    const rowKeys = rows.map((r) => r.invoiceKey).filter((x): x is string => !!x)
+    const nfSellers = rowKeys.length ? await this.prisma.freightNfe.findMany({ where: { tenantId: user.tenantId, key: { in: rowKeys } }, select: { key: true, seller: true } }) : []
     const unitsList = await this.prisma.unit.findMany({ where: { tenantId: user.tenantId, id: { in: [...new Set(rows.map((r) => r.unitId))] } }, select: { id: true, name: true } })
     const keys = Object.keys(SITUATIONS)
     return {
       total,
       pageSize: PAGE,
+      ownOnly: !!own,
       counts: { TODOS: counts[0] ?? 0, ...Object.fromEntries(keys.map((k, i) => [k, counts[i + 1] ?? 0])) },
       items: rows.map((r) => ({
         ...r,
         carrierName: carriers.find((c) => c.id === r.carrierId)?.name ?? null,
         unitName: unitsList.find((u) => u.id === r.unitId)?.name ?? null,
+        seller: (r.invoiceKey && nfSellers.find((n) => n.key === r.invoiceKey)?.seller) || null,
         late: !r.deliveredAt && !!r.expectedDeliveryAt && r.expectedDeliveryAt < todayUtc() && ['AGUARDANDO_COLETA', 'DESPACHADO', 'EM_TRANSITO', 'COM_OCORRENCIA'].includes(r.status),
       })),
     }
