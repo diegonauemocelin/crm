@@ -14,7 +14,7 @@ type Action = 'view' | 'create' | 'edit' | 'delete' | 'export'
 const TIERS_KEY = 'kits.descontos'
 const COMPLEMENTS_KEY = 'kits.complementares'
 const ANALYSIS_KEY = 'kits.analise'
-/** Período de vendas analisado (pedidos da loja e notas de venda). */
+/** Período de vendas analisado (pedidos pagos da loja na Magazord). */
 const SALES_DAYS = 730
 const PAGE = 30
 
@@ -122,7 +122,7 @@ export class KitsService {
     this.assertCan(user, 'create')
     const cur = this.running.get(user.tenantId)
     if (cur && !cur.error) return { started: false, step: cur.step }
-    const job = { step: 'Lendo as vendas…', startedAt: Date.now() } as { step: string; startedAt: number; error?: string }
+    const job = { step: 'Lendo as vendas da Magazord…', startedAt: Date.now() } as { step: string; startedAt: number; error?: string }
     this.running.set(user.tenantId, job)
     void this.analyze(user.tenantId, user.name, job).then(
       () => this.running.delete(user.tenantId),
@@ -136,34 +136,44 @@ export class KitsService {
 
   private async analyze(tenantId: string, by: string, job: { step: string }) {
     const since = new Date(Date.now() - SALES_DAYS * 86_400_000)
-    // Cestas: cada pedido da loja (SKU dos itens) e cada nota de venda (código dos itens).
+    // Cestas: cada pedido pago da loja na Magazord (SKU dos itens), a pedido do usuário (só as vendas da Magazord).
     const orderRows = await this.prisma.$queryRaw<{ orderId: string; sku: string }[]>`
       SELECT i."orderId", i.sku FROM "ecommerce_order_items" i JOIN "ecommerce_orders" o ON o.id = i."orderId"
       WHERE i."tenantId" = ${tenantId}::uuid AND i.sku IS NOT NULL AND o."orderedAt" >= ${since} AND o."statusGroup" = 'pago'`
     const baskets = new Map<string, string[]>()
     for (const r of orderRows) baskets.set(`o${r.orderId}`, [...(baskets.get(`o${r.orderId}`) ?? []), r.sku])
-    job.step = 'Lendo as notas de venda…'
-    const nfRows = await this.prisma.$queryRaw<{ id: string; codes: string[] }[]>`
-      SELECT n.id, array_agg(it->>'code') AS codes FROM "freight_nfes" n, jsonb_array_elements(COALESCE(n.items, '[]'::jsonb)) it
-      WHERE n."tenantId" = ${tenantId}::uuid AND n.status <> 'CANCELADA' AND n."issuedAt" >= ${since} AND jsonb_typeof(n.items) = 'array'
-      GROUP BY n.id`
-    for (const r of nfRows) baskets.set(`n${r.id}`, (r.codes ?? []).filter(Boolean))
-    const sold = new Map<string, number>()
-    for (const b of baskets.values()) for (const c of new Set(b.map(codeKey))) sold.set(c, (sold.get(c) ?? 0) + 1)
 
     job.step = 'Lendo o cadastro das peças…'
     const tcar = await this.prisma.tcarProduct.findMany({
       where: { tenantId },
       select: { code: true, name: true, brand: true, application: true, usedIn: true, groupName: true, subgroupName: true, stock: true, price: true },
     })
-    const catalog = await this.catalogByCodes(
-      tenantId,
-      tcar.map((t) => t.code),
-    )
+    // Catálogo inteiro da loja (Magazord), pelo código e pelo SKU da derivação: os pedidos da loja trazem o SKU e as
+    // notas o código do ERP; peça sem cadastro na Tcar também entra (nome, marca, preço e estoque da loja).
+    const storeRows = await this.prisma.$queryRaw<(CatalogRow & { price: Prisma.Decimal | null })[]>`
+      SELECT "code", "externalId", "name", "brand", "price", "stock", "image", "url" FROM "store_products" WHERE "tenantId" = ${tenantId}::uuid AND "active"`
+    const catalog = new Map<string, CatalogRow>()
+    for (const r of storeRows) {
+      const row = { ...r, price: r.price === null ? null : Number(r.price) }
+      if (codeKey(r.code)) catalog.set(codeKey(r.code), row)
+    }
+    for (const r of storeRows) {
+      const k = codeKey(r.externalId)
+      if (k && !catalog.has(k)) catalog.set(k, { ...r, price: r.price === null ? null : Number(r.price) })
+    }
+    // Cada código das cestas vira o código da loja (SKU da derivação → código do produto), para contar junto.
+    const canon = (v: string) => {
+      const k = codeKey(v)
+      const c = catalog.get(k)
+      return c ? codeKey(c.code) : k
+    }
+    for (const [id, b] of baskets) baskets.set(id, b.map(canon).filter(Boolean))
+    const sold = new Map<string, number>()
+    for (const b of baskets.values()) for (const c of new Set(b)) sold.set(c, (sold.get(c) ?? 0) + 1)
     const products = new Map<string, KitProduct>()
     for (const t of tcar) {
-      const k = codeKey(t.code)
-      const c = catalog.get(k)
+      const c = catalog.get(codeKey(t.code))
+      const k = c ? codeKey(c.code) : codeKey(t.code)
       products.set(k, {
         code: c?.code ?? t.code,
         name: c?.name ?? t.name,
@@ -174,19 +184,27 @@ export class KitsService {
         sold: sold.get(k) ?? 0,
       })
     }
+    for (const [k, c] of catalog) {
+      if (products.has(k) || products.has(codeKey(c.code))) continue
+      products.set(codeKey(c.code), { code: c.code, name: c.name, brand: c.brand, application: null, price: c.price, stock: c.stock, sold: sold.get(codeKey(c.code)) ?? 0 })
+    }
 
     job.step = 'Montando as sugestões…'
     const pairs = pairCounts([...baskets.values()])
-    const suggestions: KitSuggestion[] = [...boughtTogetherKits(pairs, products, { minTimes: 3, limit: 300 }), ...machineKits([...products.values()]).slice(0, 600)]
+    const suggestions: KitSuggestion[] = [...boughtTogetherKits(pairs, products, { minTimes: 2, limit: 300 }), ...machineKits([...products.values()]).slice(0, 600)]
     // Só peças que estão na loja (kit vai para a Magazord); guarda SKU, foto e link.
     let created = 0
     let updated = 0
+    let outOfStore = 0
     for (const s of suggestions) {
       const items: StoredItem[] = s.items.map((i) => {
         const c = catalog.get(codeKey(i.code))
         return { ...i, sku: c?.code ?? null, image: c?.image ?? null, url: c?.url ?? null }
       })
-      if (items.filter((i) => i.sku).length < 2) continue
+      if (items.filter((i) => i.sku).length < 2) {
+        outOfStore++
+        continue
+      }
       const data = { name: s.name, machineBrand: s.machineBrand, machineModel: s.machineModel, items: items as unknown as Prisma.InputJsonValue, score: s.score }
       const before = await this.prisma.kit.findUnique({ where: { tenantId_key: { tenantId, key: s.key } }, select: { status: true } })
       if (!before) {
@@ -202,7 +220,19 @@ export class KitsService {
     const comp = complements(pairs, { minTimes: 2, max: 8 })
     const top = [...comp.entries()].sort((a, b) => (sold.get(b[0]) ?? 0) - (sold.get(a[0]) ?? 0)).slice(0, 4000)
     await this.settings.set(tenantId, COMPLEMENTS_KEY, { at: new Date().toISOString(), map: Object.fromEntries(top) })
-    await this.settings.set(tenantId, ANALYSIS_KEY, { at: new Date().toISOString(), by, baskets: baskets.size, products: products.size, created, updated })
+    await this.settings.set(tenantId, ANALYSIS_KEY, {
+      at: new Date().toISOString(),
+      by,
+      baskets: baskets.size,
+      products: products.size,
+      tcarProducts: tcar.length,
+      storeProducts: storeRows.length,
+      pairs: [...pairs.values()].filter((n) => n >= 2).length,
+      suggestions: suggestions.length,
+      outOfStore,
+      created,
+      updated,
+    })
   }
 
   // ─────────── Kits ───────────
