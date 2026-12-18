@@ -98,7 +98,8 @@ export function tributosScript(cfg: TributosConfig, live: boolean) {
     '.usa-trib-box{margin:14px 0;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;font-size:13px;background:#fff}' +
     '.usa-trib-box .h{background:#111;color:#fff;padding:9px 12px;display:flex;justify-content:space-between;font-weight:700}.usa-trib-box .h span{color:#f5b301}' +
     '.usa-trib-box table{width:100%;border-collapse:collapse}.usa-trib-box td{padding:7px 12px;border-top:1px solid #f1f1f1}.usa-trib-box td.v{text-align:right;white-space:nowrap}' +
-    '.usa-trib-box tr.t td{font-weight:700;background:#fafafa}.usa-trib-box .n{color:#6b7280;font-size:11.5px;line-height:1.45;padding:8px 12px;border-top:1px solid #f1f1f1}';
+    '.usa-trib-box tr.t td{font-weight:700;background:#fafafa}.usa-trib-box .n{color:#6b7280;font-size:11.5px;line-height:1.45;padding:8px 12px;border-top:1px solid #f1f1f1}' +
+    '.usa-trib-cart{margin:0 0 14px;font-size:12px}.usa-trib-cart td{padding:6px 10px}';
   document.head.appendChild(css);
   function leaf(root) {
     var all = root.querySelectorAll('*');
@@ -130,7 +131,24 @@ export function tributosScript(cfg: TributosConfig, live: boolean) {
     t.querySelector('.n').textContent = C.texto;
     el.parentNode.insertBefore(t, el.nextSibling);
   }
-  function run() { try { cards(); product(); } catch (e) {} }
+  function cart() {
+    var pay = document.querySelector('.resumo-compra .valor-total-pagar');
+    if (!pay) return;
+    var row = pay.querySelector('.bg-success-50') || pay;
+    var p = leaf(row); if (!p) return;
+    var total = num(PRICE.exec(p.textContent)[1]); if (!(total > 0)) return;
+    var t = pay.parentNode.querySelector('.usa-trib-box');
+    if (t && t.getAttribute('data-v') === String(total)) return;
+    if (!t) { t = document.createElement('div'); t.className = 'usa-trib-box usa-trib-cart'; pay.parentNode.insertBefore(t, pay.nextSibling); }
+    t.setAttribute('data-v', String(total));
+    var s = split(total);
+    t.innerHTML = '<div class="h">Tributos incluídos <span>Transparência fiscal</span></div><table>' +
+      '<tr><td>CBS (federal)</td><td class="v">' + brl(s.cbs) + '</td><td class="v">' + pct(C.cbs) + '</td></tr>' +
+      '<tr><td>IBS (estados e municípios)</td><td class="v">' + brl(s.ibs) + '</td><td class="v">' + pct(C.ibs) + '</td></tr>' +
+      '<tr class="t"><td>Total de CBS e IBS no valor à vista de ' + brl(total) + '</td><td class="v">' + brl(s.total) + '</td><td class="v"></td></tr></table><div class="n"></div>';
+    t.querySelector('.n').textContent = C.texto;
+  }
+  function run() { try { cards(); product(); cart(); } catch (e) {} }
   run(); setInterval(run, 1500);
 })();
 `
