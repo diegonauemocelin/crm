@@ -513,7 +513,7 @@ function KitDialog({ kit, onClose }: { kit: Kit; onClose: () => void }) {
               <div className="flex size-40 items-center justify-center rounded border text-center text-xs text-muted-foreground">Sem capa</div>
             )}
             <div className="flex-1 space-y-2 text-sm text-muted-foreground">
-              <p>A capa é uma montagem com as fotos das peças (da Magazord) e o nome do kit: é a primeira foto do kit na loja. As outras fotos são as das peças, que a Magazord liga ao kit sozinha.</p>
+              <p>A capa é uma montagem com as fotos das peças (da Magazord) e o nome do kit: é a primeira foto do kit na loja. Depois dela vão as fotos de cada peça do kit. Se não montar aqui, o CRM monta sozinho no cadastro.</p>
               {editable && (
                 <Button size="sm" variant="outline" disabled={cover.isPending || itemsChanged} onClick={() => cover.mutate()} title={itemsChanged ? 'Salve as peças antes' : undefined}>
                   {cover.isPending ? <Loader2Icon className="animate-spin" /> : <ImageIcon />} {k.coverFileId ? 'Montar a capa de novo' : 'Montar a capa'}

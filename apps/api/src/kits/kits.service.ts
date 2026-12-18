@@ -400,20 +400,25 @@ export class KitsService {
 
   /**
    * Monta a capa do kit: as fotos das peças (da Magazord) lado a lado num quadro branco 1200×1200, com o nome do
-   * kit embaixo. Fica pública (as lojas buscam pela URL) e vira a primeira foto do kit; as outras fotos são as das
-   * peças, que a Magazord liga ao kit sozinha.
+   * kit embaixo. Fica pública (as lojas buscam pela URL) e vira a foto principal do kit; depois dela vão as fotos de
+   * cada peça.
    */
   async buildCover(user: AuthUser, id: string) {
     this.assertCan(user, 'edit')
-    const k = await this.prisma.kit.findFirst({ where: { id, tenantId: user.tenantId } })
+    return this.makeCover(user.tenantId, id)
+  }
+
+  /** Capa do kit (também no cadastro automático, quando o kit ainda não tem capa). */
+  async makeCover(tenantId: string, id: string) {
+    const k = await this.prisma.kit.findFirst({ where: { id, tenantId } })
     if (!k) throw new NotFoundException('Kit não encontrado.')
     const items = ((Array.isArray(k.items) ? k.items : []) as unknown as StoredItem[]).filter((i) => i.image).slice(0, 9)
     if (items.length < 2) throw new BadRequestException('Menos de 2 peças com foto na Magazord: não dá para montar a capa.')
     const buffer = await coverImage(
       items.map((i) => i.image!),
-      k.name,
+      k.title || k.name,
     )
-    const asset = await this.files.saveBuffer(user.tenantId, 'kit-capa', buffer, 'image/jpeg', 'jpg')
+    const asset = await this.files.saveBuffer(tenantId, 'kit-capa', buffer, 'image/jpeg', 'jpg')
     await this.prisma.fileAsset.update({ where: { id: asset.id }, data: { isPublic: true } })
     await this.prisma.kit.update({ where: { id }, data: { coverFileId: asset.id } })
     return { coverFileId: asset.id }
@@ -490,25 +495,51 @@ export class KitsService {
 
 export const cleanStores = (v: string[] | undefined) => [...new Set((v ?? []).filter((s) => s === 'MAGAZORD' || s === 'SHOPIFY'))]
 
-/** Baixa a foto (só http/https, até 8 MB, 10 s). */
-async function fetchImage(url: string): Promise<Buffer | null> {
-  if (!/^https?:\/\//i.test(url)) return null
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'follow' })
-    if (!res.ok) return null
-    const len = Number(res.headers.get('content-length') ?? 0)
-    if (len > 8 * 1024 * 1024) return null
-    const buf = Buffer.from(await res.arrayBuffer())
-    return buf.length > 8 * 1024 * 1024 ? null : buf
-  } catch {
-    return null
+/** Baixa a foto (só http/https, até 8 MB): com cabeçalho de navegador, duas tentativas; o motivo da falha volta junto. */
+export async function fetchImage(url: string): Promise<{ buf: Buffer | null; why: string | null }> {
+  if (!/^https?:\/\//i.test(url)) return { buf: null, why: `endereço inválido (${url.slice(0, 80)})` }
+  let why = ''
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(20_000),
+        redirect: 'follow',
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CRM)', Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8' },
+      })
+      if (!res.ok) {
+        why = `HTTP ${res.status}`
+        continue
+      }
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length > 8 * 1024 * 1024) return { buf: null, why: 'foto acima de 8 MB' }
+      return { buf, why: null }
+    } catch (e) {
+      const c = (e as { cause?: { code?: string } }).cause?.code
+      why = c ?? (e as Error).message
+    }
   }
+  return { buf: null, why: why || 'sem resposta' }
 }
 
 /** Quadro branco 1200×1200: as fotos em grade (2 a 9), centralizadas, e o nome do kit numa faixa embaixo. */
 export async function coverImage(urls: string[], title: string): Promise<Buffer> {
-  const imgs = (await Promise.all(urls.map(fetchImage))).filter((b): b is Buffer => !!b)
-  if (imgs.length < 2) throw new BadRequestException('Não consegui baixar as fotos das peças na Magazord para montar a capa.')
+  const got = await Promise.all(urls.map(fetchImage))
+  // Foto que o sharp não abre (formato estranho) também fica de fora.
+  const imgs: Buffer[] = []
+  const fails: string[] = []
+  for (const [i, g] of got.entries()) {
+    if (!g.buf) {
+      fails.push(g.why ?? 'falhou')
+      continue
+    }
+    const ok = await sharp(g.buf)
+      .metadata()
+      .then(() => true)
+      .catch(() => false)
+    if (ok) imgs.push(g.buf)
+    else fails.push(`formato não reconhecido (${urls[i]!.split('/').pop()?.slice(0, 40)})`)
+  }
+  if (imgs.length < 2) throw new BadRequestException(`Não consegui baixar as fotos das peças na Magazord para montar a capa: ${imgs.length} de ${urls.length} fotos (${[...new Set(fails)].join('; ').slice(0, 300)}).`)
   const SIZE = 1200
   const BAND = 150
   const cols = imgs.length <= 2 ? 2 : imgs.length <= 4 ? 2 : 3
