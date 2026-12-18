@@ -5091,3 +5091,41 @@ model Kit {
   @@index([tenantId, status])
   @@map("kits")
 }
+
+/// Etiqueta dos Correios (pré-postagem do contrato) gerada pelo XML da NF-e.
+model CorreiosLabel {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  code          Int      @default(autoincrement())
+  unitId        String?  @db.Uuid
+  nfeKey        String   @db.Char(44)
+  nfNumber      String?
+  recipientName String?
+  destCity      String?
+  destUf        String?  @db.Char(2)
+  /// Dados lidos da nota (remetente, destinatário, itens, peso e valor).
+  data          Json
+  /// Código do serviço do contrato (ex.: 03298 PAC) e o nome.
+  service       String?
+  serviceName   String?
+  weightKg      Decimal? @db.Decimal(10, 3)
+  lengthCm      Int?
+  widthCm       Int?
+  heightCm      Int?
+  /// RASCUNHO | PREPOSTADO | ETIQUETA | CANCELADA | ERRO
+  status        String   @default("RASCUNHO")
+  error         String?
+  prePostId     String?
+  objectCode    String?
+  price         Decimal? @db.Decimal(12, 2)
+  /// Rótulo 10x15 em PDF (o mesmo arquivo para as etiquetas geradas juntas).
+  pdfFileId     String?  @db.Uuid
+  createdByName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([tenantId, code])
+  @@index([tenantId, nfeKey])
+  @@index([tenantId, createdAt])
+  @@map("correios_labels")
+}

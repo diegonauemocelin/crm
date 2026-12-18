@@ -544,6 +544,27 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'fretes-etiquetas',
+    title: 'Etiquetas Correios',
+    module: 'fretes_pedidos',
+    routes: ['/fretes/etiquetas'],
+    purpose: 'Gerar a etiqueta dos Correios (10×15) pelo XML da nota, no contrato da empresa, e acompanhar o envio no rastreamento.',
+    howItWorks: 'O XML da NF-e traz remetente, destinatário, peso e valor. O CRM faz a pré-postagem no contrato dos Correios (API Pré-postagem, com a chave da nota), com o peso e as medidas informados, e baixa o rótulo 10×15 em PDF. O código de rastreio vai para o pedido da nota, e o rastreamento consulta os Correios sozinho.',
+    lessons: [
+      {
+        id: 'fretes-etiquetas.gerar',
+        title: 'Gerar as etiquetas do dia',
+        steps: [
+          'Clique em Importar XML da nota e escolha os XMLs (ou o .zip do dia).',
+          'Marque as notas, escolha o serviço do contrato, a caixa (ou as medidas) e confira o peso; clique em Aplicar.',
+          'Clique em Gerar etiquetas: abra o PDF e imprima na impressora térmica 10×15.',
+          'Antes da postagem dá para cancelar a etiqueta no ícone da lixeira.',
+        ],
+        tip: 'Se os Correios recusarem, o motivo aparece na linha: corrija e gere de novo.',
+      },
+    ],
+  },
+  {
     key: 'fretes-painel',
     title: 'Painel de fretes',
     module: 'fretes_painel',
