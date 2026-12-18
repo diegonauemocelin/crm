@@ -306,7 +306,7 @@ export const DECISION: Record<string, string> = {
   APROVADO_COTADO: 'Aprovado o cotado (diferença contestada)',
   CONTESTADO: 'Contestado',
 }
-export const CONTEST: Record<string, string> = { ABERTA: 'Contestação aberta', ACEITA: 'Contestação aceita', RECUSADA: 'Contestação recusada' }
+export const CONTEST: Record<string, string> = { ABERTA: 'Contestação aberta', ACEITA: 'Contestação aceita', RECUSADA: 'Contestação recusada', ENCERRADA: 'Encerrado sem contar nos painéis' }
 
 export const INVOICE_STATUS: Record<string, { label: string; className: string }> = {
   ABERTA: { label: 'Aberta', className: 'border-amber-500/50 text-amber-700 dark:text-amber-300' },

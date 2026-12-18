@@ -37,6 +37,10 @@ export interface LabelNfe {
   weightKg: number | null
   sender: LabelPerson
   recipient: LabelPerson
+  /** Local de entrega da nota (grupo <entrega>), quando diferente do endereço do destinatário. */
+  delivery?: LabelPerson | null
+  /** A etiqueta vai para o local de entrega (escolha do operador; padrão quando a nota tem <entrega>). */
+  useDelivery?: boolean
   items: { conteudo: string; quantidade: number; valor: number }[]
 }
 
@@ -66,6 +70,7 @@ export function labelFromNfe(raw: string): LabelNfe {
   const dest = block(inf, 'dest') ?? ''
   const enderEmit = block(emit, 'enderEmit') ?? ''
   const enderDest = block(dest, 'enderDest') ?? ''
+  const entrega = block(inf, 'entrega') ?? ''
   const vols = [...(block(inf, 'transp') ?? '').matchAll(/<(?:\w+:)?vol(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?vol>/g)].map((m) => Number(tag(m[1]!, 'pesoB')))
   const weight = vols.filter((n) => Number.isFinite(n) && n > 0).reduce((s, n) => s + n, 0)
   const items = [...inf.matchAll(/<(?:\w+:)?det\b[^>]*>([\s\S]*?)<\/(?:\w+:)?det>/g)]
@@ -79,24 +84,39 @@ export function labelFromNfe(raw: string): LabelNfe {
     email: cut(tag(b, 'email'), 255),
     endereco: address(e),
   })
+  const recipient = person(dest, enderDest)
+  let delivery: LabelPerson | null = null
+  if (entrega) {
+    const d = person(entrega, entrega)
+    delivery = { nome: d.nome || recipient.nome, doc: d.doc || recipient.doc, fone: d.fone || recipient.fone, email: d.email || recipient.email, endereco: d.endereco }
+    const a = delivery.endereco
+    const b = recipient.endereco
+    if (!a.cep || (a.cep === b.cep && a.logradouro === b.logradouro && a.numero === b.numero)) delivery = null
+  }
   return {
     key,
     number: tag(ide, 'nNF') ?? '',
     value: Number(tag(block(inf, 'ICMSTot') ?? '', 'vNF')) || 0,
     weightKg: weight > 0 ? Math.round(weight * 1000) / 1000 : null,
     sender: person(emit, enderEmit),
-    recipient: person(dest, enderDest),
+    recipient,
+    delivery,
+    useDelivery: !!delivery,
     items,
   }
 }
 
+/** Para quem vai a etiqueta: o destinatário da nota ou o local de entrega, conforme a escolha. */
+export const labelTarget = (n: LabelNfe): LabelPerson => (n.useDelivery && n.delivery ? n.delivery : n.recipient)
+
 /** O que falta para os Correios aceitarem (antes de enviar). */
 export function labelProblems(n: LabelNfe, o: { weightKg: number | null; length: number | null; width: number | null; height: number | null; service: string | null }) {
   const out: string[] = []
-  const a = n.recipient.endereco
-  if (!n.recipient.nome) out.push('Nota sem o nome do destinatário.')
-  if (a.cep.length !== 8) out.push('CEP do destinatário inválido.')
-  if (!a.logradouro || !a.bairro || !a.cidade || !a.uf) out.push('Endereço do destinatário incompleto (rua, bairro, cidade e UF).')
+  const t = labelTarget(n)
+  const a = t.endereco
+  if (!t.nome) out.push('Nota sem o nome do destinatário.')
+  if (a.cep.length !== 8) out.push(n.useDelivery && n.delivery ? 'CEP do local de entrega inválido.' : 'CEP do destinatário inválido.')
+  if (!a.logradouro || !a.bairro || !a.cidade || !a.uf) out.push(n.useDelivery && n.delivery ? 'Endereço de entrega incompleto (rua, bairro, cidade e UF).' : 'Endereço do destinatário incompleto (rua, bairro, cidade e UF).')
   if (n.sender.endereco.cep.length !== 8 || !n.sender.endereco.logradouro) out.push('Endereço do remetente incompleto na nota.')
   if (!o.service) out.push('Escolha o serviço dos Correios.')
   if (!(o.weightKg && o.weightKg > 0)) out.push('Informe o peso.')
@@ -139,7 +159,7 @@ export function prePostagemBody(n: LabelNfe, o: { service: string; weightKg: num
   const int = (v: number) => String(Math.max(1, Math.round(v)))
   return {
     remetente: who(n.sender, false),
-    destinatario: who(n.recipient, true),
+    destinatario: who(labelTarget(n), true),
     codigoServico: o.service,
     numeroNotaFiscal: n.number,
     chaveNFe: n.key,
@@ -226,4 +246,24 @@ export function parseCorreiosTracking(body: unknown) {
   if (!events.length) return { found: false, message: s(o.mensagem) ?? 'Objeto ainda sem eventos nos Correios (etiqueta gerada, aguardando a postagem).', carrier: 'Correios', events: [], deliveredAt: null }
   const delivered = events.find((e) => e.kind === 'ENTREGUE')
   return { found: true, message: '', carrier: 'Correios', events, deliveredAt: delivered?.at ?? null }
+}
+
+/** Pré-postagens do contrato (GET /v2/prepostagens): código do objeto com a chave/número da nota e o documento do destinatário. */
+export function prePostItems(body: unknown) {
+  const b = (body ?? {}) as { itens?: unknown[]; page?: { next?: unknown } }
+  const items = (Array.isArray(b.itens) ? b.itens : []) as { codigoObjeto?: unknown; chaveNFe?: unknown; numeroNotaFiscal?: unknown; statusAtual?: unknown; destinatario?: { cpfCnpj?: unknown } }[]
+  return {
+    next: b.page?.next === true,
+    items: items
+      .map((i) => ({ code: String(i.codigoObjeto ?? '').trim().toUpperCase(), key: digits(String(i.chaveNFe ?? '')), nf: digits(String(i.numeroNotaFiscal ?? '')).replace(/^0+/, ''), doc: digits(String(i.destinatario?.cpfCnpj ?? '')), status: Number(i.statusAtual) }))
+      .filter((i) => isCorreiosCode(i.code) && i.status !== 5 && i.status !== 6),
+  }
+}
+
+/** Código dos Correios da nota: pela chave; sem chave na pré-postagem, pelo número da nota e o CPF/CNPJ do destinatário. */
+export function prePostCodeFor(list: { code: string; key: string; nf: string; doc: string }[], s: { key: string | null; number: string | null; doc: string | null }) {
+  const key = digits(s.key)
+  const nf = (digits(s.number) || (key.length === 44 ? key.slice(25, 34) : '')).replace(/^0+/, '')
+  const doc = digits(s.doc)
+  return (key.length === 44 ? list.find((i) => i.key === key) : undefined)?.code ?? (nf && doc ? list.find((i) => !i.key && i.nf === nf && i.doc === doc)?.code : undefined) ?? null
 }

@@ -72,7 +72,7 @@ export class PoupancaService {
       JOIN freight_shipments s ON s."tenantId" = n."tenantId" AND s."invoiceKey" = n.key AND s.status <> 'CANCELADO'
       LEFT JOIN (
         SELECT "shipmentId", sum(total) AS total, CASE WHEN count("expectedTotal") > 0 THEN sum("expectedTotal") END AS expected, string_agg(number, ', ') AS numbers
-        FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' GROUP BY "shipmentId"
+        FROM freight_ctes WHERE "tenantId" = ${user.tenantId}::uuid AND "shipmentId" IS NOT NULL AND "fiscalStatus" <> 'CANCELADO' AND "ignoredAt" IS NULL GROUP BY "shipmentId"
       ) c ON c."shipmentId" = s.id
       WHERE n."tenantId" = ${user.tenantId}::uuid AND n."freightMode" = '0' AND n.status <> 'CANCELADA' AND n.seller IS NOT NULL
         AND n."issuedAt" >= ${start} AND n."issuedAt" < ${end}

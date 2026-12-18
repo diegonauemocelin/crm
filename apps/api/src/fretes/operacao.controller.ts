@@ -128,6 +128,8 @@ class CteListDto extends ShipmentListDto {
   @IsOptional() @IsIn(['CIF', 'FOB']) frete?: 'CIF' | 'FOB'
   /** pendentes: cancelados depois de recebidos e ainda não conferidos no ERP. */
   @IsOptional() @IsIn(['pendentes']) cancelados?: 'pendentes'
+  /** Situação fiscal: autorizados (sem os cancelados) ou só os cancelados. */
+  @IsOptional() @IsIn(['AUTORIZADOS', 'CANCELADOS']) fiscal?: 'AUTORIZADOS' | 'CANCELADOS'
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) parte?: number
   /** Divergências (qualquer uma), separadas por vírgula: DIVERGENCIA_VALOR, COBRADO_A_MENOR, ..., CTE_ACIMA_NOTA. */
   @IsOptional() @Matches(/^[A-Z_]{3,30}(,[A-Z_]{3,30}){0,9}$/) divergencias?: string
@@ -136,7 +138,7 @@ class CteListDto extends ShipmentListDto {
 }
 
 /** Filtros da lista de CT-e (tela, planilha e XMLs). */
-const cteFiltersOf = (q: CteListDto) => ({ unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete, cancelPending: q.cancelados === 'pendentes', divergences: q.divergencias ? q.divergencias.split(',') : undefined, sellers: q.vendedores ? q.vendedores.split('|').map((s) => s.trim()).filter(Boolean).slice(0, 200) : undefined })
+const cteFiltersOf = (q: CteListDto) => ({ unitId: q.filial, carrierId: q.transportadora, recStatus: q.situacao, decision: q.decisao, from: q.de, to: q.ate, search: q.busca, pending: q.pendentes, kind: q.tipo, uf: q.uf, order: q.ordem, pays: q.frete, cancelPending: q.cancelados === 'pendentes', fiscal: q.fiscal, divergences: q.divergencias ? q.divergencias.split(',') : undefined, sellers: q.vendedores ? q.vendedores.split('|').map((s) => s.trim()).filter(Boolean).slice(0, 200) : undefined })
 
 class DiagDto {
   @IsOptional() @IsUUID() filial?: string
@@ -165,7 +167,7 @@ class DecideDto {
 }
 
 class ContestDto {
-  @IsIn(['ACEITA', 'RECUSADA']) result!: 'ACEITA' | 'RECUSADA'
+  @IsIn(['ACEITA', 'RECUSADA', 'ENCERRADA']) result!: 'ACEITA' | 'RECUSADA' | 'ENCERRADA'
   @IsOptional() @nullable @IsNumber() @Min(0) creditValue?: number | null
   @IsOptional() @nullable @IsString() @MaxLength(1000) note?: string | null
 }
@@ -317,6 +319,12 @@ export class FretesOperacaoController {
   @Get('rastreamento')
   trackingList(@CurrentUser() user: AuthUser, @Query() q: TrackingListDto) {
     return this.tracking.list(user, { search: q.busca, carrierId: q.transportadora, situation: q.situacao, uf: q.uf, unitId: q.filial, from: q.de, to: q.ate, page: q.pagina, seller: q.vendedor })
+  }
+
+  /** Busca pelo código de rastreio dos Correios (histórico direto nos Correios). */
+  @Get('rastreamento/correios/:codigo')
+  trackingCorreios(@CurrentUser() user: AuthUser, @Param('codigo') codigo: string) {
+    return this.tracking.correiosLookup(user, String(codigo).slice(0, 20))
   }
 
   @Get('pedidos/:id/rastreio')
@@ -496,6 +504,13 @@ export class FretesOperacaoController {
   @HttpCode(200)
   contest(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ContestDto, @ReqContext() ctx: RequestCtx) {
     return this.ctes.contestResult(user, id, dto, ctx)
+  }
+
+  /** CT-e encerrado sem contar volta a contar nos painéis. */
+  @Post('ctes/:id/voltar-a-contar')
+  @HttpCode(200)
+  reopenIgnored(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @ReqContext() ctx: RequestCtx) {
+    return this.ctes.reopenIgnored(user, id, ctx)
   }
 
   // ─────────── Faturas ───────────
