@@ -1047,6 +1047,26 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'tributos-loja',
+    title: 'Tributos na loja',
+    module: 'catalogo',
+    routes: ['/tributos-loja'],
+    purpose: 'Mostrar na loja virtual a CBS e o IBS que já estão no preço (transparência dos tributos da Reforma Tributária), a partir da data escolhida.',
+    howItWorks: 'O script colado uma vez na Magazord carrega um arquivo do CRM. O CRM decide pela data dele se já é para mostrar: antes da data não aparece nada. A conta segue a nota fiscal: base = valor do produto menos o ICMS informado, e cada tributo = base × alíquota.',
+    lessons: [
+      {
+        id: 'tributos-loja.configurar',
+        title: 'Configurar e conferir antes da data',
+        steps: [
+          'Confira a data de início, as alíquotas de CBS e IBS e o % de ICMS que sai da base (com a contabilidade).',
+          'Copie o script e cole no bloco de scripts "Body" da Magazord, em todas as páginas (uma vez só).',
+          'Para ver antes da data, abra a loja logado com ?tributos=teste no fim do endereço.',
+        ],
+        tip: 'Desligar esconde na hora (em até 5 minutos), mesmo depois da data.',
+      },
+    ],
+  },
+  {
     key: 'postagens',
     title: 'Postagens',
     module: 'postagens',
