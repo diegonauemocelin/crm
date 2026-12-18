@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.50",
+      "date": "2026-12-18",
+      "title": "Etiquetas dos Correios pela nota e rastreio dos Correios",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Logística e Fretes › Etiquetas Correios: importe o XML da nota (ou o .zip do dia), escolha o serviço do contrato, a caixa e confira o peso; o CRM faz a pré-postagem no contrato dos Correios e gera a etiqueta 10×15 em PDF (várias de uma vez). O código de rastreio vai para o pedido da nota. Dá para cancelar a etiqueta antes da postagem."
+        },
+        {
+          "type": "novo",
+          "text": "Rastreamento: pedidos com código dos Correios são rastreados na API oficial dos Correios (SRO), com o mesmo contrato, e marcados como entregues sozinhos."
+        }
+      ]
+    },
+    {
       "version": "3.1.49",
       "date": "2026-12-18",
       "title": "Kits e Combos, tributos na loja e vendedor no rastreamento e nas cotações",
