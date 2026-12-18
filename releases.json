@@ -2,6 +2,37 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.52",
+      "date": "2026-12-18",
+      "title": "Tributos no carrinho, etiqueta para o local de entrega, rastreio dos Correios e CT-e fora dos painéis",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Tributos na loja: o resumo do carrinho mostra o quadro de CBS e IBS incluídos no valor à vista (no modo teste e, a partir de 01/01/2027, para todos), atualizado quando muda a quantidade, o cupom ou o frete."
+        },
+        {
+          "type": "melhoria",
+          "text": "Etiquetas Correios: quando o XML da nota tem local de entrega diferente do endereço do destinatário, o operador escolhe para qual dos dois vai a etiqueta (padrão: o local de entrega)."
+        },
+        {
+          "type": "correcao",
+          "text": "Rastreamento dos Correios: o pedido sem código de rastreio passa a ser procurado nas pré-postagens do contrato dos Correios (pela chave da nota ou pelo número da nota com o CPF/CNPJ do cliente); achando, o código vai para o pedido e o histórico vem dos Correios. Antes caía no SSW e mostrava \"Nenhum documento localizado\"."
+        },
+        {
+          "type": "novo",
+          "text": "Rastreamento: busca pelo código dos Correios (ex.: AP930926702BR, maiúsculo ou minúsculo) mostra o histórico direto dos Correios e abre o pedido da nota."
+        },
+        {
+          "type": "novo",
+          "text": "CT-e: no resultado da contestação, a opção \"Encerrar sem contar nos painéis\" finaliza o CT-e e o tira dos painéis, relatórios, conciliação do pedido e economia; dá para voltar a contar depois."
+        },
+        {
+          "type": "melhoria",
+          "text": "CT-e: filtro de situação fiscal (autorizados e cancelados, só autorizados ou só cancelados)."
+        }
+      ]
+    },
+    {
       "version": "3.1.51",
       "date": "2026-12-18",
       "title": "Intervalo próprio por número no WhatsApp e correção de segurança",
