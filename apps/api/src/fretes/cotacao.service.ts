@@ -99,6 +99,8 @@ export interface QuoteInput {
   redispatchFrom?: 'FILIAL' | 'CENTRO'
   /** Redespacho já no Centro Logístico: de qual endereço sai (vazio = todos os ativos). */
   redispatchHubId?: string | null
+  /** Vendedor da venda (vendedor do CRM); vazio = o vendedor ligado a quem cota, se houver. */
+  sellerId?: string | null
 }
 
 export type ResultStatus = 'OK' | 'SEM_COBERTURA' | 'RESTRITO' | 'FORA_FAIXA' | 'NAO_APLICAVEL' | 'VENCIDA' | 'SEM_VERSAO' | 'ERRO' | 'SEM_TABELA'
@@ -1458,6 +1460,8 @@ export class CotacaoService {
     }
     const ok = results.filter((r) => r.status === 'OK')
     const erpData = await this.step('documento da Tcar', this.erpDataFor(user.tenantId, d))
+    // Vendedor (só na venda): o escolhido na tela (de um vendedor ativo da empresa) ou o ligado a quem cota.
+    const seller = operation === 'VENDA' ? await this.quoteSeller(user, d.sellerId) : null
     const q = await this.prisma.freightQuote.create({
       data: {
         tenantId: user.tenantId,
@@ -1484,6 +1488,8 @@ export class CotacaoService {
         bestTotal: ok[0]?.total ?? null,
         expiredAllowedReason: reason,
         notes: cleanText(d.notes, 2000, true) || null,
+        sellerId: seller?.id ?? null,
+        sellerName: seller?.name ?? null,
         createdById: user.id,
         createdByName: user.name,
       },
@@ -1591,14 +1597,52 @@ export class CotacaoService {
       selectionNote: q.selectionNote,
       expiredAllowedReason: q.expiredAllowedReason,
       notes: q.notes,
+      sellerId: q.sellerId,
+      sellerName: q.sellerName,
       createdByName: q.createdByName,
       createdAt: q.createdAt,
     }
   }
 
+  /** Vendedor da cotação: o escolhido (precisa ser da empresa) ou o vendedor ligado ao usuário. */
+  private async quoteSeller(user: AuthUser, sellerId: string | null | undefined) {
+    if (sellerId) {
+      const s = await this.prisma.seller.findFirst({ where: { id: sellerId, tenantId: user.tenantId }, select: { id: true, name: true } })
+      if (!s) throw new BadRequestException('Vendedor não encontrado.')
+      // Quem só vê as próprias cotações não cota em nome de outro vendedor.
+      const own = await this.ownQuoteScope(user)
+      if (own && !own.all && own.sellerId !== s.id) throw new ForbiddenException('Seu perfil só faz cotação no seu nome.')
+      return s
+    }
+    return this.prisma.seller.findFirst({ where: { tenantId: user.tenantId, userId: user.id }, select: { id: true, name: true } })
+  }
+
+  /**
+   * Perfil com "Cotação de frete" só nos próprios (alcance OWN): as cotações do vendedor ligado ao usuário e as que ele
+   * mesmo fez. null = vê de todos.
+   */
+  private async ownQuoteScope(user: AuthUser): Promise<{ sellerId: string | null; where: Prisma.FreightQuoteWhereInput; all?: boolean } | null> {
+    // Perfil que só cota compra ou só venda (setor de compras, vendedores) vê só as cotações desse tipo.
+    const mode = user.role.isSystem ? 'AMBOS' : ((await this.prisma.role.findUnique({ where: { id: user.role.id }, select: { freightQuoteMode: true } }))?.freightQuoteMode ?? 'AMBOS')
+    const byMode: Prisma.FreightQuoteWhereInput | null = mode === 'VENDA' || mode === 'COMPRA' ? { operation: mode } : null
+    if (user.role.isSystem || (user.permissions.fretes_cotacao?.scope ?? 'ALL') !== 'OWN') return byMode ? { sellerId: null, where: byMode, all: true } : null
+    const me = await this.prisma.seller.findFirst({ where: { tenantId: user.tenantId, userId: user.id }, select: { id: true } })
+    const mine: Prisma.FreightQuoteWhereInput = { OR: [{ createdById: user.id }, ...(me ? [{ sellerId: me.id }] : [])] }
+    return { sellerId: me?.id ?? null, where: byMode ? { AND: [byMode, mine] } : mine }
+  }
+
+  /** Vendedores para a cotação e o filtro do histórico (quem só vê as próprias, só ele). */
+  async quoteSellers(user: AuthUser) {
+    assertCan(user, 'fretes_cotacao', 'view')
+    const own = await this.ownQuoteScope(user)
+    const rows = await this.prisma.seller.findMany({ where: { tenantId: user.tenantId, ...(own && !own.all ? { id: own.sellerId ?? '00000000-0000-0000-0000-000000000000' } : { active: true }) }, select: { id: true, name: true, userId: true }, orderBy: { name: 'asc' } })
+    return { own: !!own && !own.all, mine: rows.find((r) => r.userId === user.id)?.id ?? null, sellers: rows.map((r) => ({ id: r.id, name: r.name })) }
+  }
+
   private async find(user: AuthUser, id: string) {
     const units = allowedUnits(user, 'fretes_cotacao')
-    const q = await this.prisma.freightQuote.findFirst({ where: { id, tenantId: user.tenantId, ...(units ? { unitId: { in: units } } : {}) } })
+    const own = await this.ownQuoteScope(user)
+    const q = await this.prisma.freightQuote.findFirst({ where: { id, tenantId: user.tenantId, ...(units ? { unitId: { in: units } } : {}), ...(own ? { AND: [own.where] } : {}) } })
     if (!q) throw new NotFoundException('Cotação não encontrada.')
     return q
   }
@@ -1611,7 +1655,7 @@ export class CotacaoService {
     return { ...this.view(q, unit?.name), unit: unit ?? null }
   }
 
-  async list(user: AuthUser, f: { unitId?: string; carrierId?: string; status?: string; from?: string; to?: string; search?: string; page?: number }) {
+  async list(user: AuthUser, f: { unitId?: string; carrierId?: string; status?: string; from?: string; to?: string; search?: string; page?: number; sellerId?: string; operation?: 'VENDA' | 'COMPRA' }) {
     // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
     f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     assertCan(user, 'fretes_cotacao', 'view')
@@ -1619,6 +1663,10 @@ export class CotacaoService {
     const and: Prisma.FreightQuoteWhereInput[] = [{ tenantId: user.tenantId }]
     if (units) and.push({ unitId: { in: units } })
     if (f.unitId) and.push({ unitId: f.unitId })
+    const own = await this.ownQuoteScope(user)
+    if (own) and.push(own.where)
+    if (f.sellerId) and.push({ sellerId: f.sellerId })
+    if (f.operation) and.push({ operation: f.operation })
     if (carrierIdsOf(f.carrierId).length) and.push({ selectedCarrierId: { in: carrierIdsOf(f.carrierId) } })
     if (f.status && ['CALCULADA', 'SELECIONADA', 'CANCELADA'].includes(f.status)) and.push({ status: f.status })
     if (f.from) and.push({ createdAt: { gte: new Date(`${f.from}T00:00:00-03:00`) } })

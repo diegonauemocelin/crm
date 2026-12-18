@@ -8,5 +8,6 @@ import { ShopifyService } from './shopify.service'
   imports: [RastreamentoModule],
   controllers: [ShopifyController],
   providers: [ShopifyService],
+  exports: [ShopifyService],
 })
 export class ShopifyModule {}

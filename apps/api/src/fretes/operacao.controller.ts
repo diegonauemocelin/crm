@@ -77,6 +77,7 @@ class TrackingListDto {
   @IsOptional() @Matches(DATE) de?: string
   @IsOptional() @Matches(DATE) ate?: string
   @IsOptional() @IsString() @MaxLength(100) busca?: string
+  @IsOptional() @IsString() @MaxLength(120) vendedor?: string
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100_000) pagina?: number
 }
 
@@ -315,7 +316,7 @@ export class FretesOperacaoController {
   /** Tela de rastreamento: pedidos com NF, última ocorrência, previsão e entrega. */
   @Get('rastreamento')
   trackingList(@CurrentUser() user: AuthUser, @Query() q: TrackingListDto) {
-    return this.tracking.list(user, { search: q.busca, carrierId: q.transportadora, situation: q.situacao, uf: q.uf, unitId: q.filial, from: q.de, to: q.ate, page: q.pagina })
+    return this.tracking.list(user, { search: q.busca, carrierId: q.transportadora, situation: q.situacao, uf: q.uf, unitId: q.filial, from: q.de, to: q.ate, page: q.pagina, seller: q.vendedor })
   }
 
   @Get('pedidos/:id/rastreio')

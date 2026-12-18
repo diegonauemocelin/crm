@@ -4,6 +4,7 @@ import type { RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
 import { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
+import { sellerMatches } from './vendedor'
 import { cleanText } from '../sugestoes/sugestoes'
 import { allowedUnits, assertCan, assertUnit } from './acesso'
 import { SHIPMENT_STATUS, type ShipmentStatus } from './catalogo'
@@ -434,11 +435,24 @@ export class PedidosService {
     }
   }
 
-  /** Vendedores das NF-es importadas (filtro da lista de pedidos). */
+  /** Vendedores das NF-es importadas (filtro da lista de pedidos); quem só vê os próprios, só os nomes dele. */
   async sellers(user: AuthUser) {
     assertCan(user, 'fretes_pedidos', 'view')
     const rows = await this.prisma.freightNfe.groupBy({ by: ['seller'], where: { tenantId: user.tenantId, seller: { not: null } }, _count: { _all: true }, orderBy: { seller: 'asc' }, take: 500 })
-    return rows.map((r) => ({ name: r.seller!, count: r._count._all }))
+    const own = await this.ownSellers(user)
+    return rows.filter((r) => !own || own.includes(r.seller!)).map((r) => ({ name: r.seller!, count: r._count._all }))
+  }
+
+  /**
+   * Perfil com "Pedidos e expedição" só nos próprios (alcance OWN): os nomes de vendedor das notas que são deste
+   * usuário (o vendedor do CRM ligado a ele, pelo nome). null = vê de todos; [] = usuário sem vendedor ligado (nada).
+   */
+  async ownSellers(user: AuthUser): Promise<string[] | null> {
+    if (user.role.isSystem || (user.permissions.fretes_pedidos?.scope ?? 'ALL') !== 'OWN') return null
+    const me = await this.prisma.seller.findFirst({ where: { tenantId: user.tenantId, userId: user.id }, select: { name: true } })
+    if (!me) return []
+    const rows = await this.prisma.freightNfe.groupBy({ by: ['seller'], where: { tenantId: user.tenantId, seller: { not: null } }, orderBy: { seller: 'asc' }, take: 2000 })
+    return rows.map((r) => r.seller!).filter((n) => sellerMatches(n, me.name))
   }
 
   /** Frete na nota × soma dos CT-es não cancelados do pedido (coluna "Frete na nota"). */

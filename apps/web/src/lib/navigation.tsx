@@ -1,4 +1,5 @@
 import {
+  BoxesIcon,
   ShieldAlertIcon,
   TractorIcon,
   ActivityIcon,
@@ -138,6 +139,10 @@ export const NAVIGATION: NavGroup[] = [
     items: [{ title: 'Cotar peças', to: '/compras', icon: ShoppingBagIcon, module: 'compras' }],
   },
   {
+    title: 'Kits e Combos',
+    items: [{ title: 'Kits e Combos', to: '/kits', icon: BoxesIcon, module: 'kits' }],
+  },
+  {
     title: 'Clientes',
     items: [
       { title: 'Base de leads', to: '/leads', icon: UsersRoundIcon, module: 'leads' },
@@ -150,6 +155,7 @@ export const NAVIGATION: NavGroup[] = [
       { title: 'Carrinhos abandonados', to: '/carrinhos', icon: ShoppingCartIcon, module: 'carrinhos' },
       { title: 'SEO dos produtos', to: '/seo-ecommerce', icon: SearchCheckIcon, module: 'seo_ecommerce' },
       { title: 'Concorrentes', to: '/concorrentes-ecommerce', icon: ScaleIcon, module: 'concorrentes_ecommerce' },
+      { title: 'Tributos na loja', to: '/tributos-loja', icon: ReceiptIcon, module: 'catalogo' },
     ],
   },
   {

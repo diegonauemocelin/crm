@@ -36,6 +36,8 @@ import {
   stockOf,
   userErrorsText,
   usdPrice,
+  safeHtml,
+  uniqueTags,
 } from './shopify'
 import { aiPrompt, keepOnlyKnown, lineIn, parseAi, type SourceProduct, sourceHash } from './shopify-ia'
 
@@ -461,6 +463,58 @@ export class ShopifyService implements OnApplicationBootstrap, OnModuleDestroy {
     }
     if (provider === 'claude') return read((await this.settings.get<{ enc?: string }>(tenantId, SECRET_KEY('claude'), {})).enc)
     return read((await this.settings.get<{ enc?: string }>(tenantId, SECRET_KEY('gemini'), {})).enc) ?? read((await this.settings.get<{ apiKeyEnc?: string | null }>(tenantId, 'email_ia', {})).apiKeyEnc)
+  }
+
+  /**
+   * Kit (Kits e Combos) como produto da loja internacional: título e descrição em espanhol, preço em dólar pela regra
+   * da loja (a partir do preço do kit em reais), estoque = kits que dá para montar, fotos (capa + peças). Cria ou atualiza
+   * pelo SKU do kit e publica na Loja Online. Devolve o id do produto no Shopify.
+   */
+  async upsertKit(tenantId: string, k: { productId: string | null; sku: string; title: string; descriptionHtml: string; priceBrl: number | null; stock: number; images: string[]; tags: string[] }) {
+    const s = await this.refreshRate(tenantId, await this.config(tenantId))
+    if (!s.enabled) throw new ShopifyError('Ligue a loja internacional em Configurações › Shopify.')
+    const setup = await this.gql<{ locations: { nodes: { id: string }[] }; publications: { nodes: { id: string; catalog?: { __typename?: string; title?: string | null } | null }[] } }>(tenantId, s, SETUP)
+    const locationId = s.locationId || setup.locations.nodes[0]?.id || null
+    const content = {
+      title: k.title.slice(0, 255),
+      handle: handleOf(k.title, k.sku),
+      descriptionHtml: safeHtml(k.descriptionHtml),
+      vendor: (s.vendor.trim() || 'Usaparts').slice(0, 255),
+      productType: 'Kit',
+      tags: uniqueTags(['KIT', ...k.tags]),
+      sku: k.sku,
+      price: usdPrice(k.priceBrl, s),
+      compareAtPrice: null,
+      weightKg: null,
+      images: k.images.slice(0, 20),
+      seoTitle: k.title.slice(0, 70),
+      seoDescription: '',
+      categoryId: s.categoryId || null,
+      collections: null,
+    }
+    let ids = { productId: k.productId, variantId: null as string | null, inventoryItemId: null as string | null }
+    if (!ids.productId) {
+      const found = await this.gql<{ productVariants: { nodes: { id: string; sku: string | null; product: { id: string }; inventoryItem: { id: string } | null }[] } }>(tenantId, s, FIND_SKU, { q: `sku:${JSON.stringify(k.sku)}` })
+      const hit = found.productVariants.nodes.find((v) => (v.sku ?? '').trim().toLowerCase() === k.sku.trim().toLowerCase())
+      if (hit) ids = { productId: hit.product.id, variantId: hit.id, inventoryItemId: hit.inventoryItem?.id ?? null }
+    }
+    const isNew = !ids.productId
+    const r = await this.gql<{ productSet: { product: { id: string; variants: { nodes: { id: string; inventoryItem: { id: string } | null }[] } } | null; userErrors: { field?: string[]; message?: string }[] } }>(tenantId, s, PRODUCT_SET, productSetVars(content, ids, { status: s.newStatus, locationId, stock: k.stock }))
+    if (r.productSet.userErrors.length || !r.productSet.product) throw new ShopifyError(userErrorsText(r.productSet.userErrors) || 'O Shopify não devolveu o produto.')
+    const productId = r.productSet.product.id
+    const inventoryItemId = r.productSet.product.variants.nodes[0]?.inventoryItem?.id ?? ids.inventoryItemId
+    // Produto que já existia: o estoque vai à parte (o productSet só manda o estoque no produto novo).
+    if (!isNew && inventoryItemId && locationId) {
+      await this.gql(tenantId, s, SET_QUANTITIES, { input: { name: 'available', reason: 'correction', referenceDocumentUri: 'crm://kits/estoque', quantities: [{ inventoryItemId, locationId, quantity: k.stock, changeFromQuantity: null }] }, key: randomUUID() })
+    }
+    const sitePubs = sitePublications(setup.publications.nodes)
+    if (isNew && sitePubs.length) await this.gql(tenantId, s, PUBLISH, { id: productId, input: sitePubs.map((publicationId) => ({ publicationId })) })
+    return { productId, priceUsd: content.price }
+  }
+
+  /** Chave da IA para os textos dos kits (Claude pago ou Gemini gratuito). */
+  aiKey(tenantId: string, provider: 'gemini' | 'claude') {
+    return this.aiKeyOf(tenantId, provider)
   }
 
   /** Ids das coleções pelo título: procura pelo endereço (handle) e cria (publicada na Loja Online) se não existir. */

@@ -114,6 +114,7 @@ model Tenant {
   purchaseSuppliers    PurchaseSupplier[]
   purchaseItems        PurchaseItem[]
   purchaseImports      PurchaseImport[]
+  kits                 Kit[]
   purchaseQuotes       PurchaseQuote[]
   forms                CaptureForm[]
   popups               CapturePopup[]
@@ -3114,11 +3115,15 @@ model FreightQuote {
   /// Cotação liberada a usar tabela vencida: quem autorizou e por quê.
   expiredAllowedReason String?
   notes                String?
+  /// Vendedor da venda (vendedor do CRM): escolhido na cotação, achado pelo print do orçamento ou o do usuário.
+  sellerId             String?   @db.Uuid
+  sellerName           String?
   createdById          String    @db.Uuid
   createdByName        String
   createdAt            DateTime  @default(now())
 
   @@unique([tenantId, code])
+  @@index([tenantId, sellerId])
   @@index([tenantId, unitId, createdAt])
   @@index([tenantId, createdAt])
   @@map("freight_quotes")
@@ -5030,4 +5035,59 @@ model PurchaseQuote {
 
   @@index([tenantId, createdAt])
   @@map("purchase_quotes")
+}
+
+/// Kits e Combos: kit sugerido (comprados juntos ou por máquina) ou montado à mão, aprovado e cadastrado nas lojas.
+model Kit {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  code           Int       @default(autoincrement())
+  /// COMPRADOS_JUNTOS | FILTROS | MANUTENCAO | REVISAO_MOTOR | REPARO_BOMBA | MANUAL
+  kind           String
+  /// Mesmo tipo + mesmas peças: não sugere de novo (nem o que já foi descartado).
+  key            String
+  name           String
+  machineBrand   String?
+  machineModel   String?
+  /// Peças: [{ code, name, quantity, price, stock, part, sku, image }].
+  items          Json
+  /// Vezes que saíram juntas (comprados juntos) ou vendas somadas das peças (por máquina).
+  score          Int       @default(0)
+  /// Desconto do kit (%); vazio = a faixa do desconto progressivo.
+  discountPct    Decimal?  @db.Decimal(5, 2)
+  /// SUGERIDO | APROVADO | DESCARTADO
+  status         String    @default("SUGERIDO")
+  /// Lojas onde publicar: MAGAZORD (Brasil) e/ou SHOPIFY (internacional).
+  stores         String[]  @default([])
+  /// Textos da loja: título e descrição em português e em espanhol (internacional).
+  title          String?
+  description    String?
+  titleEs        String?
+  descriptionEs  String?
+  /// Foto de capa (montagem com as peças), arquivo do CRM.
+  coverFileId    String?   @db.Uuid
+  /// Cadastro na Magazord: código (SKU) do kit, situação (PENDENTE | CADASTRANDO | CADASTRADO | ERRO), quando e o erro.
+  mzCode         String?
+  mzStatus       String?
+  mzAt           DateTime?
+  mzError        String?
+  /// Passos já feitos na Magazord (produto, derivacao, itens, preco, capa): depois de um erro, continua de onde parou.
+  mzSteps        String[]  @default([])
+  /// Cadastro na Shopify (internacional): id do produto, situação, quando e o erro.
+  shopifyId      String?
+  shopifyStatus  String?
+  shopifyAt      DateTime?
+  shopifyError   String?
+  approvedAt     DateTime?
+  approvedByName String?
+  createdByName  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, key])
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@map("kits")
 }

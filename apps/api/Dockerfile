@@ -33,7 +33,8 @@ ENV NODE_ENV=production \
     UPLOAD_DIR=/data/uploads \
     PATH=/app/node_modules/.bin:/app/apps/api/node_modules/.bin:$PATH \
     NPM_CONFIG_UPDATE_NOTIFIER=false
-RUN apk add --no-cache tini && mkdir -p /data/uploads && chown -R node:node /data
+# Fontes para o texto da capa dos kits (montagem de imagem com o sharp).
+RUN apk add --no-cache tini fontconfig font-dejavu && mkdir -p /data/uploads && chown -R node:node /data
 WORKDIR /app/apps/api
 COPY --from=prod-deps --chown=node:node /app/node_modules /app/node_modules
 COPY --from=prod-deps --chown=node:node /app/apps/api/node_modules ./node_modules

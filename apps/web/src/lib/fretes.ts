@@ -253,6 +253,9 @@ export interface Quote {
   expiredAllowedReason: string | null
   notes: string | null
   createdByName: string
+  /** Vendedor da venda (vendedor do CRM). */
+  sellerId?: string | null
+  sellerName?: string | null
   createdAt: string
   /** Filial que cotou (só no detalhe): cabeçalho da cotação impressa. */
   unit?: { name: string; legalName: string | null; cnpj: string | null; address: string | null; city: string | null; state: string | null; zip: string | null } | null
