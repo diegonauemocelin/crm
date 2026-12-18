@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Pu
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import { Type } from 'class-transformer'
-import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator'
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator'
 import { CurrentUser, ReqContext, type RequestCtx } from '../common/decorators'
 import type { AuthUser } from '../common/types'
 import { AutomacoesService } from './automacoes.service'
@@ -35,6 +35,8 @@ class GapDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(120) max!: number
   /** Horas mínimas entre dois WhatsApps automáticos para o mesmo cliente, somando todos os fluxos (0 = sem limite). */
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(720) porCliente?: number
+  /** Regras próprias por número: [{ numberId, min, max }] em segundos (validadas no serviço). */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) numeros?: unknown[]
 }
 
 @ApiTags('Automações')

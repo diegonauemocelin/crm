@@ -491,7 +491,7 @@ export class ReativacaoService implements OnApplicationBootstrap, OnModuleDestro
           counts.set(number.id, (counts.get(number.id) ?? 0) + 1)
           this.errors.delete(send.id)
           await this.flows.waUsed(send.tenantId, number.id)
-          this.flows.waHold(number.id, Date.now() + Math.round((lim.min + Math.random() * (lim.max - lim.min)) * 60_000))
+          await this.flows.waHold(send.tenantId, number.id, Date.now() + Math.round((lim.min + Math.random() * (lim.max - lim.min)) * 60_000))
           const now = new Date()
           await this.prisma.reactivationSendItem.update({ where: { id: it.id }, data: { status: 'ENVIADO', sentAt: now, numberId: number.id } })
           await this.prisma.reactivationMember.update({ where: { id: m.id }, data: { firstSentAt: m.firstSentAt ?? now, lastSentAt: now, sentCount: { increment: 1 } } })

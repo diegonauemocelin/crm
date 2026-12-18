@@ -190,18 +190,27 @@ function AutomationList() {
 function WaGapButton({ editable }: { editable: boolean }) {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const q = useQuery({ queryKey: ['automacoes', 'intervalo'], queryFn: () => api.get<{ min: number; max: number; porCliente?: number }>('/automacoes/whatsapp-intervalo') })
+  const q = useQuery({ queryKey: ['automacoes', 'intervalo'], queryFn: () => api.get<{ min: number; max: number; porCliente?: number; numeros?: { numberId: string; min: number; max: number }[] }>('/automacoes/whatsapp-intervalo') })
+  const opts = useQuery({ queryKey: ['automacoes-opcoes'], queryFn: () => api.get<{ numbers: { id: string; name: string }[] }>('/automacoes/opcoes'), enabled: open })
   const [min, setMin] = useState('')
   const [max, setMax] = useState('')
   const [per, setPer] = useState('')
+  /** Regras próprias por número (segundos), ex.: o número das pré-notas, separado da reativação. */
+  const [own, setOwn] = useState<{ numberId: string; min: string; max: string }[]>([])
   const save = useMutation({
-    mutationFn: () => api.put<{ min: number; max: number; porCliente: number }>('/automacoes/whatsapp-intervalo', { min: Number(min) || q.data?.min || 2, max: Number(max) || q.data?.max || 10, porCliente: per === '' ? (q.data?.porCliente ?? 24) : Number(per) }),
+    mutationFn: () =>
+      api.put<{ min: number; max: number; porCliente: number }>('/automacoes/whatsapp-intervalo', {
+        min: Number(min) || q.data?.min || 2,
+        max: Number(max) || q.data?.max || 10,
+        porCliente: per === '' ? (q.data?.porCliente ?? 24) : Number(per),
+        numeros: own.filter((o) => o.numberId).map((o) => ({ numberId: o.numberId, min: Number(o.min) || 20, max: Number(o.max) || Number(o.min) || 60 })),
+      }),
     onSuccess: (r) => (toast.success(`Intervalo do WhatsApp: ${r.min} a ${r.max} minutos; até 1 mensagem automática por cliente a cada ${r.porCliente} h.`), void qc.invalidateQueries({ queryKey: ['automacoes', 'intervalo'] }), setOpen(false)),
     onError: (err) => toast.error(errorMessage(err)),
   })
   return (
     <>
-      <Button variant="outline" onClick={() => (setMin(String(q.data?.min ?? 2)), setMax(String(q.data?.max ?? 10)), setPer(String(q.data?.porCliente ?? 24)), setOpen(true))} title="Intervalo entre as mensagens de WhatsApp das automações">
+      <Button variant="outline" onClick={() => (setMin(String(q.data?.min ?? 2)), setMax(String(q.data?.max ?? 10)), setPer(String(q.data?.porCliente ?? 24)), setOwn((q.data?.numeros ?? []).map((n) => ({ numberId: n.numberId, min: String(n.min), max: String(n.max) }))), setOpen(true))} title="Intervalo entre as mensagens de WhatsApp das automações">
         <MessageCircleIcon /> WhatsApp: {q.data ? `${q.data.min}–${q.data.max} min` : '…'}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -223,6 +232,35 @@ function WaGapButton({ editable }: { editable: boolean }) {
               <Label htmlFor="gap-per">Por cliente: no máximo 1 WhatsApp automático a cada (horas)</Label>
               <Input id="gap-per" inputMode="numeric" value={per} onChange={(e) => setPer(e.target.value.replace(/\D/g, ''))} disabled={!editable} />
               <p className="text-xs text-muted-foreground">Soma todos os fluxos e a reativação: se o cliente acabou de receber de um fluxo, a mensagem do outro espera. 0 = sem limite.</p>
+            </div>
+            <div className="col-span-2 space-y-2 rounded-md border p-3">
+              <p className="text-sm font-medium">Números com regra própria (segundos)</p>
+              <p className="text-xs text-muted-foreground">Para o número que precisa ser mais rápido (ex.: o das pré-notas): vale só a faixa dele, em segundos, e a reativação não atrasa as outras mensagens dele.</p>
+              {own.map((o, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <select className="h-9 min-w-0 flex-1 rounded-md border bg-transparent px-2 text-sm" aria-label="Número" value={o.numberId} disabled={!editable} onChange={(e) => setOwn(own.map((x, j) => (j === i ? { ...x, numberId: e.target.value } : x)))}>
+                    <option value="">Escolha o número</option>
+                    {(opts.data?.numbers ?? []).map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Input className="w-20" inputMode="numeric" aria-label="Mínimo em segundos" placeholder="mín." value={o.min} disabled={!editable} onChange={(e) => setOwn(own.map((x, j) => (j === i ? { ...x, min: e.target.value.replace(/\D/g, '') } : x)))} />
+                  <Input className="w-20" inputMode="numeric" aria-label="Máximo em segundos" placeholder="máx." value={o.max} disabled={!editable} onChange={(e) => setOwn(own.map((x, j) => (j === i ? { ...x, max: e.target.value.replace(/\D/g, '') } : x)))} />
+                  <span className="text-xs text-muted-foreground">s</span>
+                  {editable && (
+                    <Button variant="ghost" size="sm" onClick={() => setOwn(own.filter((_, j) => j !== i))}>
+                      Tirar
+                    </Button>
+                  )}
+                </div>
+              ))}
+              {editable && (
+                <Button variant="outline" size="sm" onClick={() => setOwn([...own, { numberId: '', min: '20', max: '60' }])}>
+                  Adicionar número
+                </Button>
+              )}
             </div>
           </div>
           <DialogFooter>

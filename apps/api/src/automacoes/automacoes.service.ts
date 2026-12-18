@@ -1,4 +1,5 @@
 import { FilesService } from '../files/files.service'
+import { cleanNumberGaps } from './intervalo'
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import { leadRegion } from '../atendimento/br'
 import { AuditService } from '../audit/audit.service'
@@ -329,12 +330,22 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
   private readonly waNext = new Map<string, number>()
 
   async waGap(tenantId: string) {
-    const c = await this.settings.get<{ min?: number; max?: number; porCliente?: number }>(tenantId, WA_GAP_KEY, {})
+    const c = await this.settings.get<{ min?: number; max?: number; porCliente?: number; numeros?: unknown }>(tenantId, WA_GAP_KEY, {})
     const min = Number.isFinite(c.min) ? Math.min(60, Math.max(1, c.min!)) : 2
     const max = Number.isFinite(c.max) ? Math.min(120, Math.max(min, c.max!)) : Math.max(min, 10)
     // Um WhatsApp automático por cliente a cada X horas, somando os fluxos (padrão 24 h; 0 = sem limite).
     const porCliente = Number.isFinite(c.porCliente) ? Math.min(720, Math.max(0, Math.round(c.porCliente!))) : 24
-    return { min, max, porCliente }
+    return { min, max, porCliente, numeros: cleanNumberGaps(c.numeros) }
+  }
+
+  /**
+   * Espera (ms) até a próxima mensagem automática do número: a regra própria do número (segundos, ex.: o número das
+   * pré-notas) ou a geral (minutos). Sorteada na faixa, contra bloqueio.
+   */
+  async waGapMs(tenantId: string, numberId: string) {
+    const g = await this.waGap(tenantId)
+    const own = g.numeros.find((n) => n.numberId === numberId)
+    return own ? Math.round((own.min + Math.random() * (own.max - own.min)) * 1000) : Math.round((g.min + Math.random() * (g.max - g.min)) * 60_000)
   }
 
   /** Quando o número fica livre para a próxima mensagem automática (automações e reativação usam a mesma vez). */
@@ -359,21 +370,23 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       WHERE m."fromMe" AND m."sentAt" > now() - interval '3 hours' AND (m."sentByName" LIKE 'Automação%' OR m."sentByName" LIKE 'Reativação%')
       GROUP BY c."numberId", c."tenantId"`
     for (const r of rows) {
-      const gap = await this.waGap(r.tenantId)
-      const next = new Date(r.at).getTime() + Math.round((gap.min + Math.random() * (gap.max - gap.min)) * 60_000)
+      const next = new Date(r.at).getTime() + (await this.waGapMs(r.tenantId, r.numberId))
       if (next > (this.waNext.get(r.numberId) ?? 0)) this.waNext.set(r.numberId, next)
     }
   }
 
-  /** Segura o número até `until` (a reativação usa um intervalo maior que o das automações). */
-  waHold(numberId: string, until: number) {
+  /**
+   * Segura o número até `until` (a reativação usa um intervalo maior que o das automações). Número com regra própria
+   * (ex.: o das pré-notas) fica só com a regra dele: a reativação não atrasa as outras mensagens dele.
+   */
+  async waHold(tenantId: string, numberId: string, until: number) {
+    if ((await this.waGap(tenantId)).numeros.some((n) => n.numberId === numberId)) return
     if (until > (this.waNext.get(numberId) ?? 0)) this.waNext.set(numberId, until)
   }
 
   /** Marca que o número acabou de mandar uma mensagem automática: a próxima espera o intervalo (aleatório). */
   async waUsed(tenantId: string, numberId: string) {
-    const gap = await this.waGap(tenantId)
-    this.waNext.set(numberId, Date.now() + Math.round((gap.min + Math.random() * (gap.max - gap.min)) * 60_000))
+    this.waNext.set(numberId, Date.now() + (await this.waGapMs(tenantId, numberId)))
   }
 
   /** Coloca leads escolhidos (ex.: uma lista da reativação) num fluxo ligado. */
@@ -393,14 +406,18 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     return this.waGap(user.tenantId)
   }
 
-  async saveGap(user: AuthUser, d: { min: number; max: number; porCliente?: number }, ctx: RequestCtx) {
+  async saveGap(user: AuthUser, d: { min: number; max: number; porCliente?: number; numeros?: unknown }, ctx: RequestCtx) {
     this.assertCan(user, 'edit')
     const min = Math.min(60, Math.max(1, Math.round(d.min)))
     const max = Math.min(120, Math.max(min, Math.round(d.max)))
-    const porCliente = d.porCliente === undefined ? (await this.waGap(user.tenantId)).porCliente : Math.min(720, Math.max(0, Math.round(d.porCliente)))
-    await this.settings.set(user.tenantId, WA_GAP_KEY, { min, max, porCliente })
-    await this.audit.byUser(user, ctx, 'automacoes.intervalo_whatsapp', 'tenant_setting', WA_GAP_KEY, { min, max, porCliente })
-    return { min, max, porCliente }
+    const before = await this.waGap(user.tenantId)
+    const porCliente = d.porCliente === undefined ? before.porCliente : Math.min(720, Math.max(0, Math.round(d.porCliente)))
+    const numeros = d.numeros === undefined ? before.numeros : cleanNumberGaps(d.numeros)
+    await this.settings.set(user.tenantId, WA_GAP_KEY, { min, max, porCliente, numeros })
+    // A regra nova do número vale já: libera a espera antiga (ex.: 10 minutos que ainda faltavam).
+    for (const n of numeros) this.waNext.delete(n.numberId)
+    await this.audit.byUser(user, ctx, 'automacoes.intervalo_whatsapp', 'tenant_setting', WA_GAP_KEY, { min, max, porCliente, numeros })
+    return { min, max, porCliente, numeros }
   }
 
   async options(user: AuthUser) {
@@ -893,8 +910,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       if (s.imageId && !image) await this.log(run, s.id, 'aviso', 'A imagem escolhida foi apagada da biblioteca: enviado só o texto.')
       const sent = await this.chat.sendAutomatic(number, phone, text, `Automação: ${a.name}`.slice(0, 120), { leadId: run.leadId, recordId, name: lead.name }, image ?? undefined)
       if (!sent) return 'tentar_depois'
-      const gap = await this.waGap(run.tenantId)
-      this.waNext.set(number.id, Date.now() + Math.round((gap.min + Math.random() * (gap.max - gap.min)) * 60_000))
+      this.waNext.set(number.id, Date.now() + (await this.waGapMs(run.tenantId, number.id)))
     } catch (err) {
       return void (await this.log(run, s.id, 'erro', `WhatsApp não enviado: ${(err as Error).message}`)), 'ok'
     }
