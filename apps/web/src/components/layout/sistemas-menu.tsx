@@ -1,5 +1,6 @@
 import {
   BarChart3Icon,
+  BoxesIcon,
   BrainCircuitIcon,
   CheckIcon,
   ChevronsUpDownIcon,
@@ -30,6 +31,7 @@ export const SISTEMA_ICONES: Record<string, LucideIcon> = {
   ecommerce: ShoppingCartIcon,
   marketplaces: StoreIcon,
   compras: PackageSearchIcon,
+  kits: BoxesIcon,
   fretes: TruckIcon,
   admin: SettingsIcon,
 }

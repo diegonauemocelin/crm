@@ -21,6 +21,7 @@ export const SISTEMAS: SistemaDef[] = [
   { id: 'ecommerce', nome: 'Loja Virtual', descricao: 'Catálogo, carrinhos abandonados e SEO dos produtos.', grupos: ['Loja Virtual'] },
   { id: 'marketplaces', nome: 'Marketplaces', descricao: 'Mercado Livre Ads e o Assistente das perguntas.', grupos: ['Marketplaces'] },
   { id: 'compras', nome: 'Compras', descricao: 'Fornecedores, tabelas de peças, busca da peça e cotação pelo WhatsApp.', grupos: ['Compras'] },
+  { id: 'kits', nome: 'Kits e Combos', descricao: 'Kits sugeridos pelas vendas e pela máquina, montagem, desconto progressivo e cadastro na Magazord e na Shopify.', grupos: ['Kits e Combos'] },
   { id: 'fretes', nome: 'Logística e Fretes', descricao: 'Cotação de frete, tabelas das transportadoras, CT-e, faturas e conciliação.', grupos: ['Logística e Fretes'] },
   { id: 'admin', nome: 'Administração', descricao: 'Configurações, usuários, perfis e auditoria.', grupos: ['Administração'] },
 ]

@@ -1,4 +1,5 @@
 import {
+  BoxesIcon,
   ShieldAlertIcon,
   TractorIcon,
   ActivityIcon,
@@ -136,6 +137,10 @@ export const NAVIGATION: NavGroup[] = [
   {
     title: 'Compras',
     items: [{ title: 'Cotar peças', to: '/compras', icon: ShoppingBagIcon, module: 'compras' }],
+  },
+  {
+    title: 'Kits e Combos',
+    items: [{ title: 'Kits e Combos', to: '/kits', icon: BoxesIcon, module: 'kits' }],
   },
   {
     title: 'Clientes',

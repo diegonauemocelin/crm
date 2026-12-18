@@ -274,7 +274,25 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   /** Alteração na Magazord (PATCH), com a mesma autenticação e o mesmo cuidado com o limite de requisições. */
-  private async send<T>(s: MagazordSettings, method: 'PATCH' | 'PUT', path: string, body: unknown, attempt = 0): Promise<T> {
+  /** Para outros módulos (Kits e Combos): consulta (GET) na API da Magazord com a integração da empresa. */
+  async apiGet<T>(tenantId: string, path: string, params: Record<string, string | number> = {}): Promise<T> {
+    const s = await this.config(tenantId)
+    if (!s.enabled) throw new MagazordError('Ligue a integração com a Magazord em Configurações › Loja virtual (Magazord).')
+    return this.get<T>(s, path, params)
+  }
+
+  /** Para outros módulos (Kits e Combos): cadastro (POST/PUT/PATCH) na API da Magazord; devolve também a loja (storeId). */
+  async apiSend<T>(tenantId: string, method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown): Promise<T> {
+    const s = await this.config(tenantId)
+    if (!s.enabled) throw new MagazordError('Ligue a integração com a Magazord em Configurações › Loja virtual (Magazord).')
+    return this.send<T>(s, method, path, body)
+  }
+
+  async storeIdOf(tenantId: string) {
+    return (await this.config(tenantId)).storeId || 1
+  }
+
+  private async send<T>(s: MagazordSettings, method: 'PATCH' | 'PUT' | 'POST', path: string, body: unknown, attempt = 0): Promise<T> {
     const base = cleanBaseUrl(s.baseUrl)
     if (!base || !s.tokenEnc || !s.passwordEnc) throw new MagazordError('Integração sem endereço, token ou senha.')
     const auth = Buffer.from(`${decrypt(s.tokenEnc)}:${decrypt(s.passwordEnc)}`).toString('base64')
@@ -284,8 +302,12 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
       return this.send(s, method, path, body, attempt + 1)
     }
     const out = (await res.json().catch(() => null)) as { status?: string; data?: T; message?: string; errors?: unknown } | null
-    if (res.status === 401 || res.status === 403) throw new MagazordError('A Magazord recusou o token/senha ou o usuário não tem permissão para alterar produtos.')
-    if (!res.ok || out?.status === 'error') throw new MagazordError(`Magazord respondeu ${res.status}${out?.message ? `: ${out.message}` : ''}`)
+    if (res.status === 401 || res.status === 403) throw new MagazordError('A Magazord recusou o token/senha ou o usuário não tem permissão para alterar ou cadastrar produtos (libere a escrita no usuário WebService).')
+    if (!res.ok || out?.status === 'error') {
+      // Erros de validação (cadastro): junta os campos recusados na mensagem.
+      const errs = out?.errors ? ` ${JSON.stringify(out.errors).slice(0, 400)}` : ''
+      throw new MagazordError(`Magazord respondeu ${res.status}${out?.message ? `: ${out.message}` : ''}${errs}`)
+    }
     await new Promise((r) => setTimeout(r, 250))
     return out?.data as T
   }

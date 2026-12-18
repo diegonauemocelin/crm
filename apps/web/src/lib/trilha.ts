@@ -505,6 +505,45 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'kits',
+    title: 'Kits e Combos',
+    module: 'kits',
+    routes: ['/kits'],
+    purpose: 'Vender mais em kit: o CRM sugere kits pelas vendas e pela máquina, você aprova ou monta à mão, e o kit vai sozinho para a loja Brasil (Magazord) e a internacional (Shopify).',
+    howItWorks: 'A análise lê 2 anos de pedidos da loja e de notas de venda: peças que saem juntas viram sugestão de kit, e o cadastro das peças (nome, aplicação e "usado em") monta kits por máquina (filtros, manutenção, revisão de motor, componentes de bomba). O preço é a soma do cadastro com o desconto progressivo que a empresa define. Aprovado, o kit é cadastrado na Magazord como produto do tipo Kit (com os itens, o preço automático e a capa) e, se escolhido, na Shopify em espanhol.',
+    lessons: [
+      {
+        id: 'kits.sugestoes',
+        title: 'Aprovar sugestões',
+        steps: [
+          'Na aba Sugestões, clique em Analisar vendas (leva alguns minutos).',
+          'Filtre pelo tipo de kit ou pela marca da máquina.',
+          'Abra o kit para conferir as peças, o desconto e as lojas, ou marque vários e aprove de uma vez.',
+        ],
+      },
+      {
+        id: 'kits.montar',
+        title: 'Montar um kit à mão',
+        steps: [
+          'Na aba Montar kit, digite o SKU, a referência ou o nome do produto e clique nos produtos para juntar ao kit.',
+          'Ajuste as quantidades, dê o nome e escolha as lojas; clique em Criar kit.',
+          'Na aba Aprovados, abra o kit: monte a capa com as fotos das peças e peça os textos à IA (português e espanhol).',
+        ],
+        tip: 'As fotos vêm da Magazord: a capa é a primeira foto do kit; as outras são as das peças.',
+      },
+      {
+        id: 'kits.lojas',
+        title: 'Cadastro nas lojas',
+        steps: [
+          'Na aba Cadastro nas lojas, carregue as opções da Magazord e escolha a marca, a categoria, a derivação e a tabela de preço do kit.',
+          'Os kits aprovados vão sozinhos a cada 10 minutos (ou clique em Cadastrar agora).',
+          'O painel mostra o que foi cadastrado em cada loja, quando e, se der erro, o motivo.',
+        ],
+        tip: 'Por segurança o kit nasce desativado na Magazord: confira na loja e ative.',
+      },
+    ],
+  },
+  {
     key: 'fretes-painel',
     title: 'Painel de fretes',
     module: 'fretes_painel',
