@@ -2,6 +2,33 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.53",
+      "date": "2026-12-18",
+      "title": "Kits pelas vendas da Magazord e fotos do kit na loja",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Kits e Combos: a análise das vendas usa os pedidos pagos da Magazord ligados ao catálogo da loja (pelo código e pelo SKU da derivação). Antes as sugestões eram descartadas e a análise mostrava 0 kits novos. Peças sem cadastro na Tcar também entram (nome, marca, preço e estoque da loja), e basta o par sair junto 2 vezes."
+        },
+        {
+          "type": "melhoria",
+          "text": "Kits e Combos: a barra da análise mostra quantos produtos da loja e da Tcar foram lidos, os pares comprados juntos e as sugestões montadas."
+        },
+        {
+          "type": "melhoria",
+          "text": "Kits e Combos: no cadastro na Magazord vão a capa (montagem com as peças) como foto principal e, depois, a foto de cada peça do kit; sem capa montada, o CRM monta sozinho. Na Shopify também."
+        },
+        {
+          "type": "correcao",
+          "text": "Kits e Combos: o download das fotos para a capa tenta de novo e, se falhar, o aviso diz o motivo (ex.: HTTP 403)."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação de frete: o menu Imprimir ficou mais largo, sem as opções encostadas uma na outra."
+        }
+      ]
+    },
+    {
       "version": "3.1.52",
       "date": "2026-12-18",
       "title": "Tributos no carrinho, etiqueta para o local de entrega, rastreio dos Correios e CT-e fora dos painéis",
