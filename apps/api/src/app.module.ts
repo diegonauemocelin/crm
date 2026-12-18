@@ -35,6 +35,7 @@ import { FrotaModule } from './frota/frota.module'
 import { ReativacaoModule } from './reativacao/reativacao.module'
 import { ComprasModule } from './compras/compras.module'
 import { KitsModule } from './kits/kits.module'
+import { LojaTributosModule } from './loja-tributos/loja-tributos.module'
 import { GarantiaModule } from './garantia/garantia.module'
 import { BiModule } from './bi/bi.module'
 import { AnalisesModule } from './analises/analises.module'
@@ -116,6 +117,7 @@ import { UsersService } from './users/users.service'
     ReativacaoModule,
     ComprasModule,
     KitsModule,
+    LojaTributosModule,
     GarantiaModule,
     WebPushModule,
     MerchantModule,

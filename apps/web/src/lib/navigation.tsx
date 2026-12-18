@@ -155,6 +155,7 @@ export const NAVIGATION: NavGroup[] = [
       { title: 'Carrinhos abandonados', to: '/carrinhos', icon: ShoppingCartIcon, module: 'carrinhos' },
       { title: 'SEO dos produtos', to: '/seo-ecommerce', icon: SearchCheckIcon, module: 'seo_ecommerce' },
       { title: 'Concorrentes', to: '/concorrentes-ecommerce', icon: ScaleIcon, module: 'concorrentes_ecommerce' },
+      { title: 'Tributos na loja', to: '/tributos-loja', icon: ReceiptIcon, module: 'catalogo' },
     ],
   },
   {
