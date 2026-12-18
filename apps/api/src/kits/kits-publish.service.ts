@@ -11,7 +11,7 @@ import { aiWrite } from '../prospeccao/ia'
 import { SettingsService } from '../settings/settings.service'
 import { ShopifyService } from '../shopify/shopify.service'
 import { kitPricing } from './kits'
-import { KitsService, type StoredItem } from './kits.service'
+import { fetchImage, KitsService, type StoredItem } from './kits.service'
 import { cleanPublishConfig, kitDescriptionHtml, kitSku, parseKitTexts, type PublishConfig, PUBLISH_KEY, textsPrompt } from './publicacao'
 
 const TICK_MS = 10 * 60_000
@@ -210,17 +210,30 @@ export class KitsPublishService implements OnApplicationBootstrap, OnModuleDestr
       await step('itens', () => this.magazord.apiSend(tenantId, 'POST', `/v2/site/kit/${encodeURIComponent(sku)}/itens`, [{ codigoKit: sku, itens: items.map((i, n) => ({ codigo: i.sku ?? i.code, quantidade: i.quantity, principal: n === 0 })) }]))
       // 4) Preço automático do kit (soma das peças) com o desconto do kit.
       await step('preco', () => this.magazord.apiSend(tenantId, 'POST', '/v1/preco', [{ produto: sku, tabelaPreco: cfg.tabelaPrecoId, kitSetup: { precoKitAutomatico: true, descontoKit: pricing.pct || 0, persistir: true } }]))
-      // 5) Foto de capa (montagem com as peças), se já montada.
-      if (k.coverFileId) {
-        await step('capa', async () => {
-          const f = await this.prisma.fileAsset.findUnique({ where: { id: k.coverFileId! } })
-          if (!f) return
-          const { content } = await this.kitsFile(k.coverFileId!)
-          const media = await this.magazord.apiSend<{ id?: string | number }>(tenantId, 'POST', '/v2/site/midia/upload', { tipo: 1, plataforma: 1, tipoMidia: 1, midiaFile: content.toString('base64'), nomeArquivo: `${sku.toLowerCase()}-capa.jpg` })
-          if (!media?.id) throw new Error('A Magazord não devolveu o id da foto de capa.')
-          await this.magazord.apiSend(tenantId, 'POST', `/v2/site/produto/${encodeURIComponent(sku)}/derivacao/${encodeURIComponent(sku)}/midia`, { midiaId: [Number(media.id)] })
-        })
-      }
+      // 5) Fotos: a capa (montagem com as peças, feita agora se ainda não existe) como principal e, depois, a foto de
+      // cada peça do kit (baixada da Magazord e enviada de novo, ligada à derivação do kit).
+      await step('fotos', async () => {
+        let coverId = k.coverFileId
+        if (!coverId) coverId = await this.kits.makeCover(tenantId, k.id).then((c) => c.coverFileId, () => null)
+        const files: { buf: Buffer; name: string }[] = []
+        if (coverId && !steps.has('capa') && (await this.prisma.fileAsset.findUnique({ where: { id: coverId } }))) files.push({ buf: (await this.kitsFile(coverId)).content, name: `${sku.toLowerCase()}-capa.jpg` })
+        const seen = new Set<string>()
+        for (const [n, i] of items.entries()) {
+          if (!i.image || seen.has(i.image)) continue
+          seen.add(i.image)
+          const got = await fetchImage(i.image)
+          if (got.buf) files.push({ buf: got.buf, name: `${sku.toLowerCase()}-peca-${n + 1}.${/\.png(\?|$)/i.test(i.image) ? 'png' : 'jpg'}` })
+          else this.logger.warn(`Kit ${k.code}: foto da peça ${i.code} não baixou (${got.why})`)
+        }
+        const ids: number[] = []
+        for (const f of files) {
+          const media = await this.magazord.apiSend<{ id?: string | number }>(tenantId, 'POST', '/v2/site/midia/upload', { tipo: 1, plataforma: 1, tipoMidia: 1, midiaFile: f.buf.toString('base64'), nomeArquivo: f.name })
+          if (!media?.id) throw new Error(`A Magazord não devolveu o id da foto ${f.name}.`)
+          ids.push(Number(media.id))
+        }
+        // Na ordem: capa primeiro (principal), depois as peças.
+        if (ids.length) await this.magazord.apiSend(tenantId, 'POST', `/v2/site/produto/${encodeURIComponent(sku)}/derivacao/${encodeURIComponent(sku)}/midia`, { midiaId: ids })
+      })
       await save({ mzStatus: 'CADASTRADO', mzAt: new Date(), mzError: null })
       return true
     } catch (e) {
@@ -254,7 +267,8 @@ export class KitsPublishService implements OnApplicationBootstrap, OnModuleDestr
     }
     try {
       const base = env.appUrl.replace(/\/$/, '')
-      const images = [...(k.coverFileId ? [`${base}/api/files/public/${k.coverFileId}`] : []), ...items.map((i) => i.image).filter((x): x is string => !!x)]
+      const coverId = k.coverFileId ?? (await this.kits.makeCover(tenantId, k.id).then((c) => c.coverFileId, () => null))
+      const images = [...(coverId ? [`${base}/api/files/public/${coverId}`] : []), ...items.map((i) => i.image).filter((x): x is string => !!x)]
       const r = await this.shopify.upsertKit(tenantId, {
         productId: k.shopifyId,
         sku: k.mzCode ?? kitSku(cfg.codePrefix, k.code),

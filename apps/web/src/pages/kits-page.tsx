@@ -92,7 +92,7 @@ function Kits() {
   const { can } = useAuth()
   const overview = useQuery({
     queryKey: ['kits', 'resumo'],
-    queryFn: () => api.get<{ counts: Record<string, number>; analysis: { at: string; by: string; baskets: number; created: number; updated: number } | null; job: { running: boolean; step: string | null; error: string | null } }>('/kits/resumo'),
+    queryFn: () => api.get<{ counts: Record<string, number>; analysis: { at: string; by: string; baskets: number; created: number; updated: number; products?: number; tcarProducts?: number; storeProducts?: number; pairs?: number; suggestions?: number; outOfStore?: number } | null; job: { running: boolean; step: string | null; error: string | null } }>('/kits/resumo'),
     refetchInterval: (q) => (q.state.data?.job.running ? 3000 : false),
   })
   const c = overview.data?.counts ?? {}
@@ -139,7 +139,7 @@ function Kits() {
   )
 }
 
-function AnalysisBar({ data }: { data?: { analysis: { at: string; by: string; baskets: number; created: number; updated: number } | null; job: { running: boolean; step: string | null; error: string | null } } }) {
+function AnalysisBar({ data }: { data?: { analysis: { at: string; by: string; baskets: number; created: number; updated: number; products?: number; tcarProducts?: number; storeProducts?: number; pairs?: number; suggestions?: number; outOfStore?: number } | null; job: { running: boolean; step: string | null; error: string | null } } }) {
   const { can } = useAuth()
   const qc = useQueryClient()
   const run = useMutation({
@@ -163,7 +163,13 @@ function AnalysisBar({ data }: { data?: { analysis: { at: string; by: string; ba
             <span className="text-destructive">A análise falhou: {job.error}</span>
           ) : data?.analysis ? (
             <span className="text-muted-foreground">
-              Última análise {formatDateTime(data.analysis.at)} por {data.analysis.by}: {data.analysis.baskets.toLocaleString('pt-BR')} pedidos e notas de 2 anos, {data.analysis.created} kits novos.
+              Última análise {formatDateTime(data.analysis.at)} por {data.analysis.by}: {data.analysis.baskets.toLocaleString('pt-BR')} pedidos pagos da Magazord em 2 anos, {data.analysis.created} kits novos.
+              {data.analysis.suggestions !== undefined && (
+                <span className="block text-xs">
+                  {data.analysis.storeProducts?.toLocaleString('pt-BR')} produtos da loja, {data.analysis.tcarProducts?.toLocaleString('pt-BR')} do cadastro da Tcar, {data.analysis.pairs?.toLocaleString('pt-BR')} pares comprados juntos 2+ vezes, {data.analysis.suggestions} sugestões montadas
+                  {data.analysis.outOfStore ? ` (${data.analysis.outOfStore} sem pelo menos 2 peças na loja)` : ''}, {data.analysis.updated} atualizadas.
+                </span>
+              )}
             </span>
           ) : (
             <span className="text-muted-foreground">Ainda sem análise: clique em "Analisar vendas" para o CRM sugerir os kits pelas vendas e pelas máquinas.</span>
@@ -507,7 +513,7 @@ function KitDialog({ kit, onClose }: { kit: Kit; onClose: () => void }) {
               <div className="flex size-40 items-center justify-center rounded border text-center text-xs text-muted-foreground">Sem capa</div>
             )}
             <div className="flex-1 space-y-2 text-sm text-muted-foreground">
-              <p>A capa é uma montagem com as fotos das peças (da Magazord) e o nome do kit: é a primeira foto do kit na loja. As outras fotos são as das peças, que a Magazord liga ao kit sozinha.</p>
+              <p>A capa é uma montagem com as fotos das peças (da Magazord) e o nome do kit: é a primeira foto do kit na loja. Depois dela vão as fotos de cada peça do kit. Se não montar aqui, o CRM monta sozinho no cadastro.</p>
               {editable && (
                 <Button size="sm" variant="outline" disabled={cover.isPending || itemsChanged} onClick={() => cover.mutate()} title={itemsChanged ? 'Salve as peças antes' : undefined}>
                   {cover.isPending ? <Loader2Icon className="animate-spin" /> : <ImageIcon />} {k.coverFileId ? 'Montar a capa de novo' : 'Montar a capa'}
@@ -1053,7 +1059,7 @@ function Complements() {
   })
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">O que mais sai junto com cada peça (pedidos da loja e notas de venda dos últimos 2 anos). Serve para o "compre junto" do site e para os vendedores oferecerem no atendimento.</p>
+      <p className="text-sm text-muted-foreground">O que mais sai junto com cada peça (pedidos pagos da Magazord nos últimos 2 anos). Serve para o "compre junto" do site e para os vendedores oferecerem no atendimento.</p>
       <div className="relative max-w-xl">
         <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input className="pl-8" placeholder="SKU, referência ou nome da peça" value={term} onChange={(e) => (setTerm(e.target.value), setCode(''))} />

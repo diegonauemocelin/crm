@@ -14,7 +14,7 @@ type Action = 'view' | 'create' | 'edit' | 'delete' | 'export'
 const TIERS_KEY = 'kits.descontos'
 const COMPLEMENTS_KEY = 'kits.complementares'
 const ANALYSIS_KEY = 'kits.analise'
-/** Período de vendas analisado (pedidos da loja e notas de venda). */
+/** Período de vendas analisado (pedidos pagos da loja na Magazord). */
 const SALES_DAYS = 730
 const PAGE = 30
 
@@ -122,7 +122,7 @@ export class KitsService {
     this.assertCan(user, 'create')
     const cur = this.running.get(user.tenantId)
     if (cur && !cur.error) return { started: false, step: cur.step }
-    const job = { step: 'Lendo as vendas…', startedAt: Date.now() } as { step: string; startedAt: number; error?: string }
+    const job = { step: 'Lendo as vendas da Magazord…', startedAt: Date.now() } as { step: string; startedAt: number; error?: string }
     this.running.set(user.tenantId, job)
     void this.analyze(user.tenantId, user.name, job).then(
       () => this.running.delete(user.tenantId),
@@ -136,34 +136,44 @@ export class KitsService {
 
   private async analyze(tenantId: string, by: string, job: { step: string }) {
     const since = new Date(Date.now() - SALES_DAYS * 86_400_000)
-    // Cestas: cada pedido da loja (SKU dos itens) e cada nota de venda (código dos itens).
+    // Cestas: cada pedido pago da loja na Magazord (SKU dos itens), a pedido do usuário (só as vendas da Magazord).
     const orderRows = await this.prisma.$queryRaw<{ orderId: string; sku: string }[]>`
       SELECT i."orderId", i.sku FROM "ecommerce_order_items" i JOIN "ecommerce_orders" o ON o.id = i."orderId"
       WHERE i."tenantId" = ${tenantId}::uuid AND i.sku IS NOT NULL AND o."orderedAt" >= ${since} AND o."statusGroup" = 'pago'`
     const baskets = new Map<string, string[]>()
     for (const r of orderRows) baskets.set(`o${r.orderId}`, [...(baskets.get(`o${r.orderId}`) ?? []), r.sku])
-    job.step = 'Lendo as notas de venda…'
-    const nfRows = await this.prisma.$queryRaw<{ id: string; codes: string[] }[]>`
-      SELECT n.id, array_agg(it->>'code') AS codes FROM "freight_nfes" n, jsonb_array_elements(COALESCE(n.items, '[]'::jsonb)) it
-      WHERE n."tenantId" = ${tenantId}::uuid AND n.status <> 'CANCELADA' AND n."issuedAt" >= ${since} AND jsonb_typeof(n.items) = 'array'
-      GROUP BY n.id`
-    for (const r of nfRows) baskets.set(`n${r.id}`, (r.codes ?? []).filter(Boolean))
-    const sold = new Map<string, number>()
-    for (const b of baskets.values()) for (const c of new Set(b.map(codeKey))) sold.set(c, (sold.get(c) ?? 0) + 1)
 
     job.step = 'Lendo o cadastro das peças…'
     const tcar = await this.prisma.tcarProduct.findMany({
       where: { tenantId },
       select: { code: true, name: true, brand: true, application: true, usedIn: true, groupName: true, subgroupName: true, stock: true, price: true },
     })
-    const catalog = await this.catalogByCodes(
-      tenantId,
-      tcar.map((t) => t.code),
-    )
+    // Catálogo inteiro da loja (Magazord), pelo código e pelo SKU da derivação: os pedidos da loja trazem o SKU e as
+    // notas o código do ERP; peça sem cadastro na Tcar também entra (nome, marca, preço e estoque da loja).
+    const storeRows = await this.prisma.$queryRaw<(CatalogRow & { price: Prisma.Decimal | null })[]>`
+      SELECT "code", "externalId", "name", "brand", "price", "stock", "image", "url" FROM "store_products" WHERE "tenantId" = ${tenantId}::uuid AND "active"`
+    const catalog = new Map<string, CatalogRow>()
+    for (const r of storeRows) {
+      const row = { ...r, price: r.price === null ? null : Number(r.price) }
+      if (codeKey(r.code)) catalog.set(codeKey(r.code), row)
+    }
+    for (const r of storeRows) {
+      const k = codeKey(r.externalId)
+      if (k && !catalog.has(k)) catalog.set(k, { ...r, price: r.price === null ? null : Number(r.price) })
+    }
+    // Cada código das cestas vira o código da loja (SKU da derivação → código do produto), para contar junto.
+    const canon = (v: string) => {
+      const k = codeKey(v)
+      const c = catalog.get(k)
+      return c ? codeKey(c.code) : k
+    }
+    for (const [id, b] of baskets) baskets.set(id, b.map(canon).filter(Boolean))
+    const sold = new Map<string, number>()
+    for (const b of baskets.values()) for (const c of new Set(b)) sold.set(c, (sold.get(c) ?? 0) + 1)
     const products = new Map<string, KitProduct>()
     for (const t of tcar) {
-      const k = codeKey(t.code)
-      const c = catalog.get(k)
+      const c = catalog.get(codeKey(t.code))
+      const k = c ? codeKey(c.code) : codeKey(t.code)
       products.set(k, {
         code: c?.code ?? t.code,
         name: c?.name ?? t.name,
@@ -174,19 +184,27 @@ export class KitsService {
         sold: sold.get(k) ?? 0,
       })
     }
+    for (const [k, c] of catalog) {
+      if (products.has(k) || products.has(codeKey(c.code))) continue
+      products.set(codeKey(c.code), { code: c.code, name: c.name, brand: c.brand, application: null, price: c.price, stock: c.stock, sold: sold.get(codeKey(c.code)) ?? 0 })
+    }
 
     job.step = 'Montando as sugestões…'
     const pairs = pairCounts([...baskets.values()])
-    const suggestions: KitSuggestion[] = [...boughtTogetherKits(pairs, products, { minTimes: 3, limit: 300 }), ...machineKits([...products.values()]).slice(0, 600)]
+    const suggestions: KitSuggestion[] = [...boughtTogetherKits(pairs, products, { minTimes: 2, limit: 300 }), ...machineKits([...products.values()]).slice(0, 600)]
     // Só peças que estão na loja (kit vai para a Magazord); guarda SKU, foto e link.
     let created = 0
     let updated = 0
+    let outOfStore = 0
     for (const s of suggestions) {
       const items: StoredItem[] = s.items.map((i) => {
         const c = catalog.get(codeKey(i.code))
         return { ...i, sku: c?.code ?? null, image: c?.image ?? null, url: c?.url ?? null }
       })
-      if (items.filter((i) => i.sku).length < 2) continue
+      if (items.filter((i) => i.sku).length < 2) {
+        outOfStore++
+        continue
+      }
       const data = { name: s.name, machineBrand: s.machineBrand, machineModel: s.machineModel, items: items as unknown as Prisma.InputJsonValue, score: s.score }
       const before = await this.prisma.kit.findUnique({ where: { tenantId_key: { tenantId, key: s.key } }, select: { status: true } })
       if (!before) {
@@ -202,7 +220,19 @@ export class KitsService {
     const comp = complements(pairs, { minTimes: 2, max: 8 })
     const top = [...comp.entries()].sort((a, b) => (sold.get(b[0]) ?? 0) - (sold.get(a[0]) ?? 0)).slice(0, 4000)
     await this.settings.set(tenantId, COMPLEMENTS_KEY, { at: new Date().toISOString(), map: Object.fromEntries(top) })
-    await this.settings.set(tenantId, ANALYSIS_KEY, { at: new Date().toISOString(), by, baskets: baskets.size, products: products.size, created, updated })
+    await this.settings.set(tenantId, ANALYSIS_KEY, {
+      at: new Date().toISOString(),
+      by,
+      baskets: baskets.size,
+      products: products.size,
+      tcarProducts: tcar.length,
+      storeProducts: storeRows.length,
+      pairs: [...pairs.values()].filter((n) => n >= 2).length,
+      suggestions: suggestions.length,
+      outOfStore,
+      created,
+      updated,
+    })
   }
 
   // ─────────── Kits ───────────
@@ -370,20 +400,25 @@ export class KitsService {
 
   /**
    * Monta a capa do kit: as fotos das peças (da Magazord) lado a lado num quadro branco 1200×1200, com o nome do
-   * kit embaixo. Fica pública (as lojas buscam pela URL) e vira a primeira foto do kit; as outras fotos são as das
-   * peças, que a Magazord liga ao kit sozinha.
+   * kit embaixo. Fica pública (as lojas buscam pela URL) e vira a foto principal do kit; depois dela vão as fotos de
+   * cada peça.
    */
   async buildCover(user: AuthUser, id: string) {
     this.assertCan(user, 'edit')
-    const k = await this.prisma.kit.findFirst({ where: { id, tenantId: user.tenantId } })
+    return this.makeCover(user.tenantId, id)
+  }
+
+  /** Capa do kit (também no cadastro automático, quando o kit ainda não tem capa). */
+  async makeCover(tenantId: string, id: string) {
+    const k = await this.prisma.kit.findFirst({ where: { id, tenantId } })
     if (!k) throw new NotFoundException('Kit não encontrado.')
     const items = ((Array.isArray(k.items) ? k.items : []) as unknown as StoredItem[]).filter((i) => i.image).slice(0, 9)
     if (items.length < 2) throw new BadRequestException('Menos de 2 peças com foto na Magazord: não dá para montar a capa.')
     const buffer = await coverImage(
       items.map((i) => i.image!),
-      k.name,
+      k.title || k.name,
     )
-    const asset = await this.files.saveBuffer(user.tenantId, 'kit-capa', buffer, 'image/jpeg', 'jpg')
+    const asset = await this.files.saveBuffer(tenantId, 'kit-capa', buffer, 'image/jpeg', 'jpg')
     await this.prisma.fileAsset.update({ where: { id: asset.id }, data: { isPublic: true } })
     await this.prisma.kit.update({ where: { id }, data: { coverFileId: asset.id } })
     return { coverFileId: asset.id }
@@ -460,25 +495,51 @@ export class KitsService {
 
 export const cleanStores = (v: string[] | undefined) => [...new Set((v ?? []).filter((s) => s === 'MAGAZORD' || s === 'SHOPIFY'))]
 
-/** Baixa a foto (só http/https, até 8 MB, 10 s). */
-async function fetchImage(url: string): Promise<Buffer | null> {
-  if (!/^https?:\/\//i.test(url)) return null
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'follow' })
-    if (!res.ok) return null
-    const len = Number(res.headers.get('content-length') ?? 0)
-    if (len > 8 * 1024 * 1024) return null
-    const buf = Buffer.from(await res.arrayBuffer())
-    return buf.length > 8 * 1024 * 1024 ? null : buf
-  } catch {
-    return null
+/** Baixa a foto (só http/https, até 8 MB): com cabeçalho de navegador, duas tentativas; o motivo da falha volta junto. */
+export async function fetchImage(url: string): Promise<{ buf: Buffer | null; why: string | null }> {
+  if (!/^https?:\/\//i.test(url)) return { buf: null, why: `endereço inválido (${url.slice(0, 80)})` }
+  let why = ''
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(20_000),
+        redirect: 'follow',
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; CRM)', Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8' },
+      })
+      if (!res.ok) {
+        why = `HTTP ${res.status}`
+        continue
+      }
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length > 8 * 1024 * 1024) return { buf: null, why: 'foto acima de 8 MB' }
+      return { buf, why: null }
+    } catch (e) {
+      const c = (e as { cause?: { code?: string } }).cause?.code
+      why = c ?? (e as Error).message
+    }
   }
+  return { buf: null, why: why || 'sem resposta' }
 }
 
 /** Quadro branco 1200×1200: as fotos em grade (2 a 9), centralizadas, e o nome do kit numa faixa embaixo. */
 export async function coverImage(urls: string[], title: string): Promise<Buffer> {
-  const imgs = (await Promise.all(urls.map(fetchImage))).filter((b): b is Buffer => !!b)
-  if (imgs.length < 2) throw new BadRequestException('Não consegui baixar as fotos das peças na Magazord para montar a capa.')
+  const got = await Promise.all(urls.map(fetchImage))
+  // Foto que o sharp não abre (formato estranho) também fica de fora.
+  const imgs: Buffer[] = []
+  const fails: string[] = []
+  for (const [i, g] of got.entries()) {
+    if (!g.buf) {
+      fails.push(g.why ?? 'falhou')
+      continue
+    }
+    const ok = await sharp(g.buf)
+      .metadata()
+      .then(() => true)
+      .catch(() => false)
+    if (ok) imgs.push(g.buf)
+    else fails.push(`formato não reconhecido (${urls[i]!.split('/').pop()?.slice(0, 40)})`)
+  }
+  if (imgs.length < 2) throw new BadRequestException(`Não consegui baixar as fotos das peças na Magazord para montar a capa: ${imgs.length} de ${urls.length} fotos (${[...new Set(fails)].join('; ').slice(0, 300)}).`)
   const SIZE = 1200
   const BAND = 150
   const cols = imgs.length <= 2 ? 2 : imgs.length <= 4 ? 2 : 3

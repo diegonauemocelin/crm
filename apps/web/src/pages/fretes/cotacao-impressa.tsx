@@ -98,7 +98,7 @@ export function PrintQuoteButton({ id, size }: { id: string; size?: 'sm' | 'defa
           <PrinterIcon aria-hidden /> Imprimir
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="w-72">
         <DropdownMenuItem onSelect={() => printQuote(id)}>Cotação completa (uso interno)</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => printQuote(id, true)}>Para o cliente (só o valor a cobrar)</DropdownMenuItem>
       </DropdownMenuContent>
