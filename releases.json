@@ -2,6 +2,29 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.49",
+      "date": "2026-12-18",
+      "title": "Kits e Combos, tributos na loja e vendedor no rastreamento e nas cotações",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Kits e Combos (novo sistema): o CRM sugere kits pelas vendas (peças compradas juntas) e pela máquina (filtros, manutenção, revisão de motor, componentes de bomba), monta kits à mão com os produtos da Magazord (busca por SKU, referência ou nome, com as fotos), cria a foto de capa com as peças, escreve título e descrição com IA (português e espanhol) e cadastra o kit aprovado na Magazord (produto do tipo Kit, com os itens e o preço automático) e na loja internacional (Shopify). O painel mostra o que foi cadastrado em cada loja."
+        },
+        {
+          "type": "novo",
+          "text": "Kits e Combos: desconto progressivo definido pela empresa, \"compre junto\" de cada peça e listas para anúncios (kits aprovados e compre junto)."
+        },
+        {
+          "type": "novo",
+          "text": "Loja virtual › Tributos na loja: CBS e IBS incluídos no preço, com aviso na vitrine e quadro na página do produto da Magazord. O script é colado uma vez na loja e só começa a aparecer na data de início (01/01/2027), pela data do CRM; antes dá para conferir com ?tributos=teste no endereço."
+        },
+        {
+          "type": "novo",
+          "text": "Rastreamento e histórico de cotações com filtro por vendedor. O perfil com alcance \"Próprios\" vê só os pedidos e as cotações dele. Na cotação de venda, o vendedor é escolhido ou lido do print do orçamento; o histórico também separa compra e venda, e o setor de compras vê só as cotações de compra."
+        }
+      ]
+    },
+    {
       "version": "3.1.48",
       "date": "2026-12-17",
       "title": "Rastreio dos envios do Mercado Livre",
