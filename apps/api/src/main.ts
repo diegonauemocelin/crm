@@ -36,7 +36,7 @@ async function bootstrap() {
   // Eventos do WhatsApp (rede interna): mensagens com miniaturas de foto/vídeo podem passar de 1 MB. O histórico que o
   // WhatsApp manda ao ler o QR Code (messages.set) vem num pedido só e pode ter dezenas de MB: limite maior só com o segredo.
   const whatsappEvents = json({ limit: '5mb' })
-  const whatsappHistory = json({ limit: '120mb' })
+  const whatsappHistory = json({ limit: '48mb' })
   app.use('/api/webhooks/whatsapp', (req: Request, res: Response, next: NextFunction) =>
     (env.evolutionWebhookSecret && safeEqual(req.path.slice(1), env.evolutionWebhookSecret) ? whatsappHistory : whatsappEvents)(req, res, (err?: unknown) => {
       // Pedaço recusado (ex.: maior que o limite): fica no log, para entender uma importação do histórico que não chegou.

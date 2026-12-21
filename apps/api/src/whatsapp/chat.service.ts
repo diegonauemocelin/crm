@@ -505,16 +505,22 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
    * período escolhido no número, com o andamento guardado. Não dispara nada: sem robô, mensagem de ausência, lead novo,
    * pré-venda, dia seguinte, notificação nem atendente padrão. Cada mensagem entra só na conversa do número que a recebeu.
    */
-  importHistory(n: WhatsappNumber, data: unknown, client: EvolutionClient | null, extra: { isLatest?: unknown; progress?: unknown } = {}) {
+  importHistory(n: WhatsappNumber, data: unknown, client: EvolutionClient | null, extra: { isLatest?: unknown; progress?: unknown; pre?: { recebidas: number; grupos: number; foraDaJanela: number } } = {}) {
     return this.historyChain(n.id, () => this.runHistory(n.id, data, client, extra))
   }
 
-  private async runHistory(numberId: string, data: unknown, client: EvolutionClient | null, extra: { isLatest?: unknown; progress?: unknown }) {
+  private async runHistory(numberId: string, data: unknown, client: EvolutionClient | null, extra: { isLatest?: unknown; progress?: unknown; pre?: { recebidas: number; grupos: number; foraDaJanela: number } }) {
     const n = await this.prisma.whatsappNumber.findUnique({ where: { id: numberId } })
     if (!n || n.deletedAt) return null
     const now = new Date()
     const full = n.importHistory
     const picked = pickHistory(data, historyFrom(now, historyFloors(n), historyHours(n)))
+    // O pedaço chegou enxugado (whatsapp.service): as contagens do que ficou de fora vêm junto.
+    if (extra.pre) {
+      picked.recebidas = extra.pre.recebidas
+      picked.grupos += extra.pre.grupos
+      picked.foraDaJanela += extra.pre.foraDaJanela
+    }
     if (full) await this.startHistory(n, now)
     const result = await this.saveHistory(n, picked, client, full, now)
     this.logger.log(`Histórico do WhatsApp (${n.name}): pedaço com ${picked.recebidas} item(ns): ${picked.items.length} no período, ${picked.grupos} de grupo, ${picked.foraDaJanela} fora do período, ${picked.ignoradas} ignorado(s).`)

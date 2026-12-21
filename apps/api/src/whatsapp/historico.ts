@@ -267,3 +267,39 @@ export function historyShape(data: unknown) {
   const remote = typeof key.remoteJid === 'string' ? key.remoteJid.replace(/^[^@]*/, '…') : String(key.remoteJid)
   return `campos [${Object.keys(o).join(', ')}] · key [${Object.keys(key).join(', ')}] · contato ${remote} · message [${Object.keys((o.message ?? {}) as object).slice(0, 5).join(', ')}] · data ${typeof o.messageTimestamp}`
 }
+
+/** Campos pesados que o CRM não usa (miniaturas em base64): saem do histórico antes de entrar na fila. */
+const HEAVY_KEYS = new Set(['jpegThumbnail', 'pngThumbnail', 'thumbnail', 'thumbnailDirectPath', 'base64', 'streamingSidecar', 'midQualityFileSha256', 'scansSidecar', 'waveform'])
+
+function strip(v: unknown, depth = 0): unknown {
+  if (depth > 12 || v === null || typeof v !== 'object') return v
+  if (Array.isArray(v)) return v.map((x) => strip(x, depth + 1))
+  const out: Record<string, unknown> = {}
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) if (!HEAVY_KEYS.has(k)) out[k] = strip(x, depth + 1)
+  return out
+}
+
+/**
+ * Pedaço do histórico enxugado assim que chega (cada pedaço tem até 5 mil mensagens e dezenas de MB): ficam só as
+ * mensagens de conversa dentro do período, sem miniaturas, e as contagens do que ficou de fora. O pedaço inteiro não
+ * fica na memória esperando a vez (vários juntos derrubavam o servidor no meio da importação).
+ */
+export function slimHistory(data: unknown, from: Date): { items: unknown[]; recebidas: number; grupos: number; foraDaJanela: number } {
+  const list = Array.isArray(data) ? data : []
+  const out = { items: [] as unknown[], recebidas: list.length, grupos: 0, foraDaJanela: 0 }
+  for (const raw of list) {
+    const r = raw as { key?: { remoteJid?: unknown }; messageTimestamp?: unknown } | null
+    const jid = typeof r?.key?.remoteJid === 'string' ? r.key.remoteJid : ''
+    if (jid.endsWith('@g.us')) {
+      out.grupos++
+      continue
+    }
+    const ts = Number(r?.messageTimestamp)
+    if (Number.isFinite(ts) && ts > 0 && ts * 1000 < from.getTime()) {
+      out.foraDaJanela++
+      continue
+    }
+    out.items.push(strip(raw))
+  }
+  return out
+}
