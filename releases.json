@@ -2,6 +2,25 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.55",
+      "date": "2026-12-21",
+      "title": "Integração J&T Express",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "J&T Express: em Logística e Fretes › Filiais › Cotação online, cadastre apiAccount e privateKey (Open Platform), código do cliente e senha (da base da J&T) e os tipos de envio do contrato. A J&T passa a aparecer na cotação de frete com valor e prazo na hora."
+        },
+        {
+          "type": "novo",
+          "text": "Etiquetas (Correios e J&T): com o serviço J&T Express, o CRM cria o pedido na J&T com a NF-e (destinatário ou local de entrega), baixa a etiqueta da J&T em PDF e grava o número do envio no pedido; a lixeira cancela na J&T."
+        },
+        {
+          "type": "novo",
+          "text": "Rastreamento: pedidos da J&T são rastreados pela chave da NF-e direto na J&T."
+        }
+      ]
+    },
+    {
       "version": "3.1.54",
       "date": "2026-12-21",
       "title": "Importação do histórico do WhatsApp e modo teste dos tributos",
