@@ -507,7 +507,7 @@ function NumberDialog({ number, users, onClose }: { number: WaNumber | null; use
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground">
-                  O WhatsApp só manda o histórico no momento em que o número é conectado pelo QR Code. Se este número já está conectado, é preciso clicar em Desconectar e depois em Conectar, lendo o QR Code de novo. As conversas ficam só neste número (não se misturam com as de outros números). Mensagens com mais de 2 dias entram como registro: não contam como não lidas nem no tempo de espera.
+                  O WhatsApp só manda o histórico no momento em que o número é conectado pelo QR Code. Se este número já está conectado, é preciso clicar em Desconectar e depois em Conectar, lendo o QR Code de novo. As conversas ficam só neste número (não se misturam com as de outros números). As conversas aparecem no chat com as não lidas como estão no celular (o que já foi lido lá entra como lido); mensagens com mais de 2 dias não entram no tempo de espera.
                 </p>
               </div>
             )}
