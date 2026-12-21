@@ -1520,6 +1520,8 @@ model WhatsappNumber {
   historyStartedAt  DateTime?
   historyUpdatedAt  DateTime?
   historyFinishedAt DateTime?
+  /// O que o WhatsApp mandou na importação (somado por pedaço): recebidas, grupos, fora do período, ignoradas, já no CRM.
+  historyStats      Json?
   connectingAt      DateTime?
   connectedAt       DateTime?
   disconnectedAt    DateTime?

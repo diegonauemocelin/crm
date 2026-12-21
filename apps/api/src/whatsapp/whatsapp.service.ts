@@ -6,10 +6,10 @@ import type { AuthUser } from '../common/types'
 import { env } from '../config/env'
 import { PrismaService } from '../prisma/prisma.service'
 import { ChatService } from './chat.service'
-import type { Prisma } from '../generated/prisma/client'
+import { Prisma } from '../generated/prisma/client'
 import { DEAF_REASON, DISCONNECTED_BY_CRM, EvolutionClient, EvolutionError, SESSION_DEAD_REASON, acceptedStatus, cleanQr, deafAction, type NumberStatus, silentTooLong } from './evolution'
 import { isOpen } from './envio'
-import { HISTORY_IDLE_MS, importDays } from './historico'
+import { HISTORY_IDLE_MS, historyFloors, historyFrom, historyHours, importDays, slimHistory } from './historico'
 
 export interface NumberInput {
   name: string
@@ -326,7 +326,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
         if (!r.qr && r.state !== 'open') r = await evo.connect(instanceName)
         if (r.qr) this.qrs.set(id, { qr: r.qr, at: Date.now(), instanceName })
         // Importar mensagens do aparelho: a importação começa quando o celular ler o QR Code e o WhatsApp mandar o histórico.
-        if (n.importHistory) await this.prisma.whatsappNumber.update({ where: { id }, data: { historyStatus: 'AGUARDANDO', historyCount: 0, historyStartedAt: null, historyUpdatedAt: null, historyFinishedAt: null } })
+        if (n.importHistory) await this.prisma.whatsappNumber.update({ where: { id }, data: { historyStatus: 'AGUARDANDO', historyCount: 0, historyStartedAt: null, historyUpdatedAt: null, historyFinishedAt: null, historyStats: Prisma.DbNull } })
         if (r.state === 'open') await this.applyState(n.id, instanceName, 'open', null)
       }
     } catch (err) {
@@ -416,7 +416,10 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
     // Histórico que o WhatsApp manda ao conectar pelo QR Code: entram só as mensagens recentes que faltam no CRM.
     if (event === 'messages.set') {
       // Responde na hora; os pedaços são gravados em segundo plano, um de cada vez por número.
-      void this.chat.importHistory(n, b.data, this.client, { isLatest: b.isLatest, progress: b.progress }).catch((err: unknown) => this.logger.warn(`Histórico do WhatsApp não importado (${n.name}): ${(err as Error).message}`))
+      // Enxuga na hora (só o período, sem grupos e sem miniaturas) e solta o pedaço original da memória.
+      const slim = slimHistory(b.data, historyFrom(new Date(), historyFloors(n), historyHours(n)))
+      b.data = undefined
+      void this.chat.importHistory(n, slim.items, this.client, { isLatest: b.isLatest, progress: b.progress, pre: { recebidas: slim.recebidas, grupos: slim.grupos, foraDaJanela: slim.foraDaJanela } }).catch((err: unknown) => this.logger.warn(`Histórico do WhatsApp não importado (${n.name}): ${(err as Error).message}`))
       return true
     }
     // Confirmação de entrega e leitura (os tracinhos do WhatsApp); a edição de uma mensagem também vem aqui.

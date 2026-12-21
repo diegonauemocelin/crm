@@ -7,7 +7,10 @@ import {
   HISTORY_WAIT_MS,
   historyConvKey,
   historyConvWhere,
+  addHistoryStats,
   historyFloors,
+  historyShape,
+  slimHistory,
   historyFrom,
   historyHours,
   historyIsLast,
@@ -186,5 +189,32 @@ describe('Importar mensagens do aparelho: volume e mensagens antigas', () => {
     expect(historyNote(12, 7)).toMatch(/^12 mensagens foram importadas/)
     expect(historyNote(12, 7)).toMatch(/nenhuma resposta automática foi enviada/)
     expect(historyNote(3)).toMatch(/^3 mensagens que não tinham chegado ao CRM foram recuperadas/)
+  })
+})
+
+describe('totais da importação', () => {
+  it('soma os pedaços e descreve o formato sem conteúdo', () => {
+    const a = addHistoryStats(null, { recebidas: 10, grupos: 2, foraDaJanela: 3, ignoradas: 1 }, { jaNoCrm: 1, gravadas: 3 })
+    expect(addHistoryStats(a, { recebidas: 5, grupos: 0, foraDaJanela: 0, ignoradas: 5 }, null)).toEqual({ pedacos: 2, recebidas: 15, grupos: 2, foraDaJanela: 3, ignoradas: 6, jaNoCrm: 1, gravadas: 3 })
+    expect(historyShape([{ key: { remoteJid: '5549999@s.whatsapp.net', id: 'x' }, message: { conversation: 'segredo' }, messageTimestamp: 1 }])).toBe('campos [key, message, messageTimestamp] · key [remoteJid, id] · contato …@s.whatsapp.net · message [conversation] · data number')
+    expect(historyShape([])).toMatch(/lista vazia/)
+  })
+})
+
+describe('pedaço enxugado ao chegar', () => {
+  it('tira grupos, fora do período e miniaturas, e o resto continua legível', () => {
+    const from = new Date('2026-12-01T00:00:00Z')
+    const t = (d: string) => Math.floor(new Date(d).getTime() / 1000)
+    const data = [
+      { key: { id: 'A', remoteJid: '5549999990000@s.whatsapp.net', fromMe: false }, message: { imageMessage: { caption: 'foto', jpegThumbnail: 'AAAA'.repeat(1000), mimetype: 'image/jpeg' } }, messageTimestamp: t('2026-12-10T10:00:00Z') },
+      { key: { id: 'B', remoteJid: '123@g.us', fromMe: false }, message: { conversation: 'grupo' }, messageTimestamp: t('2026-12-10T10:00:00Z') },
+      { key: { id: 'C', remoteJid: '5549999990000@s.whatsapp.net', fromMe: true }, message: { conversation: 'antiga' }, messageTimestamp: t('2026-10-10T10:00:00Z') },
+    ]
+    const s = slimHistory(data, from)
+    expect(s).toMatchObject({ recebidas: 3, grupos: 1, foraDaJanela: 1 })
+    expect(JSON.stringify(s.items)).not.toContain('jpegThumbnail')
+    const p = pickHistory(s.items, from)
+    expect(p.items.map((i) => i.waId)).toEqual(['A'])
+    expect(slimHistory(null, from)).toMatchObject({ recebidas: 0, items: [] })
   })
 })
