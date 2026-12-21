@@ -1,6 +1,6 @@
 import { CheckedTableBadge, useCheckedTables } from '@/components/fretes/tabela-conferida'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalculatorIcon, CheckCircle2Icon, GlobeIcon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, RefreshCwIcon, MessageSquareTextIcon, SearchIcon, SparklesIcon, Trash2Icon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
+import { CalculatorIcon, CheckCircle2Icon, GlobeIcon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, HistoryIcon, LayoutGridIcon, ListIcon, Loader2Icon, MapPinIcon, PackageIcon, PlusIcon, RefreshCwIcon, MessageSquareTextIcon, PlaneIcon, SearchIcon, ShipIcon, SparklesIcon, Trash2Icon, TrainFrontIcon, TruckIcon, UploadIcon, UserIcon, XIcon } from 'lucide-react'
 import { type FormEvent, Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -25,10 +25,10 @@ import { api, ApiError, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { dateTime, dayBr, money, pctOf } from '@/lib/format'
 import { sellerMatches } from '@/lib/vendedor'
-import { fmtNum, formatCep, maskCep, parseBr, type Quote, QUOTE_STATUS, type QuoteResult, RESULT_STATUS, useActiveUnit } from '@/lib/fretes'
+import { fmtNum, formatCep, MODAL_LABEL, maskCep, modalOf, parseBr, type Quote, QUOTE_STATUS, type QuoteResult, RESULT_STATUS, useActiveUnit } from '@/lib/fretes'
 import { cn } from '@/lib/utils'
 import { carrierQuoteText } from '@/lib/fretes-texto'
-import { PrintQuoteButton } from './cotacao-impressa'
+import { customerCharge, PrintQuoteButton } from './cotacao-impressa'
 import { CarrierPicker } from '@/components/fretes/check-picker'
 
 interface VolumeRow {
@@ -1678,6 +1678,19 @@ const isSurcharge = (c: QuoteResult['campaign']) => !!c && (c.mode === 'ACRESCIM
  * Quanto cobrar do cliente: o frete (com o reajuste da tabela, quando há) + o % do vendedor da poupança de frete.
  * Promoções (desconto, % da nota, grátis) mostram o preço da campanha.
  */
+const MODAL_ICON = { AEREO: PlaneIcon, AQUAVIARIO: ShipIcon, FERROVIARIO: TrainFrontIcon, RODOVIARIO: TruckIcon } as const
+
+/** Modal do envio (caminhão, avião, navio ou trem), no quadro do frete da transportadora. */
+function ModalTag({ r }: { r: QuoteResult }) {
+  const m = modalOf(r)
+  const Icon = MODAL_ICON[m]
+  return (
+    <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+      <Icon className="size-3.5" aria-hidden /> {MODAL_LABEL[m]}
+    </p>
+  )
+}
+
 function ChargeHint({ r, wallet, compact = false }: { r: QuoteResult; wallet: { name: string; pct: number } | null; compact?: boolean }) {
   if (r.total === null) return null
   const c = r.campaign
@@ -1938,13 +1951,36 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
 
                   {isOk ? (
                     <>
-                      <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
-                        <div>
-                          <p className="text-xs text-muted-foreground">Total do frete</p>
-                          <p className="text-2xl font-bold tabular-nums">{money(r.total)}</p>
-                        </div>
-                        {quote.cargoValue > 0 && <p className="text-xs text-muted-foreground">{pctOf(r.total!, quote.cargoValue)} sobre a mercadoria</p>}
-                      </div>
+                      {(() => {
+                        // Venda: o frete da transportadora e o valor a cobrar do cliente lado a lado, o valor a cobrar em destaque.
+                        const charge = quote.operation !== 'COMPRA' ? customerCharge(r, wallet.data ?? null) : null
+                        const pct = quote.cargoValue > 0 ? `${pctOf(r.total!, quote.cargoValue)} da mercadoria` : null
+                        if (charge === null || Math.abs(charge - (r.total ?? 0)) < 0.01)
+                          return (
+                            <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
+                              <div>
+                                <p className="text-xs text-muted-foreground">Total do frete</p>
+                                <ModalTag r={r} />
+                                <p className="text-2xl font-bold tabular-nums">{money(r.total)}</p>
+                              </div>
+                              {pct && <p className="text-xs text-muted-foreground">{pct.replace('da mercadoria', 'sobre a mercadoria')}</p>}
+                            </div>
+                          )
+                        return (
+                          <div className="mt-3 grid grid-cols-2 gap-2">
+                            <div className="rounded-lg bg-muted/50 px-3 py-2">
+                              <p className="text-xs text-muted-foreground">Frete da transportadora</p>
+                              <ModalTag r={r} />
+                              <p className="text-lg font-bold tabular-nums">{money(r.total)}</p>
+                              {pct && <p className="text-[11px] text-muted-foreground">{pct}</p>}
+                            </div>
+                            <div className="rounded-lg border border-[#006300]/40 bg-[#006300]/10 px-3 py-2">
+                              <p className="text-xs font-semibold text-[#006300] dark:text-[#4ade80]">Cobrar do cliente</p>
+                              <p className="text-2xl font-extrabold tabular-nums text-[#006300] dark:text-[#4ade80]">{charge === 0 ? 'Grátis' : money(charge)}</p>
+                            </div>
+                          </div>
+                        )
+                      })()}
                       <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-muted/50 p-2 text-center">
                         <div>
                           <p className="text-[11px] text-muted-foreground">Prazo</p>

@@ -194,6 +194,8 @@ export interface QuoteResult {
   pickups?: { cutoff: string; pickup: string; note: string | null }[]
   tableId: string | null
   tableName: string | null
+  /** Modal da tabela (RODOVIARIO, AEREO, AQUAVIARIO, FERROVIARIO, MULTIMODAL, CORREIOS). */
+  modal?: string
   quoteName: string
   carrierId: string
   carrierName: string
@@ -353,3 +355,16 @@ export const NFE_CHECK_STATUS: Record<NfeConfront['status'], { label: string; cl
   SEM_NOTA: { label: 'NF-e não importada', className: 'text-muted-foreground' },
   SEM_CHAVE: { label: 'CT-e sem NF-e', className: 'text-muted-foreground' },
 }
+
+/** Modal da opção de frete: o da tabela; nas cotações online e nas antigas, pelo nome do serviço. */
+export function modalOf(r: { modal?: string; online?: string; quoteName: string; carrierName: string; tableName: string | null }): 'AEREO' | 'AQUAVIARIO' | 'FERROVIARIO' | 'RODOVIARIO' {
+  if (r.modal === 'AEREO' || r.modal === 'AQUAVIARIO' || r.modal === 'FERROVIARIO') return r.modal
+  if (r.modal && r.modal !== 'CORREIOS' && r.modal !== 'MULTIMODAL') return 'RODOVIARIO'
+  const t = `${r.quoteName} ${r.carrierName} ${r.tableName ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  if (/\b(aereo|aerea|air|aviao)\b/.test(t) || r.online === 'DHL' || r.online === 'AZUL') return 'AEREO'
+  if (/\b(maritimo|navio|aquaviario|cabotagem|fluvial)\b/.test(t)) return 'AQUAVIARIO'
+  if (/\bferrovi/.test(t)) return 'FERROVIARIO'
+  return 'RODOVIARIO'
+}
+
+export const MODAL_LABEL = { AEREO: 'Aéreo', AQUAVIARIO: 'Marítimo/fluvial', FERROVIARIO: 'Ferroviário', RODOVIARIO: 'Rodoviário' } as const
