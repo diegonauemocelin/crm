@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.56",
+      "date": "2026-12-21",
+      "title": "Importação do histórico do WhatsApp sem derrubar o sistema",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "WhatsApp › Números: o histórico do celular chega em pedaços grandes (até 5 mil mensagens) e derrubava o sistema por falta de memória no meio da importação, que terminava com 0 mensagens. Agora cada pedaço é enxugado ao chegar (só as conversas do período, sem grupos e sem miniaturas). Para importar, desconecte o número e leia o novo QR Code."
+        },
+        {
+          "type": "melhoria",
+          "text": "WhatsApp › Números: o cartão do número mostra o que o celular mandou na importação: mensagens recebidas, de grupo, fora do período, já no CRM e as que o CRM não leu."
+        }
+      ]
+    },
+    {
       "version": "3.1.55",
       "date": "2026-12-21",
       "title": "Integração J&T Express",
