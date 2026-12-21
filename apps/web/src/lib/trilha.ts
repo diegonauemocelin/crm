@@ -545,11 +545,11 @@ export const TRAIL: TrailModule[] = [
   },
   {
     key: 'fretes-etiquetas',
-    title: 'Etiquetas Correios',
+    title: 'Etiquetas (Correios e J&T)',
     module: 'fretes_pedidos',
     routes: ['/fretes/etiquetas'],
-    purpose: 'Gerar a etiqueta dos Correios (10×15) pelo XML da nota, no contrato da empresa, e acompanhar o envio no rastreamento.',
-    howItWorks: 'O XML da NF-e traz remetente, destinatário, peso e valor. O CRM faz a pré-postagem no contrato dos Correios (API Pré-postagem, com a chave da nota), com o peso e as medidas informados, e baixa o rótulo 10×15 em PDF. O código de rastreio vai para o pedido da nota, e o rastreamento consulta os Correios sozinho.',
+    purpose: 'Gerar a etiqueta dos Correios (10×15) ou da J&T Express pelo XML da nota, no contrato da empresa, e acompanhar o envio no rastreamento.',
+    howItWorks: 'O XML da NF-e traz remetente, destinatário, peso e valor. O CRM faz a pré-postagem no contrato dos Correios (API Pré-postagem, com a chave da nota), com o peso e as medidas informados, e baixa o rótulo 10×15 em PDF. O código de rastreio vai para o pedido da nota, e o rastreamento consulta os Correios sozinho. Na J&T, o serviço "J&T Express" cria o pedido com a NF-e e baixa a etiqueta da J&T; o rastreio vem pela chave da nota.',
     lessons: [
       {
         id: 'fretes-etiquetas.gerar',

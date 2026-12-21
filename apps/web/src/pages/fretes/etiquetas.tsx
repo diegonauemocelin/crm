@@ -128,7 +128,7 @@ function Etiquetas() {
   const cancel = useMutation({
     mutationFn: (id: string) => api.delete<{ removed: boolean }>(`/fretes/etiquetas/${id}`),
     onSuccess: (r) => {
-      toast.success(r.removed ? 'Rascunho apagado.' : 'Etiqueta cancelada nos Correios.')
+      toast.success(r.removed ? 'Rascunho apagado.' : 'Etiqueta cancelada na transportadora.')
       refresh()
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -149,8 +149,8 @@ function Etiquetas() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Etiquetas Correios"
-        description="Importe o XML da nota: o CRM lê remetente, destinatário, peso e valor, gera a pré-postagem no contrato dos Correios e a etiqueta 10×15 em PDF. O código de rastreio vai para o pedido e o rastreamento acompanha sozinho."
+        title="Etiquetas (Correios e J&T)"
+        description="Importe o XML da nota: o CRM lê remetente, destinatário, peso e valor, gera o envio no contrato dos Correios (etiqueta 10×15) ou da J&T (etiqueta da J&T) em PDF. O código de rastreio vai para o pedido e o rastreamento acompanha sozinho."
         actions={
           can('fretes_pedidos', 'create') && (
             <>
@@ -164,14 +164,14 @@ function Etiquetas() {
       />
       {data && !data.correios.enabled && (
         <Card>
-          <CardContent className="py-3 text-sm text-amber-700 dark:text-amber-300">Ligue os Correios (usuário, código de acesso, cartão de postagem e os serviços do contrato) em Logística e Fretes › Filiais › Cotação online.</CardContent>
+          <CardContent className="py-3 text-sm text-amber-700 dark:text-amber-300">Ligue os Correios (usuário, código de acesso, cartão de postagem e os serviços do contrato) ou a J&T (apiAccount, privateKey, código do cliente e senha) em Logística e Fretes › Filiais › Cotação online.</CardContent>
         </Card>
       )}
       {editable && sel.size > 0 && (
         <Card>
           <CardContent className="flex flex-wrap items-end gap-2 py-3 text-sm">
             <span className="w-full font-medium">{sel.size} selecionada(s): serviço, peso e caixa</span>
-            <select className="h-9 rounded-md border bg-transparent px-2" aria-label="Serviço dos Correios" value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value })}>
+            <select className="h-9 rounded-md border bg-transparent px-2" aria-label="Serviço (Correios ou J&T)" value={form.service} onChange={(e) => setForm({ ...form, service: e.target.value })}>
               <option value="">Serviço (contrato)</option>
               {products.map((p) => (
                 <option key={p.code} value={p.code}>
@@ -320,7 +320,7 @@ function Etiquetas() {
                         aria-label={r.objectCode ? 'Cancelar etiqueta' : 'Apagar rascunho'}
                         onClick={async () =>
                           (await confirm({
-                            title: r.objectCode ? `Cancelar a etiqueta ${r.objectCode} nos Correios?` : 'Apagar este rascunho?',
+                            title: r.objectCode ? `Cancelar a etiqueta ${r.objectCode} na ${r.service?.startsWith('JT:') ? 'J&T' : 'Correios'}?`.replace('na Correios', 'nos Correios') : 'Apagar este rascunho?',
                             description: r.objectCode ? 'Só dá para cancelar antes da postagem.' : 'A nota pode ser importada de novo.',
                             confirmLabel: r.objectCode ? 'Cancelar etiqueta' : 'Apagar',
                           })) && cancel.mutate(r.id)

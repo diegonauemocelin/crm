@@ -7,6 +7,7 @@ import { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { allowedUnits, assertCan } from './acesso'
 import { correiosMsg, labelFromNfe, labelProblems, type LabelNfe, labelTarget, pdfOf, prePostagemBody, reciboOf } from './etiqueta-correios'
+import { jtOrderBody, jtOrderResult, jtProblems, jtResult } from './jt'
 import { IntegracoesService } from './integracoes.service'
 import { expandUpload } from './nfe'
 
@@ -42,9 +43,15 @@ export class EtiquetasService {
     const [total, rows, svc] = await Promise.all([
       this.prisma.correiosLabel.count({ where: { AND: and } }),
       this.prisma.correiosLabel.findMany({ where: { AND: and }, orderBy: { createdAt: 'desc' }, skip: (page - 1) * 50, take: 50 }),
-      this.integrations.correiosProducts(user.tenantId),
+      this.services(user.tenantId),
     ])
     return { total, pageSize: 50, correios: svc, items: rows.map((r) => this.view(r)) }
+  }
+
+  /** Serviços para escolher: os do contrato dos Correios e os tipos de envio da J&T (código "JT:EZ"), quando ligados. */
+  private async services(tenantId: string) {
+    const [co, jt] = await Promise.all([this.integrations.correiosProducts(tenantId), this.integrations.jtEnabled(tenantId)])
+    return { enabled: co.enabled || jt.enabled, correiosEnabled: co.enabled, jtEnabled: jt.enabled, products: [...(co.enabled ? co.products : []), ...jt.types] }
   }
 
   private view(r: Prisma.CorreiosLabelGetPayload<object>) {
@@ -127,7 +134,7 @@ export class EtiquetasService {
   /** Serviço, peso e medidas (de um ou vários rascunhos de uma vez). */
   async update(user: AuthUser, ids: string[], d: { service?: string | null; weightKg?: number | null; lengthCm?: number | null; widthCm?: number | null; heightCm?: number | null; useDelivery?: boolean }) {
     assertCan(user, 'fretes_pedidos', 'edit')
-    const products = (await this.integrations.correiosProducts(user.tenantId)).products
+    const products = (await this.services(user.tenantId)).products
     if (d.service && !products.some((p) => p.code === d.service)) throw new BadRequestException('Serviço fora do contrato cadastrado.')
     const data: Prisma.CorreiosLabelUpdateManyMutationInput = {}
     if (d.service !== undefined) {
@@ -166,8 +173,9 @@ export class EtiquetasService {
     if (!rows.length) throw new NotFoundException('Nenhuma etiqueta para gerar.')
     const done: { id: string; prePostId: string }[] = []
     let failed = 0
+    let jtDone = 0
     for (const r of rows) {
-      if (r.status === 'PREPOSTADO' && r.prePostId) {
+      if (r.status === 'PREPOSTADO' && r.prePostId && !r.service?.startsWith('JT:')) {
         done.push({ id: r.id, prePostId: r.prePostId })
         continue
       }
@@ -177,6 +185,17 @@ export class EtiquetasService {
       if (problems.length) {
         await this.prisma.correiosLabel.update({ where: { id: r.id }, data: { status: 'ERRO', error: problems.join(' ') } })
         failed++
+        continue
+      }
+      if (o.service!.startsWith('JT:')) {
+        const jtFail = jtProblems(n, labelTarget(n))
+        if (jtFail.length) {
+          await this.prisma.correiosLabel.update({ where: { id: r.id }, data: { status: 'ERRO', error: jtFail.join(' ') } })
+          failed++
+          continue
+        }
+        if (await this.generateJt(user.tenantId, r, n, { type: o.service!.slice(3), weightKg: o.weightKg!, length: o.length!, width: o.width!, height: o.height! })) jtDone++
+        else failed++
         continue
       }
       try {
@@ -209,8 +228,31 @@ export class EtiquetasService {
         this.logger.warn(`Rótulo dos Correios: ${pdfError}`)
       }
     }
-    await this.audit.byUser(user, ctx, 'fretes.etiquetas.gerar', 'correios_label', undefined, { geradas: done.length, erros: failed })
-    return { generated: done.length, failed, pdfError }
+    await this.audit.byUser(user, ctx, 'fretes.etiquetas.gerar', 'correios_label', undefined, { geradas: done.length + jtDone, erros: failed })
+    return { generated: done.length + jtDone, failed, pdfError }
+  }
+
+  /**
+   * Etiqueta da J&T: pedido com a NF-e (addOrder; o número do pedido é o da etiqueta no CRM, então gerar de novo corrige
+   * o mesmo pedido enquanto não foi coletado) e o PDF da etiqueta (printOrder). O número do envio vai para o pedido.
+   */
+  private async generateJt(tenantId: string, r: Prisma.CorreiosLabelGetPayload<object>, n: LabelNfe, o: { type: string; weightKg: number; length: number; width: number; height: number }) {
+    const orderId = r.prePostId ?? `CRM${r.code}-NF${n.number}`
+    try {
+      const cfg = await this.integrations.jtCall(tenantId, 'order/addOrder', jtOrderBody({ customerCode: '', digest: '', serviceType: await this.integrations.jtServiceType(tenantId) }, n, labelTarget(n), { orderId, ...o }))
+      const res = jtOrderResult(cfg)
+      if (!res.ok) throw new Error(res.error)
+      await this.prisma.correiosLabel.update({ where: { id: r.id }, data: { status: 'PREPOSTADO', error: null, prePostId: orderId, objectCode: res.billCode } })
+      await this.prisma.freightShipment.updateMany({ where: { tenantId, invoiceKey: r.nfeKey, trackingCode: null }, data: { trackingCode: res.billCode } })
+      const p = jtResult<{ base64EncodeContent?: unknown }>(await this.integrations.jtCall(tenantId, 'order/printOrder', { billCode: res.billCode, printSize: 0 }))
+      if (!p.ok || typeof p.data?.base64EncodeContent !== 'string') throw new Error(`Pedido criado (${res.billCode}), mas a etiqueta não veio: ${p.ok ? 'sem PDF' : p.error}. Clique em Gerar de novo.`)
+      const asset = await this.files.saveBuffer(tenantId, 'etiqueta-jt', Buffer.from(p.data.base64EncodeContent, 'base64'), 'application/pdf', 'pdf')
+      await this.prisma.correiosLabel.update({ where: { id: r.id }, data: { status: 'ETIQUETA', pdfFileId: asset.id } })
+      return true
+    } catch (e) {
+      await this.prisma.correiosLabel.update({ where: { id: r.id }, data: { status: 'ERRO', error: `J&T: ${(e as Error).message}`.slice(0, 600) } })
+      return false
+    }
   }
 
   /** Pede o rótulo 10×15 dos ids (assíncrono) e baixa o PDF quando ficar pronto (até ~40 s). */
@@ -256,8 +298,13 @@ export class EtiquetasService {
       await this.prisma.correiosLabel.delete({ where: { id } })
       return { ok: true, removed: true }
     }
-    const res = await this.integrations.correiosCall(user.tenantId, 'DELETE', `/prepostagem/v1/prepostagens/${encodeURIComponent(r.prePostId)}`)
-    if (res.status >= 300) throw new BadRequestException(`Os Correios não cancelaram: ${correiosMsg(res.body, res.status)}`)
+    if (r.service?.startsWith('JT:')) {
+      const res = jtResult(await this.integrations.jtCall(user.tenantId, 'order/cancelOrder', { orderType: '2', txlogisticId: r.prePostId, reason: 'Cancelado no CRM' }))
+      if (!res.ok) throw new BadRequestException(`A J&T não cancelou: ${res.error}`)
+    } else {
+      const res = await this.integrations.correiosCall(user.tenantId, 'DELETE', `/prepostagem/v1/prepostagens/${encodeURIComponent(r.prePostId)}`)
+      if (res.status >= 300) throw new BadRequestException(`Os Correios não cancelaram: ${correiosMsg(res.body, res.status)}`)
+    }
     await this.prisma.correiosLabel.update({ where: { id }, data: { status: 'CANCELADA' } })
     if (r.objectCode) await this.prisma.freightShipment.updateMany({ where: { tenantId: user.tenantId, invoiceKey: r.nfeKey, trackingCode: r.objectCode }, data: { trackingCode: null } })
     await this.audit.byUser(user, ctx, 'fretes.etiquetas.cancelar', 'correios_label', id, { nf: r.nfNumber, objeto: r.objectCode })
