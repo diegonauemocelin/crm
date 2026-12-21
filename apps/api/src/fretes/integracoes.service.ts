@@ -78,6 +78,7 @@ import {
   DEFAULT_ALFA,
   parseAlfaQuote,
 } from './integracoes'
+import { DEFAULT_JT, isJtCarrier, type JtConfig, JT_BASE, JT_TYPES, jtCustomerDigest, jtQuoteBody, jtRequest, parseJtQuote, parseJtTracking } from './jt'
 import { parseAzulTracking, parseBraspressTracking, parseJadlogTracking, parseRodonavesTracking, type TrackingResult } from './rastreio'
 
 const JADLOG_TRACKING_URL = 'https://prd-traffic.jadlogtech.com.br/embarcador/api/tracking/consultar'
@@ -96,6 +97,8 @@ export interface IntegrationsInput {
   ssw?: { index?: number; remove?: boolean; enabled?: boolean; name?: string; domain?: string; login?: string; password?: string | null; cnpj?: string; goods?: number }
   /** Alfa: chave geral; unit = chave de uma filial (remove apaga). */
   alfa?: { enabled?: boolean; key?: string | null; unit?: { unitId: string; key?: string | null; remove?: boolean } }
+  /** J&T Express: apiAccount e privateKey do Open Platform, código do cliente e senha (da base da J&T). */
+  jt?: { enabled?: boolean; env?: 'PRODUCAO' | 'TESTE'; apiAccount?: string; privateKey?: string | null; customerCode?: string; password?: string | null; types?: string[]; serviceType?: '01' | '02' }
 }
 
 /** Cidades de origem e destino (a DHL pede o nome da cidade). */
@@ -146,6 +149,8 @@ export class IntegracoesService {
       ssw: (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_SSW, ...(c.ssw ?? {}) }),
       sswMore: (c.sswMore ?? []).map((x) => (({ passwordEnc, ...rest }) => ({ ...rest, hasPassword: !!passwordEnc }))({ ...DEFAULT_SSW, ...x })),
       alfa: { enabled: c.alfa?.enabled ?? false, hasKey: !!c.alfa?.keyEnc, units: (c.alfa?.units ?? []).filter((u) => u.keyEnc).map((u) => ({ unitId: u.unitId, hasKey: true })) },
+      jt: (({ privateKeyEnc, passwordEnc, ...rest }) => ({ ...rest, hasPrivateKey: !!privateKeyEnc, hasPassword: !!passwordEnc }))({ ...DEFAULT_JT, ...(c.jt ?? {}) }),
+      jtTypes: JT_TYPES,
     }
   }
 
@@ -303,7 +308,20 @@ export class IntegracoesService {
     const main = idx === 0 ? sw : { ...DEFAULT_SSW, ...(c.ssw ?? {}) }
     const domains = [main, ...more].filter((x) => x.enabled).map((x) => x.domain)
     if (new Set(domains).size !== domains.length) throw new BadRequestException('Duas transportadoras SSW ligadas com o mesmo domínio.')
-    await this.settings.set(user.tenantId, INTEGRATIONS_KEY, { melhorEnvio: me, correios: co, braspress: br, jadlog: jl, rodonaves: rt, azul: az, dhl: dh, ssw: main, sswMore: more, alfa: al })
+    const jt: JtConfig = { ...DEFAULT_JT, ...(c.jt ?? {}) }
+    if (d.jt) {
+      const j = d.jt
+      if (j.env !== undefined) jt.env = j.env === 'TESTE' ? 'TESTE' : 'PRODUCAO'
+      if (j.apiAccount !== undefined) jt.apiAccount = j.apiAccount.replace(/\D/g, '').slice(0, 30)
+      if (j.privateKey !== undefined) jt.privateKeyEnc = j.privateKey && j.privateKey.trim() ? encrypt(j.privateKey.trim()) : null
+      if (j.customerCode !== undefined) jt.customerCode = j.customerCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 30)
+      if (j.password !== undefined) jt.passwordEnc = j.password && j.password.trim() ? encrypt(j.password.trim()) : null
+      if (j.types !== undefined) jt.types = [...new Set(j.types.filter((t) => t in JT_TYPES))]
+      if (j.serviceType !== undefined) jt.serviceType = j.serviceType === '02' ? '02' : '01'
+      if (j.enabled !== undefined) jt.enabled = j.enabled
+      if (jt.enabled && (!jt.apiAccount || !jt.privateKeyEnc || !jt.customerCode || !jt.passwordEnc || !jt.types.length)) throw new BadRequestException('Para ligar a J&T, informe apiAccount e privateKey (Open Platform), o código do cliente e a senha (da base da J&T) e ao menos um tipo de envio.')
+    }
+    await this.settings.set(user.tenantId, INTEGRATIONS_KEY, { melhorEnvio: me, correios: co, braspress: br, jadlog: jl, rodonaves: rt, azul: az, dhl: dh, ssw: main, sswMore: more, alfa: al, jt })
     if (az.email !== prevAz.email || az.passwordEnc !== prevAz.passwordEnc || az.sandbox !== prevAz.sandbox) for (const k of [...this.azulTokens.keys()]) if (k.startsWith(`${user.tenantId}|`)) this.azulTokens.delete(k)
     if (rt.user !== prevRt.user || rt.passwordEnc !== prevRt.passwordEnc) for (const k of [...this.rodonavesTokens.keys()]) if (k.startsWith(`${user.tenantId}|`)) this.rodonavesTokens.delete(k)
     if (co.user !== c.correios.user || co.accessCodeEnc !== c.correios.accessCodeEnc || co.postCard !== c.correios.postCard) this.correiosTokens.delete(user.tenantId)
@@ -316,6 +334,7 @@ export class IntegracoesService {
       azul: { ligado: az.enabled, email: az.email, senha: d.azul?.password !== undefined ? 'alterada' : undefined, homologacao: az.sandbox, coleta: az.pickup, servicos: az.services, cubagem: az.cubageFactor },
       dhl: { ligado: dh.enabled, apiKey: dh.apiKey, apiSecret: d.dhl?.apiSecret !== undefined ? 'alterada' : undefined, conta: dh.accountNumber, teste: dh.sandbox, abrangencia: dh.scope },
       alfa: d.alfa ? { ligado: al.enabled, chave: d.alfa.key !== undefined ? 'alterada' : undefined, filial: d.alfa.unit ? { id: d.alfa.unit.unitId, apagada: d.alfa.unit.remove || undefined } : undefined } : undefined,
+      jt: d.jt ? { ligado: jt.enabled, ambiente: jt.env, apiAccount: jt.apiAccount, privateKey: d.jt.privateKey !== undefined ? 'alterada' : undefined, cliente: jt.customerCode, senha: d.jt.password !== undefined ? 'alterada' : undefined, tipos: jt.types, servico: jt.serviceType } : undefined,
       ssw: { transportadora: idx, removida: d.ssw?.remove || undefined, ligado: sw.enabled, nome: sw.name, dominio: sw.domain, login: sw.login, senha: d.ssw?.password !== undefined ? 'alterada' : undefined, cnpj: sw.cnpj, mercadoria: sw.goods },
     })
     return this.view(user)
@@ -423,6 +442,34 @@ export class IntegracoesService {
     return [{ ...base, price: r.price, deadlineDays: r.deadlineDays, error: r.error ? `${r.error}${keyHint}`.slice(0, 260) : null, warning: r.warning ?? null }]
   }
 
+  /** Código do cliente e a assinatura dele (vão no corpo de todos os pedidos da J&T). */
+  private jtCustomer(jt: JtConfig) {
+    return { customerCode: jt.customerCode, digest: jtCustomerDigest(jt.customerCode, decrypt(jt.passwordEnc!), decrypt(jt.privateKeyEnc!)) }
+  }
+
+  /** Chamada à API da J&T (assinada), com as credenciais da integração. Devolve o corpo da resposta (code/msg/data). */
+  async jtCall(tenantId: string, path: string, biz: Record<string, unknown>): Promise<unknown> {
+    const c = { ...DEFAULT_JT, ...((await this.config(tenantId)).jt ?? {}) }
+    if (!c.apiAccount || !c.privateKeyEnc || !c.passwordEnc || !c.customerCode) throw new BadRequestException('Configure a J&T (apiAccount, privateKey, código do cliente e senha) em Logística e Fretes › Filiais › Cotação online.')
+    const withCustomer = path === 'logistics/trace' || biz.customerCode ? biz : { ...biz, ...this.jtCustomer(c) }
+    const req = jtRequest(withCustomer, { apiAccount: c.apiAccount, privateKey: decrypt(c.privateKeyEnc) })
+    const res = await fetch(`${JT_BASE[c.env]}/${path}`, { method: 'POST', headers: req.headers, body: req.body, signal: AbortSignal.timeout(30_000) })
+    const body = await res.json().catch(() => null)
+    if (!body) throw new Error(`A J&T respondeu HTTP ${res.status}.`)
+    return body
+  }
+
+  /** Coleta da J&T (01 = coleta na filial, 02 = a empresa leva). */
+  async jtServiceType(tenantId: string) {
+    return (await this.config(tenantId)).jt?.serviceType ?? '01'
+  }
+
+  /** A J&T está ligada (para a tela de etiquetas). */
+  async jtEnabled(tenantId: string) {
+    const c = (await this.config(tenantId)).jt
+    return !!(c?.enabled && c.privateKeyEnc && c.passwordEnc) ? { enabled: true, types: c.types.map((t) => ({ code: `JT:${t}`, name: `J&T Express · ${JT_TYPES[t] ?? t}` })) } : { enabled: false, types: [] }
+  }
+
   /**
    * Rastreamento pela API da transportadora (Jadlog, Braspress, Rodonaves, Azul pela chave), pelo número da NF e o CNPJ do emitente, com
    * as credenciais da cotação. Transportadora sem integração ligada: null (o rastreio segue pelo SSW).
@@ -430,6 +477,10 @@ export class IntegracoesService {
   async carrierTracking(tenantId: string, unitId: string | null, carrierName: string, nf: { number: string; cnpj: string; key: string | null }): Promise<TrackingResult | null> {
     const c = await this.config(tenantId)
     const name = carrierName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    if (isJtCarrier(carrierName) && nf.key && c.jt?.enabled && c.jt.privateKeyEnc) {
+      // J&T: pela chave da NF-e (command 1), com as credenciais da integração.
+      return parseJtTracking(await this.jtCall(tenantId, 'logistics/trace', { command: 1, invoiceAccessKey: nf.key }))
+    }
     if (/jadlog/.test(name) && c.jadlog?.enabled && c.jadlog.tokenEnc) {
       const res = await fetch(JADLOG_TRACKING_URL, { method: 'POST', headers: { Authorization: jadlogAuth(decrypt(c.jadlog.tokenEnc)), 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ consulta: [{ df: { nf: nf.number, cnpjRemetente: nf.cnpj, tpDocumento: 2 } }] }), signal: AbortSignal.timeout(15_000) })
       const body = await res.json().catch(() => null)
@@ -749,6 +800,14 @@ export class IntegracoesService {
     }
     if (c.alfa?.enabled && (c.alfa.keyEnc || (c.alfa.units ?? []).some((u) => u.keyEnc))) {
       jobs.push(this.alfa(c.alfa, { from, to, ...docs, unitId: places.unitId ?? null }, p).catch((e: unknown) => [{ source: 'ALFA' as const, serviceId: '', carrier: 'Alfa Transportes', service: '', price: null, deadlineDays: null, error: `Alfa: ${(e as Error).message}`.slice(0, 200) }]))
+    }
+    if (c.jt?.enabled && c.jt.privateKeyEnc && c.jt.passwordEnc && c.jt.types.length) {
+      const jt = c.jt
+      jobs.push(
+        Promise.all(jt.types.map((t) => this.jtCall(tenantId, 'spmComCost/getComCostAndTime', jtQuoteBody({ ...this.jtCustomer(jt), serviceType: jt.serviceType }, from, to, p, t)).then((b) => parseJtQuote(b, t)))).catch((e: unknown) => [
+          { source: 'JT' as const, serviceId: '', carrier: 'J&T Express', service: '', price: null, deadlineDays: null, error: `J&T: ${(e as Error).message}`.slice(0, 200) },
+        ]),
+      )
     }
     if (c.jadlog?.enabled && c.jadlog.tokenEnc && c.jadlog.modalities.length) {
       jobs.push(

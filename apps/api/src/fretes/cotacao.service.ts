@@ -63,6 +63,7 @@ const ONLINE_LABEL: Record<OnlineQuote['source'], string> = {
   DHL: 'DHL Express · cotação online',
   SSW: 'Cotação online (SSW)',
   ALFA: 'Alfa Transportes · cotação online',
+  JT: 'J&T Express · cotação online',
 }
 
 export interface QuoteInput {
@@ -137,7 +138,7 @@ export interface QuoteResult {
   /** Coletas da transportadora no dia da cotação, na filial de origem: até que horas tirar pedido e a hora da coleta. */
   pickups?: { cutoff: string; pickup: string; note: string | null }[]
   /** Cotação online (API): de onde veio; não tem tabela no CRM. */
-  online?: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'AZUL' | 'DHL' | 'SSW' | 'ALFA'
+  online?: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'AZUL' | 'DHL' | 'SSW' | 'ALFA' | 'JT'
   /** Como a carga chega à transportadora: ela coleta na empresa ou a empresa despacha (leva até ela). */
   pickupMode?: 'COLETA' | 'DESPACHO'
   /** Campanha de frete que vale para esta opção: o que cobrar do cliente em vez do total da tabela. */

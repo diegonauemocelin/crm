@@ -212,6 +212,17 @@ class MagazordFreightDto {
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => MagazordFreightItemDto) items!: MagazordFreightItemDto[]
 }
 
+class JtDto {
+  @IsOptional() @IsBoolean() enabled?: boolean
+  @IsOptional() @IsIn(['PRODUCAO', 'TESTE']) env?: 'PRODUCAO' | 'TESTE'
+  @IsOptional() @IsString() @MaxLength(30) apiAccount?: string
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(200) privateKey?: string | null
+  @IsOptional() @IsString() @MaxLength(30) customerCode?: string
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(100) password?: string | null
+  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsString({ each: true }) types?: string[]
+  @IsOptional() @IsIn(['01', '02']) serviceType?: '01' | '02'
+}
+
 class CampaignsDto {
   /** Lista completa das campanhas (validada e limpa no serviço: cleanCampaigns). */
   @IsArray() @ArrayMaxSize(100) list!: unknown[]
@@ -226,6 +237,7 @@ class RedispatchesDto {
 class IntegrationsDto {
   @IsOptional() @IsObject() @ValidateNested() @Type(() => BraspressDto) braspress?: BraspressDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => JadlogDto) jadlog?: JadlogDto
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => JtDto) jt?: JtDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => RodonavesDto) rodonaves?: RodonavesDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => AzulDto) azul?: AzulDto
   @IsOptional() @IsObject() @ValidateNested() @Type(() => DhlDto) dhl?: DhlDto

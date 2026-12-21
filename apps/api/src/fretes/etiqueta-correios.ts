@@ -27,11 +27,16 @@ export interface LabelPerson {
   /** Telefone só com dígitos (DDD + número). */
   fone: string
   email: string
+  /** Inscrição estadual (a J&T pede a do remetente). */
+  ie?: string
   endereco: LabelAddress
 }
 export interface LabelNfe {
   key: string
   number: string
+  /** Série e data de emissão (a J&T pede na etiqueta). */
+  series?: string | null
+  issuedAt?: string | null
   value: number
   /** Peso bruto (kg) da nota; null = não informado. */
   weightKg: number | null
@@ -82,6 +87,7 @@ export function labelFromNfe(raw: string): LabelNfe {
     doc: digits(tag(b, 'CNPJ') ?? tag(b, 'CPF')),
     fone: digits(tag(e, 'fone')),
     email: cut(tag(b, 'email'), 255),
+    ie: digits(tag(b, 'IE')).slice(0, 20),
     endereco: address(e),
   })
   const recipient = person(dest, enderDest)
@@ -96,6 +102,8 @@ export function labelFromNfe(raw: string): LabelNfe {
   return {
     key,
     number: tag(ide, 'nNF') ?? '',
+    series: tag(ide, 'serie') ?? null,
+    issuedAt: (tag(ide, 'dhEmi') ?? '').replace('T', ' ').slice(0, 19) || null,
     value: Number(tag(block(inf, 'ICMSTot') ?? '', 'vNF')) || 0,
     weightKg: weight > 0 ? Math.round(weight * 1000) / 1000 : null,
     sender: person(emit, enderEmit),

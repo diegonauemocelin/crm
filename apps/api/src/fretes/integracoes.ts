@@ -38,6 +38,8 @@ export interface IntegrationsConfig {
   /** Outras transportadoras que usam o SSW (ex.: Fabris), cada uma com o seu domínio, login e senha. */
   sswMore?: SswConfig[]
   alfa?: AlfaConfig
+  /** J&T Express (Open Platform Brasil): cotação, etiqueta com a NF-e e rastreio pela chave. */
+  jt?: import('./jt').JtConfig
   braspress: {
     enabled: boolean
     /** Usuário e senha da API, fornecidos pela Braspress (senha criptografada). */
@@ -280,7 +282,7 @@ export function packageOf(m: { realWeight: number; volumes?: { height?: number |
 }
 
 export interface OnlineQuote {
-  source: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'AZUL' | 'DHL' | 'SSW' | 'ALFA'
+  source: 'MELHOR_ENVIO' | 'CORREIOS' | 'BRASPRESS' | 'JADLOG' | 'RODONAVES' | 'AZUL' | 'DHL' | 'SSW' | 'ALFA' | 'JT'
   serviceId: string
   carrier: string
   service: string

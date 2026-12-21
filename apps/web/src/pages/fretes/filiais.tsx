@@ -166,6 +166,8 @@ interface OnlineView {
   /** Outras transportadoras do sistema SSW (ex.: Fabris). */
   sswMore?: SswView[]
   alfa?: { enabled: boolean; hasKey: boolean; units: { unitId: string; hasKey: boolean }[] }
+  jt?: { enabled: boolean; env: 'PRODUCAO' | 'TESTE'; apiAccount: string; hasPrivateKey: boolean; customerCode: string; hasPassword: boolean; types: string[]; serviceType: '01' | '02' }
+  jtTypes?: Record<string, string>
 }
 type SswView = { enabled: boolean; hasPassword: boolean; name: string; domain: string; login: string; cnpj: string; goods: number }
 
@@ -187,7 +189,7 @@ function OnlineQuotes() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, Rodonaves, Azul Cargo, Alfa, transportadoras do SSW (TW, Fabris…) e DHL Express
+          <PlugIcon className="size-4" aria-hidden /> Cotação online: Melhor Envio, Correios, Braspress, Jadlog, J&T, Rodonaves, Azul Cargo, Alfa, transportadoras do SSW (TW, Fabris…) e DHL Express
         </CardTitle>
         <CardDescription>
           Ligadas, a cotação de frete também consulta essas APIs na hora e mostra os valores junto com as tabelas, para comparar. As chaves ficam criptografadas e nunca voltam para a tela.
@@ -201,6 +203,7 @@ function OnlineQuotes() {
             <BraspressForm v={d.braspress} editable={editable} saving={save.isPending} onSave={(b) => save.mutate({ braspress: b })} />
             <BraspressUnits v={d.braspress} editable={editable} saving={save.isPending} onSave={(u) => save.mutate({ braspress: { unit: u } })} />
             {d.alfa && <AlfaForm v={d.alfa} editable={editable} saving={save.isPending} onSave={(a) => save.mutate({ alfa: a })} />}
+            {d.jt && <JtForm v={d.jt} types={d.jtTypes ?? {}} editable={editable} saving={save.isPending} onSave={(x) => save.mutate({ jt: x })} />}
             {d.jadlog && <JadlogForm v={d.jadlog} editable={editable} saving={save.isPending} onSave={(j) => save.mutate({ jadlog: j })} />}
             {d.rodonaves && <RodonavesForm v={d.rodonaves} editable={editable} saving={save.isPending} onSave={(r) => save.mutate({ rodonaves: r })} />}
             {d.azul && <AzulForm v={d.azul} services={d.azulServices ?? []} editable={editable} saving={save.isPending} onSave={(a) => save.mutate({ azul: a })} />}
@@ -579,6 +582,81 @@ function JadlogForm({ v, editable, saving, onSave }: { v: OnlineView['jadlog']; 
             Adicionar modalidade
           </Button>
         )}
+      </div>
+      {editable && (
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={saving} onClick={() => onSave(body(v.enabled))}>
+            {saving && <Loader2Icon className="animate-spin" aria-hidden />} Salvar
+          </Button>
+          <Button variant="outline" disabled={saving} onClick={() => onSave(body(!v.enabled))}>
+            {v.enabled ? 'Desligar' : 'Salvar e ligar'}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function JtForm({ v, types, editable, saving, onSave }: { v: NonNullable<OnlineView['jt']>; types: Record<string, string>; editable: boolean; saving: boolean; onSave: (b: Record<string, unknown>) => void }) {
+  const [env, setEnv] = useState(v.env)
+  const [apiAccount, setApiAccount] = useState(v.apiAccount)
+  const [privateKey, setPrivateKey] = useState('')
+  const [customerCode, setCustomerCode] = useState(v.customerCode)
+  const [password, setPassword] = useState('')
+  const [picked, setPicked] = useState<string[]>(v.types)
+  const [serviceType, setServiceType] = useState(v.serviceType)
+  const body = (enabled: boolean) => ({ enabled, env, apiAccount, customerCode, types: picked, serviceType, ...(privateKey.trim() ? { privateKey: privateKey.trim() } : {}), ...(password.trim() ? { password: password.trim() } : {}) })
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium">J&T Express</p>
+        <Badge variant="outline" className={v.enabled ? 'border-[#0ca30c]/50 text-[#006300] dark:text-[#0ca30c]' : 'text-muted-foreground'}>{v.enabled ? 'Ligado' : v.hasPrivateKey ? 'Desligado' : 'Não conectado'}</Badge>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        API da J&T Brasil (Open Platform): cotação na hora, etiqueta pela NF-e em Etiquetas e rastreio pela chave da nota. O apiAccount e a privateKey ficam no console do Open Platform (open.jtjms-br.com); o código do cliente e a senha são passados pela base da J&T que atende a empresa.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="jt-env">Ambiente</Label>
+          <select id="jt-env" className="h-9 w-full rounded-md border bg-transparent px-2" value={env} onChange={(e) => setEnv(e.target.value === 'TESTE' ? 'TESTE' : 'PRODUCAO')} disabled={!editable}>
+            <option value="PRODUCAO">Produção</option>
+            <option value="TESTE">Testes da J&T</option>
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="jt-acc">apiAccount</Label>
+          <Input id="jt-acc" inputMode="numeric" value={apiAccount} onChange={(e) => setApiAccount(e.target.value)} disabled={!editable} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="jt-key">privateKey {v.hasPrivateKey && <span className="text-xs text-muted-foreground">(em branco mantém)</span>}</Label>
+          <Input id="jt-key" type="password" autoComplete="off" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} disabled={!editable} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="jt-cli">Código do cliente</Label>
+          <Input id="jt-cli" placeholder="Ex.: J0086..." value={customerCode} onChange={(e) => setCustomerCode(e.target.value)} disabled={!editable} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="jt-pwd">Senha do cliente {v.hasPassword && <span className="text-xs text-muted-foreground">(em branco mantém)</span>}</Label>
+          <Input id="jt-pwd" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!editable} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="jt-svc">Coleta</Label>
+          <select id="jt-svc" className="h-9 w-full rounded-md border bg-transparent px-2" value={serviceType} onChange={(e) => setServiceType(e.target.value === '02' ? '02' : '01')} disabled={!editable}>
+            <option value="01">A J&T coleta na filial</option>
+            <option value="02">A empresa leva até a base/loja J&T</option>
+          </select>
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label>Tipos de envio do contrato</Label>
+        <div className="flex flex-wrap gap-3 text-sm">
+          {Object.entries(types).map(([code, name]) => (
+            <label key={code} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={picked.includes(code)} disabled={!editable} onChange={(e) => setPicked(e.target.checked ? [...picked, code] : picked.filter((x) => x !== code))} />
+              {name}
+            </label>
+          ))}
+        </div>
       </div>
       {editable && (
         <div className="flex flex-wrap gap-2">
