@@ -21,7 +21,7 @@ import { effectiveMonitorNumbers, monitorAccessOf, monitorWhere } from './monito
 import { type AgendaCategory, answersClient, applyVariables, cleanRules, contactCard, type CompanyCategory, contactsFromWhatsapp, decide, DEFAULT_RULES, detectOutgoing, isClosingMessage, isOpen, LABEL_COLORS, subBusinessMs, type LabelColor, parseContactList, parseGoogleContacts, parseReceipts, receiptUpgrades, retentionCutoffs, toCallVia, parseVcf, safeFileName, SendRate, sentActions, signed, uploadName, type WaRules } from './envio'
 import { parseCsv } from '../atendimento/planilha'
 import { answersNote, type BotOutcome, botStateOf, chooseFlow, continueFlow, flowOf, startFlow } from './fluxo'
-import { chunks, HISTORY_BATCH, HISTORY_NAME, historyConvKey, historyConvWhere, historyFloors, historyFrom, addHistoryStats, historyShape, historyHours, historyIsLast, historyKnownWhere, historyName, historyNote, historyPatch, type HistoryPick, historyStale, importDays, isOldHistory, lidOwners, matchHistoryConversation, pickHistory } from './historico'
+import { chunks, HISTORY_BATCH, HISTORY_NAME, historyConvKey, historyConvWhere, historyFloors, historyFrom, addHistoryStats, historyShape, phoneUnread, historyHours, historyIsLast, historyKnownWhere, historyName, historyNote, historyPatch, type HistoryPick, historyStale, importDays, isOldHistory, lidOwners, matchHistoryConversation, pickHistory } from './historico'
 import { extOf, INLINE_MEDIA_MAX_BYTES, INLINE_MIME, MEDIA_MAX_BYTES, openSecretEdit, parseCalls, parseMessage, parseReaction, parseRevision, parseSecretEdit, type ParsedSecretEdit, parseRevisionEvent, type ParsedMessage, UNKNOWN_TEXT, UNREADABLE_TEXT, unknownKeys, type ParsedRevision, phoneFromDigits, phoneLabel, forwardedText, phoneVariants, previewOf, QUICK_REPLY_MAX_FILES, replyFiles, whatsappOf, withReaction } from './mensagens'
 import { cleanFiliais, DEFAULT_FILIAIS, FILIAIS_KEY, FILIAL_COLORS } from './filiais'
 
@@ -615,6 +615,8 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
       if (full && gravadasLote) await this.prisma.whatsappNumber.update({ where: { id: n.id }, data: { historyCount: { increment: gravadasLote }, historyUpdatedAt: new Date() } })
       await new Promise((r) => setImmediate(r))
     }
+    // Importação do aparelho: a conversa aparece no chat e fica com as não lidas que o celular mostra.
+    if (full) await this.mirrorPhoneUnread(n, wanted).catch((err: unknown) => this.logger.warn(`Não lidas do celular não aplicadas (${n.name}): ${(err as Error).message}`))
     // Nota em cada conversa que recebeu mensagens: quem atende entende por que apareceram mensagens antigas. Na
     // importação do aparelho, uma nota só por conversa (os pedaços seguintes somam nela).
     for (const [conversationId, count] of perConv) {
@@ -677,6 +679,26 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
    * Uma mensagem do histórico: acha (ou cria) a conversa DO NÚMERO que recebeu e grava, sem nenhuma ação automática.
    * old: mensagem com mais de 48 h (importação do aparelho), entra só como registro.
    */
+  /**
+   * Não lidas como no celular, por conversa do pedaço (também as mensagens que já estavam no CRM): o que o cliente
+   * mandou depois da última resposta e o celular não marcou como lido. A conversa que a importação tinha arquivado
+   * volta para a lista do chat. Conversa com mensagem mais nova (ao vivo) fica como está.
+   */
+  private async mirrorPhoneUnread(n: WhatsappNumber, items: ParsedMessage[]) {
+    const groups = new Map<string, ParsedMessage[]>()
+    for (const p of items) groups.set(historyConvKey(n.id, p), [...(groups.get(historyConvKey(n.id, p)) ?? []), p])
+    for (const list of groups.values()) {
+      const { unread, newest } = phoneUnread(list)
+      if (!newest) continue
+      const candidates = await this.prisma.whatsappConversation.findMany({ where: historyConvWhere(n.id, list[0]!), take: 20 })
+      const conv = matchHistoryConversation(candidates, n.id, list[0]!)
+      if (!conv || (conv.lastMessageAt && conv.lastMessageAt > newest)) continue
+      const reopen = conv.status === 'ARQUIVADA' && conv.closedByName === HISTORY_NAME
+      if (conv.unread === unread && !reopen) continue
+      await this.prisma.whatsappConversation.update({ where: { id: conv.id }, data: { unread, ...(reopen ? { status: 'ABERTA', closedAt: null, closedByName: null } : {}) } })
+    }
+  }
+
   private async storeHistory(n: WhatsappNumber, p: ParsedMessage, rules: WaRules, old: boolean) {
     const phone = phoneFromDigits(p.phoneDigits)
     const candidates = await this.prisma.whatsappConversation.findMany({ where: historyConvWhere(n.id, p), take: 20 })
@@ -694,7 +716,9 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
           : null
       const plan = decide(rules, { marked: contact?.category ?? null, hasLead: !!lead, idle: true, fromMe: p.fromMe, hasPhone: !!phone, numberOpensRecords: n.createRecords })
       conv = await this.prisma.whatsappConversation.create({
-        data: { tenantId: n.tenantId, numberId: n.id, jid: p.jid, phone, name, category: plan.category, leadId: lead && plan.linkLead ? lead.id : null, ...(old ? { status: 'ARQUIVADA', noReplyNeeded: true, closedAt: new Date(), closedByName: HISTORY_NAME } : {}) },
+        // Com "Importar mensagens do aparelho" a conversa fica na lista do chat, como no celular (as não lidas vêm do
+        // celular, em mirrorPhoneUnread); sem a importação, conversa que começa por mensagem antiga entra finalizada.
+        data: { tenantId: n.tenantId, numberId: n.id, jid: p.jid, phone, name, category: plan.category, leadId: lead && plan.linkLead ? lead.id : null, ...(old ? (n.importHistory ? { noReplyNeeded: true } : { status: 'ARQUIVADA', noReplyNeeded: true, closedAt: new Date(), closedByName: HISTORY_NAME }) : {}) },
       })
     }
     const tooBig = !!p.media?.size && p.media.size > MEDIA_MAX_BYTES

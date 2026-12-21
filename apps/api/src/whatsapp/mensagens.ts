@@ -30,6 +30,8 @@ export interface ParsedMessage {
   senders?: string[]
   /** Pessoas mencionadas (@) na mensagem (jid: telefone@s.whatsapp.net ou @lid). */
   mentions?: string[]
+  /** Histórico do aparelho: situação da mensagem no celular (READ/PLAYED = já lida lá). */
+  phoneStatus?: string | null
 }
 
 type Obj = Record<string, unknown>

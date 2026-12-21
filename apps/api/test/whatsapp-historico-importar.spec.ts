@@ -11,6 +11,8 @@ import {
   historyFloors,
   historyShape,
   slimHistory,
+  phoneUnread,
+  readOnPhone,
   historyFrom,
   historyHours,
   historyIsLast,
@@ -216,5 +218,19 @@ describe('pedaço enxugado ao chegar', () => {
     const p = pickHistory(s.items, from)
     expect(p.items.map((i) => i.waId)).toEqual(['A'])
     expect(slimHistory(null, from)).toMatchObject({ recebidas: 0, items: [] })
+  })
+})
+
+describe('não lidas como no celular', () => {
+  it('conta só o que o cliente mandou depois da última resposta e o celular não leu', () => {
+    const at = (h: number) => new Date(Date.UTC(2026, 11, 10, h))
+    expect(readOnPhone('READ')).toBe(true)
+    expect(readOnPhone('PLAYED')).toBe(true)
+    expect(readOnPhone('DELIVERY_ACK')).toBe(false)
+    expect(phoneUnread([{ at: at(9), fromMe: false, phoneStatus: 'DELIVERY_ACK' }, { at: at(10), fromMe: true, phoneStatus: null }, { at: at(12), fromMe: false, phoneStatus: 'DELIVERY_ACK' }, { at: at(11), fromMe: false, phoneStatus: 'READ' }])).toEqual({ unread: 1, newest: at(12) })
+    expect(phoneUnread([{ at: at(9), fromMe: false, phoneStatus: 'READ' }])).toEqual({ unread: 0, newest: at(9) })
+    // O status do celular passa pelo pedaço enxugado e chega na mensagem lida.
+    const raw = [{ key: { id: 'S1', remoteJid: '5549999990000@s.whatsapp.net', fromMe: false }, message: { conversation: 'oi' }, messageTimestamp: Math.floor(at(9).getTime() / 1000), status: 'READ' }]
+    expect(pickHistory(slimHistory(raw, at(0)).items, at(0)).items[0]?.phoneStatus).toBe('READ')
   })
 })

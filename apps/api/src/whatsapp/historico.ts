@@ -156,6 +156,10 @@ export function pickHistory(data: unknown, from: Date): HistoryPick {
   // O WhatsApp manda cada conversa da mais nova para a mais antiga: lendo de trás para frente, empate fica na ordem de envio.
   for (let i = list.length - 1; i >= 0; i--) {
     const p = parseMessage(list[i])
+    if (p) {
+      const st = (list[i] as { status?: unknown } | null)?.status
+      p.phoneStatus = typeof st === 'string' ? st : null
+    }
     if (!p || seen.has(p.waId)) {
       out.ignoradas++
       continue
@@ -227,7 +231,7 @@ export function historyPatch(conv: HistoryConv, p: Pick<ParsedMessage, 'at' | 'f
 export function historyNote(count: number, importDaysChosen?: number) {
   if (importDaysChosen) {
     const what = count === 1 ? '1 mensagem foi importada' : `${count} mensagens foram importadas`
-    return `${what} do aparelho (Importar mensagens do aparelho, últimos ${importDaysChosen} dias), com a data e a hora originais. Não foi aberto lead nem pré-venda e nenhuma resposta automática foi enviada. Mensagens com mais de 2 dias entram só como registro (não contam como não lidas nem no tempo de espera).`
+    return `${what} do aparelho (Importar mensagens do aparelho, últimos ${importDaysChosen} dias), com a data e a hora originais. Não foi aberto lead nem pré-venda e nenhuma resposta automática foi enviada. A conversa fica no chat com as não lidas como estão no celular; mensagens com mais de 2 dias não entram no tempo de espera.`
   }
   const what = count === 1 ? '1 mensagem que não tinha chegado ao CRM foi recuperada' : `${count} mensagens que não tinham chegado ao CRM foram recuperadas`
   return `${what} do histórico do WhatsApp (número conectado de novo pelo QR Code), com a data e a hora originais. Não foi aberto lead nem pré-venda e nenhuma resposta automática foi enviada: confira se o cliente ainda espera retorno.`
@@ -302,4 +306,22 @@ export function slimHistory(data: unknown, from: Date): { items: unknown[]; rece
     out.items.push(strip(raw))
   }
   return out
+}
+
+/** Mensagem recebida que já foi lida no celular (o WhatsApp marca READ ou PLAYED, no áudio). */
+export const readOnPhone = (s: string | null | undefined) => s === 'READ' || s === 'PLAYED'
+
+/**
+ * Não lidas como estão no celular, para cada conversa do pedaço: mensagens do cliente depois da última resposta da
+ * empresa que o celular ainda não marcou como lidas. Devolve também a hora da mais nova (para não mexer numa conversa
+ * que já teve mensagem mais nova, ao vivo).
+ */
+export function phoneUnread(items: Pick<ParsedMessage, 'at' | 'fromMe' | 'phoneStatus'>[]) {
+  const sorted = [...items].sort((a, b) => a.at.getTime() - b.at.getTime())
+  let unread = 0
+  for (const m of sorted) {
+    if (m.fromMe) unread = 0
+    else if (!readOnPhone(m.phoneStatus)) unread++
+  }
+  return { unread, newest: sorted.at(-1)?.at ?? null }
 }
