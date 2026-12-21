@@ -117,6 +117,15 @@ export function historyStale(
 /** Nome que aparece na nota deixada nas conversas que receberam mensagens do histórico. */
 export const HISTORY_NAME = 'Histórico do WhatsApp'
 
+/**
+ * Datas-limite da janela do número: sem "Importar mensagens do aparelho", nada de antes do cadastro do número no CRM
+ * (só o que faltou de uma sessão caída). Com a importação ligada, vale o período escolhido, mesmo antes do cadastro:
+ * é justamente o que se quer trazer do celular ao ligar um número novo.
+ */
+export function historyFloors(n: { importHistory: boolean; createdAt: Date }) {
+  return n.importHistory ? [] : [n.createdAt]
+}
+
 /** Começo da janela: as últimas HISTORY_HOURS, nunca antes das datas-limite (cadastro do número, lead apagado pela LGPD). */
 export function historyFrom(now: Date, floors: (Date | null | undefined)[] = [], hours = HISTORY_HOURS) {
   return new Date(Math.max(now.getTime() - hours * 3_600_000, ...floors.filter((d): d is Date => !!d).map((d) => d.getTime())))

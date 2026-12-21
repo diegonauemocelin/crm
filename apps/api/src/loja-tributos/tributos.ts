@@ -84,8 +84,17 @@ export function tributosScript(cfg: TributosConfig, live: boolean) {
   if (window.__usaTributos) return; window.__usaTributos = 1;
   var C = ${data};
   var test = /[?&]tributos=teste\\b/.test(location.search);
-  try { if (test) sessionStorage.setItem('usaTrib', '1'); test = test || sessionStorage.getItem('usaTrib') === '1'; } catch (e) {}
+  // ?tributos=sair desliga o modo teste nesta aba.
+  if (/[?&]tributos=sair\\b/.test(location.search)) { try { sessionStorage.removeItem('usaTrib'); } catch (e) {} test = false; }
+  else try { if (test) sessionStorage.setItem('usaTrib', '1'); test = test || sessionStorage.getItem('usaTrib') === '1'; } catch (e) {}
   if (!C.live && !test) return;
+  // Antes de valer: só quem abriu o modo teste vê, com a faixa "Modo teste" (e o link para sair).
+  if (!C.live) {
+    var bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;left:12px;bottom:84px;z-index:99999;padding:6px 10px;border-radius:6px;background:#b91c1c;color:#fff;font:600 12px/1.3 Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3)';
+    bar.innerHTML = 'Tributos: modo teste (só você vê) · <a style="color:#fff;text-decoration:underline" href="?tributos=sair">sair</a>';
+    (document.body || document.documentElement).appendChild(bar);
+  }
   var PRICE = /R\\$\\s*([\\d.]+,\\d{2})/;
   var num = function (s) { return Number(String(s).replace(/\\./g, '').replace(',', '.')); };
   var brl = function (v) { return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); };

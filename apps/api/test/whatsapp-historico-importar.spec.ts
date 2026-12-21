@@ -7,6 +7,7 @@ import {
   HISTORY_WAIT_MS,
   historyConvKey,
   historyConvWhere,
+  historyFloors,
   historyFrom,
   historyHours,
   historyIsLast,
@@ -52,6 +53,9 @@ describe('Importar mensagens do aparelho: período', () => {
     const hours = historyHours({ importHistory: true, importHistoryDays: 15 })
     expect(historyFrom(now, [], hours)).toEqual(ago(15 * 24))
     expect(historyFrom(now, [ago(72)], hours)).toEqual(ago(72))
+    // Número cadastrado há 1 hora com a importação ligada: os 15 dias entram (antes ficava tudo fora da janela).
+    expect(historyFrom(now, historyFloors({ importHistory: true, createdAt: ago(1) }), hours)).toEqual(ago(15 * 24))
+    expect(historyFrom(now, historyFloors({ importHistory: false, createdAt: ago(1) }), 48)).toEqual(ago(1))
     const pick = pickHistory([msg('A1', 24 * 10), msg('A2', 24 * 20), msg('A3', 1)], historyFrom(now, [], hours))
     expect(pick.items.map((p) => p.waId)).toEqual(['A1', 'A3'])
     expect(pick.foraDaJanela).toBe(1)

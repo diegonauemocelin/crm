@@ -21,7 +21,7 @@ import { effectiveMonitorNumbers, monitorAccessOf, monitorWhere } from './monito
 import { type AgendaCategory, answersClient, applyVariables, cleanRules, contactCard, type CompanyCategory, contactsFromWhatsapp, decide, DEFAULT_RULES, detectOutgoing, isClosingMessage, isOpen, LABEL_COLORS, subBusinessMs, type LabelColor, parseContactList, parseGoogleContacts, parseReceipts, receiptUpgrades, retentionCutoffs, toCallVia, parseVcf, safeFileName, SendRate, sentActions, signed, uploadName, type WaRules } from './envio'
 import { parseCsv } from '../atendimento/planilha'
 import { answersNote, type BotOutcome, botStateOf, chooseFlow, continueFlow, flowOf, startFlow } from './fluxo'
-import { chunks, HISTORY_BATCH, HISTORY_NAME, historyConvKey, historyConvWhere, historyFrom, historyHours, historyIsLast, historyKnownWhere, historyName, historyNote, historyPatch, type HistoryPick, historyStale, importDays, isOldHistory, lidOwners, matchHistoryConversation, pickHistory } from './historico'
+import { chunks, HISTORY_BATCH, HISTORY_NAME, historyConvKey, historyConvWhere, historyFloors, historyFrom, historyHours, historyIsLast, historyKnownWhere, historyName, historyNote, historyPatch, type HistoryPick, historyStale, importDays, isOldHistory, lidOwners, matchHistoryConversation, pickHistory } from './historico'
 import { extOf, INLINE_MEDIA_MAX_BYTES, INLINE_MIME, MEDIA_MAX_BYTES, openSecretEdit, parseCalls, parseMessage, parseReaction, parseRevision, parseSecretEdit, type ParsedSecretEdit, parseRevisionEvent, type ParsedMessage, UNKNOWN_TEXT, UNREADABLE_TEXT, unknownKeys, type ParsedRevision, phoneFromDigits, phoneLabel, forwardedText, phoneVariants, previewOf, QUICK_REPLY_MAX_FILES, replyFiles, whatsappOf, withReaction } from './mensagens'
 import { cleanFiliais, DEFAULT_FILIAIS, FILIAIS_KEY, FILIAL_COLORS } from './filiais'
 
@@ -514,7 +514,7 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!n || n.deletedAt) return null
     const now = new Date()
     const full = n.importHistory
-    const picked = pickHistory(data, historyFrom(now, [n.createdAt], historyHours(n)))
+    const picked = pickHistory(data, historyFrom(now, historyFloors(n), historyHours(n)))
     if (full) await this.startHistory(n, now)
     const result = await this.saveHistory(n, picked, client, full, now)
     if (full) {
