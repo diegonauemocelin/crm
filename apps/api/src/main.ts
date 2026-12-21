@@ -1,6 +1,6 @@
 import 'reflect-metadata'
 import './common/types'
-import { ValidationPipe } from '@nestjs/common'
+import { Logger as NestLogger, ValidationPipe } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
@@ -36,9 +36,13 @@ async function bootstrap() {
   // Eventos do WhatsApp (rede interna): mensagens com miniaturas de foto/vídeo podem passar de 1 MB. O histórico que o
   // WhatsApp manda ao ler o QR Code (messages.set) vem num pedido só e pode ter dezenas de MB: limite maior só com o segredo.
   const whatsappEvents = json({ limit: '5mb' })
-  const whatsappHistory = json({ limit: '48mb' })
+  const whatsappHistory = json({ limit: '120mb' })
   app.use('/api/webhooks/whatsapp', (req: Request, res: Response, next: NextFunction) =>
-    (env.evolutionWebhookSecret && safeEqual(req.path.slice(1), env.evolutionWebhookSecret) ? whatsappHistory : whatsappEvents)(req, res, next),
+    (env.evolutionWebhookSecret && safeEqual(req.path.slice(1), env.evolutionWebhookSecret) ? whatsappHistory : whatsappEvents)(req, res, (err?: unknown) => {
+      // Pedaço recusado (ex.: maior que o limite): fica no log, para entender uma importação do histórico que não chegou.
+      if (err) new NestLogger('WhatsappWebhook').warn(`Evento do WhatsApp recusado: ${(err as Error).message} (${req.headers['content-length'] ?? '?'} bytes)`)
+      next(err)
+    }),
   )
   // Resultado das consultas da Tcar: páginas de 200 produtos com referências e filiais, e as fotos de um produto (até 6,
   // em base64; a Tcar corta em 16 MB de imagem por resposta). O contato (ping) é pequeno.

@@ -7,7 +7,9 @@ import {
   HISTORY_WAIT_MS,
   historyConvKey,
   historyConvWhere,
+  addHistoryStats,
   historyFloors,
+  historyShape,
   historyFrom,
   historyHours,
   historyIsLast,
@@ -186,5 +188,14 @@ describe('Importar mensagens do aparelho: volume e mensagens antigas', () => {
     expect(historyNote(12, 7)).toMatch(/^12 mensagens foram importadas/)
     expect(historyNote(12, 7)).toMatch(/nenhuma resposta automática foi enviada/)
     expect(historyNote(3)).toMatch(/^3 mensagens que não tinham chegado ao CRM foram recuperadas/)
+  })
+})
+
+describe('totais da importação', () => {
+  it('soma os pedaços e descreve o formato sem conteúdo', () => {
+    const a = addHistoryStats(null, { recebidas: 10, grupos: 2, foraDaJanela: 3, ignoradas: 1 }, { jaNoCrm: 1, gravadas: 3 })
+    expect(addHistoryStats(a, { recebidas: 5, grupos: 0, foraDaJanela: 0, ignoradas: 5 }, null)).toEqual({ pedacos: 2, recebidas: 15, grupos: 2, foraDaJanela: 3, ignoradas: 6, jaNoCrm: 1, gravadas: 3 })
+    expect(historyShape([{ key: { remoteJid: '5549999@s.whatsapp.net', id: 'x' }, message: { conversation: 'segredo' }, messageTimestamp: 1 }])).toBe('campos [key, message, messageTimestamp] · key [remoteJid, id] · contato …@s.whatsapp.net · message [conversation] · data number')
+    expect(historyShape([])).toMatch(/lista vazia/)
   })
 })

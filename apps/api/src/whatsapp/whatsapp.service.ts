@@ -6,7 +6,7 @@ import type { AuthUser } from '../common/types'
 import { env } from '../config/env'
 import { PrismaService } from '../prisma/prisma.service'
 import { ChatService } from './chat.service'
-import type { Prisma } from '../generated/prisma/client'
+import { Prisma } from '../generated/prisma/client'
 import { DEAF_REASON, DISCONNECTED_BY_CRM, EvolutionClient, EvolutionError, SESSION_DEAD_REASON, acceptedStatus, cleanQr, deafAction, type NumberStatus, silentTooLong } from './evolution'
 import { isOpen } from './envio'
 import { HISTORY_IDLE_MS, importDays } from './historico'
@@ -326,7 +326,7 @@ export class WhatsappService implements OnApplicationBootstrap, OnModuleDestroy 
         if (!r.qr && r.state !== 'open') r = await evo.connect(instanceName)
         if (r.qr) this.qrs.set(id, { qr: r.qr, at: Date.now(), instanceName })
         // Importar mensagens do aparelho: a importação começa quando o celular ler o QR Code e o WhatsApp mandar o histórico.
-        if (n.importHistory) await this.prisma.whatsappNumber.update({ where: { id }, data: { historyStatus: 'AGUARDANDO', historyCount: 0, historyStartedAt: null, historyUpdatedAt: null, historyFinishedAt: null } })
+        if (n.importHistory) await this.prisma.whatsappNumber.update({ where: { id }, data: { historyStatus: 'AGUARDANDO', historyCount: 0, historyStartedAt: null, historyUpdatedAt: null, historyFinishedAt: null, historyStats: Prisma.DbNull } })
         if (r.state === 'open') await this.applyState(n.id, instanceName, 'open', null)
       }
     } catch (err) {

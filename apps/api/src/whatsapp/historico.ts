@@ -232,3 +232,38 @@ export function historyNote(count: number, importDaysChosen?: number) {
   const what = count === 1 ? '1 mensagem que não tinha chegado ao CRM foi recuperada' : `${count} mensagens que não tinham chegado ao CRM foram recuperadas`
   return `${what} do histórico do WhatsApp (número conectado de novo pelo QR Code), com a data e a hora originais. Não foi aberto lead nem pré-venda e nenhuma resposta automática foi enviada: confira se o cliente ainda espera retorno.`
 }
+
+/** Totais da importação, somados a cada pedaço que o WhatsApp manda (aparecem no cartão do número). */
+export interface HistoryStats {
+  pedacos: number
+  recebidas: number
+  grupos: number
+  foraDaJanela: number
+  ignoradas: number
+  jaNoCrm: number
+  gravadas: number
+}
+
+export function addHistoryStats(prev: unknown, p: Pick<HistoryPick, 'recebidas' | 'grupos' | 'foraDaJanela' | 'ignoradas'>, saved: { jaNoCrm?: number; gravadas?: number } | null): HistoryStats {
+  const o = (prev && typeof prev === 'object' ? prev : {}) as Partial<HistoryStats>
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  return {
+    pedacos: n(o.pedacos) + 1,
+    recebidas: n(o.recebidas) + p.recebidas,
+    grupos: n(o.grupos) + p.grupos,
+    foraDaJanela: n(o.foraDaJanela) + p.foraDaJanela,
+    ignoradas: n(o.ignoradas) + p.ignoradas,
+    jaNoCrm: n(o.jaNoCrm) + (saved?.jaNoCrm ?? 0),
+    gravadas: n(o.gravadas) + (saved?.gravadas ?? 0),
+  }
+}
+
+/** Formato do primeiro item que o CRM não leu (só nomes de campos e o tipo do contato, sem conteúdo), para o log. */
+export function historyShape(data: unknown) {
+  const first = Array.isArray(data) ? data[0] : data
+  if (!first || typeof first !== 'object') return `sem itens (${Array.isArray(data) ? 'lista vazia' : typeof data})`
+  const o = first as Record<string, unknown>
+  const key = (o.key ?? {}) as Record<string, unknown>
+  const remote = typeof key.remoteJid === 'string' ? key.remoteJid.replace(/^[^@]*/, '…') : String(key.remoteJid)
+  return `campos [${Object.keys(o).join(', ')}] · key [${Object.keys(key).join(', ')}] · contato ${remote} · message [${Object.keys((o.message ?? {}) as object).slice(0, 5).join(', ')}] · data ${typeof o.messageTimestamp}`
+}

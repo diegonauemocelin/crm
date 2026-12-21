@@ -21,7 +21,7 @@ import { effectiveMonitorNumbers, monitorAccessOf, monitorWhere } from './monito
 import { type AgendaCategory, answersClient, applyVariables, cleanRules, contactCard, type CompanyCategory, contactsFromWhatsapp, decide, DEFAULT_RULES, detectOutgoing, isClosingMessage, isOpen, LABEL_COLORS, subBusinessMs, type LabelColor, parseContactList, parseGoogleContacts, parseReceipts, receiptUpgrades, retentionCutoffs, toCallVia, parseVcf, safeFileName, SendRate, sentActions, signed, uploadName, type WaRules } from './envio'
 import { parseCsv } from '../atendimento/planilha'
 import { answersNote, type BotOutcome, botStateOf, chooseFlow, continueFlow, flowOf, startFlow } from './fluxo'
-import { chunks, HISTORY_BATCH, HISTORY_NAME, historyConvKey, historyConvWhere, historyFloors, historyFrom, historyHours, historyIsLast, historyKnownWhere, historyName, historyNote, historyPatch, type HistoryPick, historyStale, importDays, isOldHistory, lidOwners, matchHistoryConversation, pickHistory } from './historico'
+import { chunks, HISTORY_BATCH, HISTORY_NAME, historyConvKey, historyConvWhere, historyFloors, historyFrom, addHistoryStats, historyShape, historyHours, historyIsLast, historyKnownWhere, historyName, historyNote, historyPatch, type HistoryPick, historyStale, importDays, isOldHistory, lidOwners, matchHistoryConversation, pickHistory } from './historico'
 import { extOf, INLINE_MEDIA_MAX_BYTES, INLINE_MIME, MEDIA_MAX_BYTES, openSecretEdit, parseCalls, parseMessage, parseReaction, parseRevision, parseSecretEdit, type ParsedSecretEdit, parseRevisionEvent, type ParsedMessage, UNKNOWN_TEXT, UNREADABLE_TEXT, unknownKeys, type ParsedRevision, phoneFromDigits, phoneLabel, forwardedText, phoneVariants, previewOf, QUICK_REPLY_MAX_FILES, replyFiles, whatsappOf, withReaction } from './mensagens'
 import { cleanFiliais, DEFAULT_FILIAIS, FILIAIS_KEY, FILIAL_COLORS } from './filiais'
 
@@ -517,8 +517,12 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     const picked = pickHistory(data, historyFrom(now, historyFloors(n), historyHours(n)))
     if (full) await this.startHistory(n, now)
     const result = await this.saveHistory(n, picked, client, full, now)
+    this.logger.log(`Histórico do WhatsApp (${n.name}): pedaço com ${picked.recebidas} item(ns): ${picked.items.length} no período, ${picked.grupos} de grupo, ${picked.foraDaJanela} fora do período, ${picked.ignoradas} ignorado(s).`)
+    if (picked.recebidas > 0 && !picked.items.length && picked.ignoradas === picked.recebidas) this.logger.warn(`Histórico do WhatsApp (${n.name}): nenhum item lido; formato do primeiro: ${historyShape(data)}`)
     if (full) {
-      await this.prisma.whatsappNumber.update({ where: { id: n.id }, data: { historyUpdatedAt: new Date() } })
+      const cur = await this.prisma.whatsappNumber.findUnique({ where: { id: n.id }, select: { historyStats: true } })
+      const stats = addHistoryStats(cur?.historyStats, picked, result)
+      await this.prisma.whatsappNumber.update({ where: { id: n.id }, data: { historyUpdatedAt: new Date(), historyStats: stats as unknown as Prisma.InputJsonValue } })
       if (historyIsLast(extra)) await this.closeHistory(n, 'fim do histórico')
     }
     return result
@@ -532,7 +536,7 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!resume) this.historyRuns.delete(n.id)
     await this.prisma.whatsappNumber.update({
       where: { id: n.id },
-      data: { historyStatus: 'IMPORTANDO', historyFinishedAt: null, historyUpdatedAt: now, ...(resume ? {} : { historyCount: 0, historyStartedAt: now }) },
+      data: { historyStatus: 'IMPORTANDO', historyFinishedAt: null, historyUpdatedAt: now, ...(resume ? {} : { historyCount: 0, historyStartedAt: now, historyStats: Prisma.DbNull }) },
     })
     if (!resume) {
       await this.audit
