@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.57",
+      "date": "2026-12-21",
+      "title": "Histórico do celular no chat, com as não lidas como no celular",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "WhatsApp: nos números com \"Importar mensagens do aparelho\", as conversas importadas ficam na lista do chat (não vão mais para Arquivadas), e as que já tinham ido voltam sozinhas."
+        },
+        {
+          "type": "melhoria",
+          "text": "WhatsApp: as não lidas ficam como no celular: o que já foi lido lá entra como lido e o que está sem ler aparece com o contador. Para atualizar as não lidas das conversas já importadas, desconecte o número e leia o QR Code de novo."
+        }
+      ]
+    },
+    {
       "version": "3.1.56",
       "date": "2026-12-21",
       "title": "Importação do histórico do WhatsApp sem derrubar o sistema",
