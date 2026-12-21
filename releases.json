@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.54",
+      "date": "2026-12-21",
+      "title": "Importação do histórico do WhatsApp e modo teste dos tributos",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "WhatsApp › Números: com \"Importar mensagens do aparelho\" ligado, o histórico traz o período escolhido (ex.: 30 dias) mesmo de antes do cadastro do número no CRM. Antes, número cadastrado na hora importava 0 mensagens. Para trazer, desconecte e leia o novo QR Code."
+        },
+        {
+          "type": "melhoria",
+          "text": "Tributos na loja: no modo teste aparece a faixa \"Tributos: modo teste (só você vê)\" com o link para sair (?tributos=sair). Os clientes só veem a partir de 01/01/2027."
+        }
+      ]
+    },
+    {
       "version": "3.1.53",
       "date": "2026-12-18",
       "title": "Kits pelas vendas da Magazord e fotos do kit na loja",
