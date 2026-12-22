@@ -429,7 +429,7 @@ class QuoteDto {
   @IsOptional() @IsBoolean() allowExpired?: boolean
   @IsOptional() @nullable @IsString() @MaxLength(500) expiredReason?: string | null
   @IsOptional() @IsBoolean() noInvoice?: boolean
-  @ApiPropertyOptional({ enum: ['VENDA', 'COMPRA'] }) @IsOptional() @IsIn(['VENDA', 'COMPRA']) operation?: 'VENDA' | 'COMPRA'
+  @ApiPropertyOptional({ enum: ['VENDA', 'COMPRA', 'TRANSFERENCIA'] }) @IsOptional() @IsIn(['VENDA', 'COMPRA', 'TRANSFERENCIA']) operation?: 'VENDA' | 'COMPRA' | 'TRANSFERENCIA'
   @IsOptional() @IsBoolean() redispatch?: boolean
   @IsOptional() @IsIn(['FILIAL', 'CENTRO']) redispatchFrom?: 'FILIAL' | 'CENTRO'
   @IsOptional() @nullable @IsString() @Matches(/^[A-Za-z0-9-]{1,60}$/) redispatchHubId?: string | null
@@ -457,7 +457,7 @@ class SimulateDto extends QuoteDto {
 class QuoteListDto extends PageDto {
   @IsOptional() @IsUUID() filial?: string
   @IsOptional() @IsUUID() vendedor?: string
-  @IsOptional() @IsIn(['VENDA', 'COMPRA']) tipo?: 'VENDA' | 'COMPRA'
+  @IsOptional() @IsIn(['VENDA', 'COMPRA', 'TRANSFERENCIA']) tipo?: 'VENDA' | 'COMPRA' | 'TRANSFERENCIA'
   @IsOptional() @Matches(CARRIER_LIST) transportadora?: string
   @IsOptional() @IsIn(['CALCULADA', 'SELECIONADA', 'CANCELADA']) situacao?: string
   @IsOptional() @Matches(DATE) de?: string

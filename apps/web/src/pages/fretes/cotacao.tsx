@@ -795,7 +795,9 @@ function NewQuote() {
   const [destZip, setDestZip] = useState('')
   // Venda (sai da filial) ou compra (chega do fornecedor): o perfil pode fixar uma das duas.
   const quoteMode = me?.role.isSystem ? 'AMBOS' : (me?.freightQuoteMode ?? 'AMBOS')
-  const [operation, setOperation] = useState<'VENDA' | 'COMPRA'>(quoteMode === 'COMPRA' ? 'COMPRA' : 'VENDA')
+  const [operation, setOperation] = useState<'VENDA' | 'COMPRA' | 'TRANSFERENCIA'>(quoteMode === 'COMPRA' ? 'COMPRA' : 'VENDA')
+  /** Transferência entre filiais: a filial que recebe (preenche CEP, cidade, UF e o nome sozinho). */
+  const [destUnitId, setDestUnitId] = useState('')
   useEffect(() => {
     if (quoteMode === 'VENDA' || quoteMode === 'COMPRA') setOperation(quoteMode)
   }, [quoteMode])
@@ -898,12 +900,16 @@ function NewQuote() {
     const key = `${operation}|${unitId}`
     const first = !opKey.current
     if (opKey.current === key) return
-    const wasCompra = opKey.current.startsWith('COMPRA')
+    const wasCompra = opKey.current.startsWith('COMPRA') || opKey.current.startsWith('TRANSFERENCIA')
     opKey.current = key
     const u = ctx.units.find((x) => x.id === unitId)
     const uz = u?.zip ? maskCep(u.zip) : ''
     const unitZips = new Set(ctx.units.map((x) => (x.zip ? maskCep(x.zip) : '')).filter(Boolean))
-    if (operation === 'COMPRA') {
+    if (operation === 'TRANSFERENCIA') {
+      // Transferência: sai da filial escolhida; o destino vem da filial que recebe.
+      setPersonType('PJ')
+      setOriginZip(uz)
+    } else if (operation === 'COMPRA') {
       // Compra é sempre de pessoa jurídica (fornecedor com CNPJ).
       setPersonType('PJ')
       setCustomerDoc((v) => (v.replace(/\D/g, '').length === 11 ? '' : v))
@@ -993,8 +999,27 @@ function NewQuote() {
     onError: (e) => toast.error(errorMessage(e)),
   })
 
+  /** Transferência: escolher a filial que recebe preenche o destino (CEP, cidade e UF) e o nome. */
+  const pickDestUnit = (id: string) => {
+    setDestUnitId(id)
+    const u = ctx?.units.find((x) => x.id === id)
+    if (!u) return
+    setCustomerName(u.name)
+    setCustomerDoc(u.cnpj ?? '')
+    setPersonType('PJ')
+    const z = u.zip ? maskCep(u.zip) : ''
+    setDestZip(z)
+    if (u.city && u.state) setDest({ city: u.city, uf: u.state.toUpperCase() })
+    else if (z) cep.mutate(z.replace(/\D/g, ''))
+    else setDest({ city: '', uf: '' })
+  }
+
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    if (operation === 'TRANSFERENCIA') {
+      if (!destUnitId) return toast.error('Escolha a filial que recebe a transferência.')
+      if (destUnitId === unitId) return toast.error('A filial de origem e a de destino são a mesma.')
+    }
     if (!cargoValue && cargoValue !== 0) return toast.error('Informe o valor da nota fiscal (mercadoria).')
     const docDigits = customerDoc.replace(/\D/g, '').length
     if (operation === 'COMPRA' && docDigits > 0 && docDigits !== 14) return toast.error('Na compra, o fornecedor é pessoa jurídica: informe o CNPJ (14 dígitos), não CPF.')
@@ -1060,16 +1085,18 @@ function NewQuote() {
             <FormStep n={1} icon={MapPinIcon} title="Origem e destino" />
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Cotação de</span>
-              {quoteMode === 'AMBOS' ? (
-                <ToggleGroup type="single" variant="outline" size="sm" value={operation} onValueChange={(v) => v && setOperation(v as 'VENDA' | 'COMPRA')} aria-label="Cotação de venda ou de compra">
-                  <ToggleGroupItem value="VENDA">Venda</ToggleGroupItem>
-                  <ToggleGroupItem value="COMPRA">Compra</ToggleGroupItem>
-                </ToggleGroup>
-              ) : (
-                <Badge variant="outline">{quoteMode === 'COMPRA' ? 'Compra' : 'Venda'} (pelo seu perfil)</Badge>
-              )}
+              {/* O perfil limita venda ou compra; a transferência entre filiais vale para todos. */}
+              <ToggleGroup type="single" variant="outline" size="sm" value={operation} onValueChange={(v) => v && setOperation(v as 'VENDA' | 'COMPRA' | 'TRANSFERENCIA')} aria-label="Tipo da cotação">
+                {quoteMode !== 'COMPRA' && <ToggleGroupItem value="VENDA">Venda</ToggleGroupItem>}
+                {quoteMode !== 'VENDA' && <ToggleGroupItem value="COMPRA">Compra</ToggleGroupItem>}
+                <ToggleGroupItem value="TRANSFERENCIA">Transferência entre filiais</ToggleGroupItem>
+              </ToggleGroup>
               <span className="text-xs text-muted-foreground">
-                {operation === 'COMPRA' ? 'Só as tabelas de compra (e as de compra e venda). Origem: o CEP do fornecedor.' : 'Só as tabelas de venda (e as de compra e venda).'}
+                {operation === 'COMPRA'
+                  ? 'Só as tabelas de compra (e as de compra e venda). Origem: o CEP do fornecedor.'
+                  : operation === 'TRANSFERENCIA'
+                    ? 'Escolha a filial que envia e a que recebe: o destino se preenche sozinho. Com o reajuste da tabela, sem repasse a cliente.'
+                    : 'Só as tabelas de venda (e as de compra e venda).'}
               </span>
             </div>
             <div className="grid gap-4 md:grid-cols-4">
@@ -1095,6 +1122,25 @@ function NewQuote() {
                   </SelectContent>
                 </Select>
               </div>
+              {operation === 'TRANSFERENCIA' && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="q-dest-unit">Filial que recebe (destino) *</Label>
+                  <Select value={destUnitId} onValueChange={pickDestUnit}>
+                    <SelectTrigger id="q-dest-unit" className="w-full">
+                      <SelectValue placeholder="Selecione" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ctx?.units
+                        .filter((u) => u.active && u.id !== unitId)
+                        .map((u) => (
+                          <SelectItem key={u.id} value={u.id}>
+                            {u.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="q-origin">{operation === 'COMPRA' ? 'CEP do fornecedor (origem) *' : 'CEP de origem'}</Label>
                 <Input id="q-origin" inputMode="numeric" required={operation === 'COMPRA'} value={originZip} onChange={(e) => setOriginZip(maskCep(e.target.value))} placeholder={operation === 'COMPRA' ? 'CEP de onde sai a mercadoria' : 'Da filial'} />
@@ -1123,9 +1169,9 @@ function NewQuote() {
               </div>
             </div>
 
-            <FormStep n={2} icon={UserIcon} title={operation === 'COMPRA' ? 'Fornecedor (remetente)' : 'Destinatário'} />
+            <FormStep n={2} icon={UserIcon} title={operation === 'COMPRA' ? 'Fornecedor (remetente)' : operation === 'TRANSFERENCIA' ? 'Filial que recebe' : 'Destinatário'} />
             <div className="grid gap-4 md:grid-cols-4">
-              <div className={cn('space-y-1.5', operation === 'COMPRA' && 'hidden')}>
+              <div className={cn('space-y-1.5', operation !== 'VENDA' && 'hidden')}>
                 <Label>Destinatário</Label>
                 <ToggleGroup type="single" variant="outline" value={personType} onValueChange={(v) => v && setPersonType(v as 'PF' | 'PJ')} className="w-full">
                   <ToggleGroupItem value="PJ" className="flex-1">
@@ -1137,22 +1183,22 @@ function NewQuote() {
                 </ToggleGroup>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="q-name">{operation === 'COMPRA' ? 'Nome do fornecedor' : 'Nome do destinatário'}</Label>
+                <Label htmlFor="q-name">{operation === 'COMPRA' ? 'Nome do fornecedor' : operation === 'TRANSFERENCIA' ? 'Filial que recebe' : 'Nome do destinatário'}</Label>
                 <Input id="q-name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} maxLength={160} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="q-doc" title="Algumas transportadoras cobram TDA/TDE de clientes específicos: com o documento, o sistema confere a lista.">{operation === 'COMPRA' ? 'CNPJ do fornecedor' : 'CPF/CNPJ (confere TDA/TDE)'}</Label>
+                <Label htmlFor="q-doc" title="Algumas transportadoras cobram TDA/TDE de clientes específicos: com o documento, o sistema confere a lista.">{operation === 'COMPRA' ? 'CNPJ do fornecedor' : operation === 'TRANSFERENCIA' ? 'CNPJ da filial' : 'CPF/CNPJ (confere TDA/TDE)'}</Label>
                 <Input
                   id="q-doc"
                   inputMode="numeric"
-                  placeholder={operation === 'COMPRA' ? 'Opcional' : 'Opcional: sem ele, vale Jurídica/Física acima'}
+                  placeholder={operation !== 'VENDA' ? 'Opcional' : 'Opcional: sem ele, vale Jurídica/Física acima'}
                   value={customerDoc}
                   onChange={(e) => {
                     const v = e.target.value.replace(/[^\d./-]/g, '').slice(0, 18)
                     setCustomerDoc(v)
                     // CPF (11 dígitos) é pessoa física e CNPJ (14) é jurídica: o destinatário acompanha o documento.
                     const digits = v.replace(/\D/g, '').length
-                    if (operation === 'COMPRA') setPersonType('PJ')
+                    if (operation !== 'VENDA') setPersonType('PJ')
                     else if (digits === 11) setPersonType('PF')
                     else if (digits === 14) setPersonType('PJ')
                   }}
@@ -1674,6 +1720,9 @@ const r2 = (v: number) => Math.round(v * 100) / 100
 /** Campanha de reajuste (acréscimo na tabela). Cotações antigas não guardam o tipo: vale o texto. */
 const isSurcharge = (c: QuoteResult['campaign']) => !!c && (c.mode === 'ACRESCIMO' || /^acr[eé]scimo/i.test(c.label))
 
+/** Compra: o custo real é a tabela + o reajuste da transportadora (quando há); sem repasse ao cliente. */
+const purchaseCost = (r: QuoteResult) => (r.total !== null && r.campaign && isSurcharge(r.campaign) ? r.campaign.customerPrice : r.total)
+
 /**
  * Quanto cobrar do cliente: o frete (com o reajuste da tabela, quando há) + o % do vendedor da poupança de frete.
  * Promoções (desconto, % da nota, grátis) mostram o preço da campanha.
@@ -1691,9 +1740,11 @@ function ModalTag({ r }: { r: QuoteResult }) {
   )
 }
 
-function ChargeHint({ r, wallet, compact = false }: { r: QuoteResult; wallet: { name: string; pct: number } | null; compact?: boolean }) {
+function ChargeHint({ r, wallet, compact = false, purchase = false }: { r: QuoteResult; wallet: { name: string; pct: number } | null; compact?: boolean; purchase?: boolean }) {
   if (r.total === null) return null
   const c = r.campaign
+  // Compra: só o reajuste da tabela conta (promoções e repasse são do cliente da venda).
+  if (purchase && (!c || !isSurcharge(c))) return null
   const box = (tone: 'sky' | 'amber', title: string, children: ReactNode) =>
     compact ? (
       <span className={cn('block text-[11px] font-normal', tone === 'sky' ? 'text-sky-700 dark:text-sky-300' : 'text-amber-700 dark:text-amber-300')} title={title}>
@@ -1733,7 +1784,7 @@ function ChargeHint({ r, wallet, compact = false }: { r: QuoteResult; wallet: { 
       {line('Frete', money(r.total))}
       {c && line(`Reajuste tabela (${fmtNum(surchargePct)}%)`, `+ ${money(surcharge)}`)}
       {wallet && line(`Repasse ao cliente – vendedor (${fmtNum(wallet.pct)}%)`, `+ ${money(sellerValue)}`)}
-      {line('Total a cobrar do cliente', money(charge), true)}
+      {line(purchase ? 'Frete com reajuste' : 'Total a cobrar do cliente', money(charge), true)}
     </>,
   )
 }
@@ -1786,6 +1837,10 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
   /** Transportadoras com todas as tabelas abertas (normalmente aparece só a melhor de cada uma). */
   const [moreOf, setMoreOf] = useState<Set<string>>(() => new Set())
   const ok = quote.results.filter((r) => r.status === 'OK')
+  // Valor que conta para comparar: na compra, já com o reajuste da tabela; na venda, o frete da tabela.
+  // Compra e transferência entre filiais: sem cliente; vale o frete com o reajuste da tabela.
+  const purchase = quote.operation === 'COMPRA' || quote.operation === 'TRANSFERENCIA'
+  const costOf = (r: QuoteResult) => (purchase ? purchaseCost(r) : r.total)
   // Poupança de frete dos vendedores: o vendedor cobra do cliente a cotação + o acréscimo da campanha vigente.
   const wallet = useQuery({ queryKey: ['fretes', 'poupanca', 'vigente'], queryFn: () => api.get<{ id: string; name: string; pct: number; end: string } | null>('/fretes/poupanca/vigente'), staleTime: 300_000, retry: false })
   /**
@@ -1796,27 +1851,29 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
     const m = new Map<QuoteResult, number>()
     const priced = quote.results.filter((r) => r.status === 'OK' && r.total !== null)
     if (!priced.length) return m
-    const prices = priced.map((r) => r.total!)
+    const prices = priced.map((r) => (purchase ? purchaseCost(r) : r.total)!)
     const days = priced.filter((r) => r.deadlineDays !== null).map((r) => r.deadlineDays!)
     const [pMin, pMax] = [Math.min(...prices), Math.max(...prices)]
     const [dMin, dMax] = days.length ? [Math.min(...days), Math.max(...days)] : [0, 0]
     for (const r of priced) {
-      const p = pMax > pMin ? (r.total! - pMin) / (pMax - pMin) : 0
+      const p = pMax > pMin ? ((purchase ? purchaseCost(r) : r.total)! - pMin) / (pMax - pMin) : 0
       const d = r.deadlineDays === null ? 1 : dMax > dMin ? (r.deadlineDays - dMin) / (dMax - dMin) : 0
       m.set(r, (p + d) / 2)
     }
     return m
-  }, [quote.results])
-  const bestBalance = balance.size ? [...balance.entries()].sort((a, b) => a[1] - b[1] || (a[0].total ?? 0) - (b[0].total ?? 0))[0]![0] : null
-  const cheapest = ok.length ? Math.min(...ok.map((r) => r.total!)) : null
+  }, [quote.results, purchase])
+  const bestBalance = balance.size ? [...balance.entries()].sort((a, b) => a[1] - b[1] || (costOf(a[0]) ?? 0) - (costOf(b[0]) ?? 0))[0]![0] : null
+  const cheapest = ok.length ? Math.min(...ok.map((r) => costOf(r)!)) : null
   const fastest = ok.filter((r) => r.deadlineDays !== null).length ? Math.min(...ok.filter((r) => r.deadlineDays !== null).map((r) => r.deadlineDays!)) : null
   const { rows, extra } = useMemo(() => {
     const list = showAll ? quote.results : quote.results.filter((r) => !isHidden(r) || (!!quote.selectedTableId && r.tableId === quote.selectedTableId))
     const sorted = [...list].sort((a, b) => {
       if ((a.status === 'OK') !== (b.status === 'OK')) return a.status === 'OK' ? -1 : 1
-      if (sort === 'equilibrio') return (balance.get(a) ?? 2) - (balance.get(b) ?? 2) || (a.total ?? Infinity) - (b.total ?? Infinity)
-      if (sort === 'prazo') return (a.deadlineDays ?? 999) - (b.deadlineDays ?? 999) || (a.total ?? Infinity) - (b.total ?? Infinity)
-      return (a.total ?? Infinity) - (b.total ?? Infinity) || (a.deadlineDays ?? 999) - (b.deadlineDays ?? 999)
+      const ca = (purchase ? purchaseCost(a) : a.total) ?? Infinity
+      const cb = (purchase ? purchaseCost(b) : b.total) ?? Infinity
+      if (sort === 'equilibrio') return (balance.get(a) ?? 2) - (balance.get(b) ?? 2) || ca - cb
+      if (sort === 'prazo') return (a.deadlineDays ?? 999) - (b.deadlineDays ?? 999) || ca - cb
+      return ca - cb || (a.deadlineDays ?? 999) - (b.deadlineDays ?? 999)
     })
     // Uma linha por transportadora: a melhor (ou a escolhida); as outras tabelas dela ficam recolhidas.
     const out: QuoteResult[] = []
@@ -1854,9 +1911,9 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
         <div>
           <CardTitle className="text-base">
             Cotação nº {quote.code} · {formatCep(quote.originZip)} → {formatCep(quote.destZip)} {quote.destCity ? `(${quote.destCity}/${quote.destUf ?? '—'})` : ''}
-            {quote.operation === 'COMPRA' && (
+            {(quote.operation === 'COMPRA' || quote.operation === 'TRANSFERENCIA') && (
               <Badge variant="outline" className="ml-2 align-middle">
-                Compra
+                {quote.operation === 'COMPRA' ? 'Compra' : 'Transferência'}
               </Badge>
             )}
           </CardTitle>
@@ -1904,7 +1961,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
               if (r.tableId) firstOf.add(r.carrierId)
               const others = extra.get(r.carrierId) ?? 0
               const isOk = r.status === 'OK' && r.total !== null
-              const isCheapest = isOk && r.total === cheapest
+              const isCheapest = isOk && costOf(r) === cheapest
               const isFastest = isOk && r.deadlineDays !== null && r.deadlineDays === fastest
               const isBalance = isOk && bestBalance === r && ok.length > 1
               const pickup = r.pickups?.[0]
@@ -1953,7 +2010,8 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                     <>
                       {(() => {
                         // Venda: o frete da transportadora e o valor a cobrar do cliente lado a lado, o valor a cobrar em destaque.
-                        const charge = quote.operation !== 'COMPRA' ? customerCharge(r, wallet.data ?? null) : null
+                        // Compra: o frete da tabela e o frete com o reajuste da transportadora (sem repasse ao cliente).
+                        const charge = purchase ? purchaseCost(r) : customerCharge(r, wallet.data ?? null)
                         const pct = quote.cargoValue > 0 ? `${pctOf(r.total!, quote.cargoValue)} da mercadoria` : null
                         if (charge === null || Math.abs(charge - (r.total ?? 0)) < 0.01)
                           return (
@@ -1969,13 +2027,13 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                         return (
                           <div className="mt-3 grid grid-cols-2 gap-2">
                             <div className="rounded-lg bg-muted/50 px-3 py-2">
-                              <p className="text-xs text-muted-foreground">Frete da transportadora</p>
+                              <p className="text-xs text-muted-foreground">{purchase ? 'Frete da tabela' : 'Frete da transportadora'}</p>
                               <ModalTag r={r} />
                               <p className="text-lg font-bold tabular-nums">{money(r.total)}</p>
                               {pct && <p className="text-[11px] text-muted-foreground">{pct}</p>}
                             </div>
                             <div className="rounded-lg border border-[#006300]/40 bg-[#006300]/10 px-3 py-2">
-                              <p className="text-xs font-semibold text-[#006300] dark:text-[#4ade80]">Cobrar do cliente</p>
+                              <p className="text-xs font-semibold text-[#006300] dark:text-[#4ade80]">{purchase ? 'Frete com reajuste' : 'Cobrar do cliente'}</p>
                               <p className="text-2xl font-extrabold tabular-nums text-[#006300] dark:text-[#4ade80]">{charge === 0 ? 'Grátis' : money(charge)}</p>
                             </div>
                           </div>
@@ -2004,7 +2062,7 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                           Inclui {money(r.dropOff.cost)} para levar até a transportadora{r.dropOff.provider ? ` (${r.dropOff.provider})` : ''}
                         </p>
                       )}
-                      {quote.operation !== 'COMPRA' && <ChargeHint r={r} wallet={wallet.data ?? null} />}
+                      <ChargeHint r={r} wallet={purchase ? null : (wallet.data ?? null)} purchase={purchase} />
                       {r.warnings.length > 0 && <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{r.warnings.length} aviso(s): veja os detalhes</p>}
                     </>
                   ) : (
@@ -2099,10 +2157,10 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
                         )}
                       </TableCell>
                       <TableCell className="text-right font-semibold tabular-nums">
-                        {money(r.total)}
-                        {r.total !== null && r.total === cheapest && <span className="block text-[11px] font-normal text-[#006300] dark:text-[#0ca30c]">menor preço</span>}
+                        {money(costOf(r))}
+                        {r.total !== null && costOf(r) === cheapest && <span className="block text-[11px] font-normal text-[#006300] dark:text-[#0ca30c]">menor preço</span>}
                         {bestBalance === r && ok.length > 1 && <span className="block text-[11px] font-normal text-violet-700 dark:text-violet-300">melhor equilíbrio</span>}
-                        {quote.operation !== 'COMPRA' && <ChargeHint r={r} wallet={wallet.data ?? null} compact />}
+                        <ChargeHint r={r} wallet={purchase ? null : (wallet.data ?? null)} purchase={purchase} compact />
                       </TableCell>
                       <TableCell className="hidden text-right tabular-nums md:table-cell">{money(fp)}</TableCell>
                       <TableCell className="hidden text-right tabular-nums md:table-cell">{r.total === null ? '—' : money(taxes)}</TableCell>
@@ -2165,7 +2223,8 @@ export function QuoteView({ quote, onChange }: { quote: Quote; onChange: (q: Quo
 function ChooseDialog({ quote, r, cheapest, onClose, onDone }: { quote: Quote; r: QuoteResult; cheapest: number | null; onClose: () => void; onDone: (q: Quote) => void }) {
   const qc = useQueryClient()
   const [note, setNote] = useState('')
-  const notCheapest = cheapest !== null && r.total !== null && r.total > cheapest + 0.004
+  const cost = quote.operation === 'COMPRA' || quote.operation === 'TRANSFERENCIA' ? purchaseCost(r) : r.total
+  const notCheapest = cheapest !== null && cost !== null && cost > cheapest + 0.004
   const m = useMutation({
     mutationFn: () => api.post<Quote>(`/fretes/cotacoes/${quote.id}/escolher`, { tableId: r.tableId, note: note || null }),
     onSuccess: (q) => {
@@ -2182,8 +2241,8 @@ function ChooseDialog({ quote, r, cheapest, onClose, onDone }: { quote: Quote; r
         <DialogHeader>
           <DialogTitle>Escolher {r.quoteName}</DialogTitle>
           <DialogDescription>
-            {money(r.total)} · {r.deadlineDays === null ? 'prazo não informado' : `${r.deadlineDays} dia(s) úteis`}
-            {notCheapest && ` · ${money(r.total! - cheapest!)} acima da opção mais barata`}
+            {money(cost)} · {r.deadlineDays === null ? 'prazo não informado' : `${r.deadlineDays} dia(s) úteis`}
+            {notCheapest && ` · ${money(cost! - cheapest!)} acima da opção mais barata`}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -2320,6 +2379,7 @@ function QuoteList() {
             <SelectItem value="__all__">Compra e venda</SelectItem>
             <SelectItem value="VENDA">Só venda</SelectItem>
             <SelectItem value="COMPRA">Só compra</SelectItem>
+            <SelectItem value="TRANSFERENCIA">Só transferência</SelectItem>
           </SelectContent>
         </Select>
         {!sellersQ.data?.own && !!sellersQ.data?.sellers.length && (
@@ -2392,7 +2452,7 @@ function QuoteList() {
                     <Link to={`${base}/cotacoes/${r.id}`} onClick={(e) => e.stopPropagation()}>
                       {r.code}
                     </Link>
-                    <span className={`block text-[10px] font-semibold uppercase ${r.operation === 'COMPRA' ? 'text-sky-600 dark:text-sky-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{r.operation === 'COMPRA' ? 'Compra' : 'Venda'}</span>
+                    <span className={`block text-[10px] font-semibold uppercase ${r.operation === 'COMPRA' ? 'text-sky-600 dark:text-sky-400' : r.operation === 'TRANSFERENCIA' ? 'text-violet-600 dark:text-violet-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{r.operation === 'COMPRA' ? 'Compra' : r.operation === 'TRANSFERENCIA' ? 'Transferência' : 'Venda'}</span>
                   </TableCell>
                   <TableCell className="text-sm">{dateTime(r.createdAt)}</TableCell>
                   <TableCell className="hidden text-sm md:table-cell">{r.unitName}</TableCell>
