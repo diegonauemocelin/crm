@@ -2,6 +2,33 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.58",
+      "date": "2026-12-22",
+      "title": "Cotação de frete: imprimir funcionando e valor a cobrar em destaque",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Cotação de frete: a opção Imprimir voltou a funcionar (o navegador bloqueava a página de impressão)."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação de frete: o frete da transportadora e o valor a cobrar do cliente aparecem lado a lado, com o valor a cobrar em destaque (verde)."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação de frete: cada transportadora mostra o tipo de transporte com ícone (caminhão, avião, navio ou trem)."
+        },
+        {
+          "type": "correcao",
+          "text": "WhatsApp › Números: ajuste interno na tela, sem mudança de uso."
+        },
+        {
+          "type": "seguranca",
+          "text": "Atualizada uma biblioteca interna (mysql2, usada pelo Prisma) com correção de segurança."
+        }
+      ]
+    },
+    {
       "version": "3.1.57",
       "date": "2026-12-21",
       "title": "Histórico do celular no chat, com as não lidas como no celular",
