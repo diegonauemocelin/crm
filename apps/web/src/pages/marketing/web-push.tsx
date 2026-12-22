@@ -10,6 +10,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -89,6 +90,55 @@ const SENT: Status[] = ['ENVIANDO', 'ENVIADO', 'ERRO']
 const DRAFTS: Status[] = ['RASCUNHO', 'CANCELADO']
 const pct = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
 const num = (n: number) => n.toLocaleString('pt-BR')
+
+/** Situação de um web push enviado, na coluna própria (não estica a tabela). */
+function SentStatus({ c }: { c: Campaign }) {
+  if (c.status === 'ENVIANDO')
+    return (
+      <>
+        <Badge variant="secondary">
+          <Loader2Icon className="animate-spin" /> Enviando
+        </Badge>
+        <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+          {num(c.sent + c.failed)} de {num(c.targets)}
+        </p>
+      </>
+    )
+  if (c.status === 'ERRO')
+    return (
+      <Badge variant="outline" className="border-destructive/40 bg-destructive/10 text-destructive">
+        <XCircleIcon /> Erro
+      </Badge>
+    )
+  return (
+    <Badge variant="outline" className="border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300">
+      <CheckCircle2Icon /> Enviado
+    </Badge>
+  )
+}
+
+/** Texto de erro em até 2 linhas; o texto inteiro fica no title e em "Ver detalhes" (quando é longo). */
+function ProblemText({ text }: { text: string }) {
+  return (
+    <div className="mt-1 text-xs text-destructive">
+      <p className="line-clamp-2 break-words" title={text}>
+        {text}
+      </p>
+      {text.length > 110 && (
+        <Popover>
+          <PopoverTrigger asChild>
+            <button type="button" className="font-semibold underline-offset-2 hover:underline">
+              Ver detalhes
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-96 max-w-[90vw] text-sm break-words whitespace-pre-wrap">
+            {text}
+          </PopoverContent>
+        </Popover>
+      )}
+    </div>
+  )
+}
 
 export function WebPushPage() {
   return (
@@ -207,52 +257,55 @@ function WebPush() {
           ) : !sent.length ? (
             <EmptyState icon={BellRingIcon} title="Nenhum web push enviado" description="Crie o primeiro e envie para os inscritos da loja." />
           ) : (
-            <Table>
+            <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
                   <TableHead>Nome do web push</TableHead>
-                  <TableHead>Data do envio</TableHead>
-                  <TableHead className="text-right">Disparos</TableHead>
-                  <TableHead className="text-right">Entregas</TableHead>
-                  <TableHead className="text-right">Cliques</TableHead>
-                  <TableHead className="w-0" />
+                  <TableHead className="w-28">Situação</TableHead>
+                  <TableHead className="w-40">Data do envio</TableHead>
+                  <TableHead className="w-24 text-right">Disparos</TableHead>
+                  <TableHead className="w-28 text-right">Entregas</TableHead>
+                  <TableHead className="w-28 text-right">Cliques</TableHead>
+                  <TableHead className="w-32">
+                    <span className="sr-only">Ações</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sent.map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell>
-                      <p className="font-medium">{c.name}</p>
-                      <p className="max-w-md truncate text-xs text-muted-foreground">{c.title}</p>
-                      {c.status === 'ENVIANDO' && (
-                        <Badge variant="secondary" className="mt-1">
-                          <Loader2Icon className="animate-spin" /> Enviando {num(c.sent + c.failed)} de {num(c.targets)}
-                        </Badge>
-                      )}
-                      {c.status === 'ERRO' && (
-                        <Badge variant="destructive" className="mt-1" title={c.error ?? undefined}>
-                          Erro: {c.error}
-                        </Badge>
-                      )}
-                      {c.status !== 'ERRO' && c.failed > 0 && c.error && <p className="mt-1 max-w-md text-xs text-red-700">{num(c.failed)} não saíram: {c.error}</p>}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">{formatDateTime(c.sentAt)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{num(c.sent)}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {pct(c.deliveredPct)} <span className="text-xs text-muted-foreground">({num(c.delivered)})</span>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {pct(c.clickPct)} <span className="text-xs text-muted-foreground">({num(c.clicks)})</span>
-                    </TableCell>
-                    <TableCell>
-                      {can('web_push', 'create') && (
-                        <Button size="sm" variant="ghost" onClick={() => act.mutate({ id: c.id, what: 'duplicar' })} disabled={act.isPending} aria-label={`Duplicar ${c.name}`}>
-                          <CopyIcon /> Duplicar
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {sent.map((c) => {
+                  const problem = c.status === 'ERRO' ? c.error : c.failed > 0 && c.error ? `${num(c.failed)} não saíram: ${c.error}` : null
+                  return (
+                    <TableRow key={c.id}>
+                      <TableCell className="whitespace-normal">
+                        <p className="truncate font-medium" title={c.name}>
+                          {c.name}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground" title={c.title}>
+                          {c.title}
+                        </p>
+                        {problem && <ProblemText text={problem} />}
+                      </TableCell>
+                      <TableCell className="whitespace-normal">
+                        <SentStatus c={c} />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums">{formatDateTime(c.sentAt)}</TableCell>
+                      <TableCell className="text-right whitespace-nowrap tabular-nums">{num(c.sent)}</TableCell>
+                      <TableCell className="text-right whitespace-nowrap tabular-nums">
+                        {pct(c.deliveredPct)} <span className="text-xs text-muted-foreground">({num(c.delivered)})</span>
+                      </TableCell>
+                      <TableCell className="text-right whitespace-nowrap tabular-nums">
+                        {pct(c.clickPct)} <span className="text-xs text-muted-foreground">({num(c.clicks)})</span>
+                      </TableCell>
+                      <TableCell className="text-right whitespace-nowrap">
+                        {can('web_push', 'create') && (
+                          <Button size="sm" variant="ghost" onClick={() => act.mutate({ id: c.id, what: 'duplicar' })} disabled={act.isPending} aria-label={`Duplicar ${c.name}`}>
+                            <CopyIcon /> Duplicar
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
           )}

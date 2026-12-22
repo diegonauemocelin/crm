@@ -12,11 +12,20 @@ import { cn } from '@/lib/utils'
 /** compact: telas de altura limitada (monitores de 17" e 19"): margem menor e o título fica só no caminho do topo. */
 export function PageHeader({ title, description, actions, compact }: { title: string; description?: string; actions?: ReactNode; compact?: boolean }) {
   return (
-    <div className={cn('flex flex-wrap items-end justify-between gap-3', compact ? 'mb-3 [@media(max-height:900px)]:mb-2' : 'mb-5')}>
-      {/* O título não é espremido pelos botões: quando não cabe tudo, os botões descem para a linha de baixo. */}
-      <div className={cn('min-w-0 flex-[1_1_20rem]', compact && '[@media(max-height:900px)]:sr-only')}>
-        <h1 className="text-xl font-semibold tracking-tight md:text-2xl">{title}</h1>
-        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+    <div className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-2', compact ? 'mb-3 [@media(max-height:900px)]:mb-2' : 'mb-4')}>
+      {/*
+       * Cabeçalho baixo (revisão de 22/12/2026): título de 24 px e descrição numa linha só (o texto inteiro fica no
+       * title), com as ações na mesma linha. Se as ações não couberem, descem para a linha de baixo.
+       */}
+      <div className={cn('min-w-0 flex-[1_1_16rem]', compact && '[@media(max-height:900px)]:sr-only')}>
+        <h1 data-slot="page-title" className="text-xl font-bold tracking-tight md:text-2xl">
+          {title}
+        </h1>
+        {description && (
+          <p data-slot="page-description" className="mt-0.5 line-clamp-2 text-sm text-muted-foreground md:line-clamp-1" title={description}>
+            {description}
+          </p>
+        )}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

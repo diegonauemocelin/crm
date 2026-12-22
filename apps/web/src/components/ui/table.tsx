@@ -77,12 +77,17 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   )
 }
 
+/**
+ * A célula quebra linha (texto longo, como um erro, não estica a tabela). Datas e números que não podem quebrar:
+ * `className="whitespace-nowrap tabular-nums"`. Células alinhadas à direita (`text-right`, colunas de número) já
+ * ficam assim pelo index.css.
+ */
 function TableCell({ className, ...props }: React.ComponentProps<"td">) {
   return (
     <td
       data-slot="table-cell"
       className={cn(
-        "p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "p-2 align-middle [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}

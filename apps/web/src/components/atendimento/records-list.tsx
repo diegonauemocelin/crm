@@ -16,6 +16,7 @@ import {
   PhoneCallIcon,
   PlusIcon,
   SearchIcon,
+  SearchXIcon,
   Undo2Icon,
   UploadIcon,
 } from 'lucide-react'
@@ -56,12 +57,12 @@ import {
 } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/utils'
-import { CheckPicker } from '@/components/fretes/check-picker'
 import { useAttendanceAlerts } from '@/components/layout/alerts-bell'
 import { ClearDialog } from './clear-dialog'
 import { ImportDialog } from './import-dialog'
 import { SellerDigestDialog } from './seller-digest'
 import { SavedViews } from '@/components/saved-views'
+import { ListFilters, type ListFilter } from '@/components/list-filters'
 import { RecordSheet } from './record-sheet'
 
 const ALL = '__all__'
@@ -85,26 +86,6 @@ const SALE_BADGE: Record<string, string> = {
   SIM: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
   NAO: 'border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-300',
   NEGOCIACAO: 'border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300',
-}
-
-/** Filtro de lista com "Todos" e, quando faz sentido, "Sem valor". */
-function FilterSelect({ label, value, onChange, items, withNone }: { label: string; value: string | null; onChange: (v: string | null) => void; items: { id: string; name: string }[]; withNone?: boolean }) {
-  return (
-    <Select value={value ?? ALL} onValueChange={(v) => onChange(v === ALL ? null : v)}>
-      <SelectTrigger size="sm" className={cn('w-full', value && 'border-[color:var(--brand)]')} aria-label={label}>
-        <SelectValue placeholder={label} />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ALL}>{label}: todos</SelectItem>
-        {withNone && <SelectItem value="none">Sem {label.toLowerCase()}</SelectItem>}
-        {items.map((i) => (
-          <SelectItem key={i.id} value={i.id}>
-            {i.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
 }
 
 /** Minutos esperando o primeiro atendimento (pré-venda nova que ninguém mexeu), ou null. */
@@ -160,13 +141,20 @@ export function RecordsList({ kind }: { kind: Kind }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId])
 
-  const setFilter = (key: string, value: string | null) => {
+  const setFilters = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(params)
-    if (value) next.set(key, value)
-    else next.delete(key)
+    for (const [key, value] of Object.entries(updates)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
     next.delete('page')
     setParams(next, { replace: true })
     setSelected(new Set())
+  }
+  const setFilter = (key: string, value: string | null) => setFilters({ [key]: value })
+  const clearFilters = () => {
+    setSearchText('')
+    setParams(new URLSearchParams(), { replace: true })
   }
 
   useEffect(() => {
@@ -244,6 +232,33 @@ export function RecordsList({ kind }: { kind: Kind }) {
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
   const allOnPage = !!data?.items.length && data.items.every((r) => selected.has(r.id))
 
+  // Filtros da lista (mesmas chaves do endereço e da API de antes); os que não ficam à vista vão para "Mais filtros".
+  const filterDefs: ListFilter[] = [
+    { key: 'unitId', label: 'Unidade', type: 'select', items: o?.units ?? [], withNone: true },
+    { key: 'sellerId', label: 'Vendedor', type: 'select', items: o?.sellers ?? [], withNone: true },
+    { key: 'originId', label: 'Origem', type: 'select', items: o?.origins ?? [], withNone: true },
+    { key: 'customerTypeId', label: 'Tipo de cliente', type: 'select', items: o?.customerTypes ?? [], withNone: true },
+    { key: 'state', label: 'Estado', type: 'select', items: [...UF_LIST.map((uf) => ({ id: uf, name: `${UF_NAMES[uf]} (${uf})` })), { id: 'EX', name: 'Exterior' }] },
+    { key: 'region', label: 'Região', type: 'select', items: REGIONS.map((r) => ({ id: r, name: r })) },
+    { key: 'brandId', label: 'Marca', type: 'select', items: o?.brands ?? [] },
+    { key: 'partTypeId', label: 'Tipo de peça', type: 'select', items: o?.partTypes ?? [] },
+    { key: 'forwarded', label: 'Repassou', type: 'select', items: [{ id: 'true', name: 'Sim' }, { id: 'false', name: 'Não' }] },
+    { key: 'returnStatus', label: 'Retorno', type: 'select', items: (['SIM', 'NAO', 'PENDENTE'] as const).map((s) => ({ id: s, name: RETURN_LABEL[s] })) },
+    { key: 'saleStatus', label: 'Venda', type: 'select', items: (['SIM', 'NAO', 'NEGOCIACAO'] as const).map((s) => ({ id: s, name: SALE_LABEL[s] })) },
+    { key: 'lostReasonId', label: 'Motivo de perda', type: 'multi', items: (o?.lostReasons ?? []).map((i) => ({ id: i.id, name: i.name })), plural: 'motivos de perda', searchPlaceholder: 'Buscar motivo' },
+    ...(kind === 'PRE_VENDAS' ? [{ key: 'waiting', label: 'Aguardando atendimento', type: 'toggle', icon: <HeadsetIcon />, hint: 'Pré-vendas novas que ninguém atendeu ainda' } as const] : []),
+    { key: 'overdue', label: 'Sem retorno', type: 'toggle', icon: <AlertTriangleIcon />, hint: 'Vendedor sem retorno além do prazo' },
+    ...(kind === 'PRE_VENDAS' ? [{ key: 'callDue', label: 'Chamar cliente', type: 'toggle', icon: <PhoneCallIcon />, hint: 'Em negociação e passou do prazo para chamar o cliente' } as const] : []),
+    { key: 'adsVia', label: 'Google Ads', type: 'select', items: [{ id: 'ads', name: 'Veio do Google Ads' }, { id: 'nao', name: 'Fora do Google Ads' }] },
+    ...(kind === 'POS_VENDAS'
+      ? ([
+          { key: 'followStatus', label: 'Pós-venda', type: 'select', items: FOLLOW_STATUSES.map((s) => ({ id: s, name: FOLLOW_LABEL[s] })) },
+          { key: 'followOverdue', label: 'Fora do prazo', type: 'toggle', icon: <ClockAlertIcon /> },
+        ] as const)
+      : []),
+    ...(kind === 'PRE_VENDAS' ? [{ key: 'postSaleReturned', label: 'Voltou do pós-venda', type: 'toggle', icon: <Undo2Icon /> } as const] : []),
+  ]
+
   return (
     <>
       {me?.screens === 'NOVO' && kind === 'PRE_VENDAS' && (
@@ -252,22 +267,7 @@ export function RecordsList({ kind }: { kind: Kind }) {
           builtIn={[...(me.seller ? [{ name: 'Meus', query: `sellerId=${me.seller.id}` }] : []), { name: 'Esperando atendimento', query: 'waiting=true' }, { name: 'Vendedor sem retorno', query: 'overdue=true' }]}
         />
       )}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-56 flex-1">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Buscar por nome, telefone, código, NF ou observação"
-            className="h-8 pl-8"
-            aria-label="Buscar atendimentos"
-          />
-        </div>
-        {can(info.module, 'create') && (
-          <Button size="sm" onClick={() => setOpen('new')}>
-            <PlusIcon /> Novo atendimento
-          </Button>
-        )}
+      <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
         {kind === 'PRE_VENDAS' && (
           <Button size="sm" variant="outline" onClick={() => setDigest(true)} title="Clientes repassados a cada vendedor no dia, para copiar e colar no WhatsApp dele">
             <ListChecksIcon /> Resumo do dia
@@ -288,111 +288,34 @@ export function RecordsList({ kind }: { kind: Kind }) {
             <EraserIcon /> Limpar e recomeçar
           </Button>
         )}
+        {can(info.module, 'create') && (
+          <Button size="sm" onClick={() => setOpen('new')}>
+            <PlusIcon /> Novo atendimento
+          </Button>
+        )}
       </div>
 
-      <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
-        <Input type="date" className="h-8" aria-label="De" value={params.get('from') ?? ''} onChange={(e) => setFilter('from', e.target.value || null)} />
-        <Input type="date" className="h-8" aria-label="Até" value={params.get('to') ?? ''} onChange={(e) => setFilter('to', e.target.value || null)} />
-        <FilterSelect label="Unidade" value={params.get('unitId')} onChange={(v) => setFilter('unitId', v)} items={o?.units ?? []} withNone />
-        <FilterSelect label="Vendedor" value={params.get('sellerId')} onChange={(v) => setFilter('sellerId', v)} items={o?.sellers ?? []} withNone />
-        <FilterSelect label="Origem" value={params.get('originId')} onChange={(v) => setFilter('originId', v)} items={o?.origins ?? []} withNone />
-        <FilterSelect label="Tipo de cliente" value={params.get('customerTypeId')} onChange={(v) => setFilter('customerTypeId', v)} items={o?.customerTypes ?? []} withNone />
-        <FilterSelect
-          label="Estado"
-          value={params.get('state')}
-          onChange={(v) => setFilter('state', v)}
-          items={[...UF_LIST.map((uf) => ({ id: uf, name: `${UF_NAMES[uf]} (${uf})` })), { id: 'EX', name: 'Exterior' }]}
-        />
-        <FilterSelect label="Região" value={params.get('region')} onChange={(v) => setFilter('region', v)} items={REGIONS.map((r) => ({ id: r, name: r }))} />
-        <FilterSelect label="Marca" value={params.get('brandId')} onChange={(v) => setFilter('brandId', v)} items={o?.brands ?? []} />
-        <FilterSelect label="Tipo de peça" value={params.get('partTypeId')} onChange={(v) => setFilter('partTypeId', v)} items={o?.partTypes ?? []} />
-        <FilterSelect label="Repassou" value={params.get('forwarded')} onChange={(v) => setFilter('forwarded', v)} items={[{ id: 'true', name: 'Sim' }, { id: 'false', name: 'Não' }]} />
-        <FilterSelect label="Retorno" value={params.get('returnStatus')} onChange={(v) => setFilter('returnStatus', v)} items={(['SIM', 'NAO', 'PENDENTE'] as const).map((s) => ({ id: s, name: RETURN_LABEL[s] }))} />
-        <FilterSelect label="Venda" value={params.get('saleStatus')} onChange={(v) => setFilter('saleStatus', v)} items={(['SIM', 'NAO', 'NEGOCIACAO'] as const).map((s) => ({ id: s, name: SALE_LABEL[s] }))} />
-        <CheckPicker
-          className={cn('h-8 w-full', params.get('lostReasonId') && 'border-[color:var(--brand)]')}
-          items={(o?.lostReasons ?? []).map((i) => ({ id: i.id, name: i.name }))}
-          value={(params.get('lostReasonId') ?? '').split(',').filter(Boolean)}
-          onChange={(v) => setFilter('lostReasonId', v.length ? v.join(',') : null)}
-          allLabel="Motivo de perda: todos"
-          noneLabel="Motivo de perda: escolha"
-          plural="motivos de perda"
-          searchPlaceholder="Buscar motivo"
-          ariaLabel="Motivo de perda"
-        />
-        {kind === 'PRE_VENDAS' && (
-          <Button
-            size="sm"
-            variant={params.get('waiting') ? 'default' : 'outline'}
-            className="h-8"
-            onClick={() => setFilter('waiting', params.get('waiting') ? null : 'true')}
-            aria-pressed={!!params.get('waiting')}
-            title="Pré-vendas novas que ninguém atendeu ainda"
-          >
-            <HeadsetIcon /> Aguardando atendimento
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant={params.get('overdue') ? 'default' : 'outline'}
-          className="h-8"
-          onClick={() => setFilter('overdue', params.get('overdue') ? null : 'true')}
-          aria-pressed={!!params.get('overdue')}
-        >
-          <AlertTriangleIcon /> Sem retorno
-        </Button>
-        {kind === 'PRE_VENDAS' && (
-          <Button
-            size="sm"
-            variant={params.get('callDue') ? 'default' : 'outline'}
-            className="h-8"
-            onClick={() => setFilter('callDue', params.get('callDue') ? null : 'true')}
-            aria-pressed={!!params.get('callDue')}
-            title="Em negociação e passou do prazo para chamar o cliente"
-          >
-            <PhoneCallIcon /> Chamar cliente
-          </Button>
-        )}
-        <FilterSelect label="Google Ads" value={params.get('adsVia')} onChange={(v) => setFilter('adsVia', v)} items={[{ id: 'ads', name: 'Veio do Google Ads' }, { id: 'nao', name: 'Fora do Google Ads' }]} />
-        {kind === 'POS_VENDAS' && (
-          <>
-            <FilterSelect label="Pós-venda" value={params.get('followStatus')} onChange={(v) => setFilter('followStatus', v)} items={FOLLOW_STATUSES.map((s) => ({ id: s, name: FOLLOW_LABEL[s] }))} />
-            <Button
-              size="sm"
-              variant={params.get('followOverdue') ? 'default' : 'outline'}
-              className="h-8"
-              onClick={() => setFilter('followOverdue', params.get('followOverdue') ? null : 'true')}
-              aria-pressed={!!params.get('followOverdue')}
-            >
-              <ClockAlertIcon /> Fora do prazo
-            </Button>
-          </>
-        )}
-        {kind === 'PRE_VENDAS' && (
-          <Button
-            size="sm"
-            variant={params.get('postSaleReturned') ? 'default' : 'outline'}
-            className="h-8"
-            onClick={() => setFilter('postSaleReturned', params.get('postSaleReturned') ? null : 'true')}
-            aria-pressed={!!params.get('postSaleReturned')}
-          >
-            <Undo2Icon /> Voltou do pós-venda
-          </Button>
-        )}
-        {activeFilters > 0 && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-8"
-            onClick={() => {
-              setSearchText('')
-              setParams(new URLSearchParams(), { replace: true })
-            }}
-          >
-            <FilterXIcon /> Limpar ({activeFilters})
-          </Button>
-        )}
-      </div>
+      <ListFilters
+        params={params}
+        filters={filterDefs}
+        primary={kind === 'PRE_VENDAS' ? ['sellerId', 'saleStatus', 'waiting'] : ['sellerId', 'followStatus', 'followOverdue']}
+        period={{ from: 'from', to: 'to' }}
+        activeCount={activeFilters}
+        onChange={setFilters}
+        onClear={clearFilters}
+        search={
+          <div className="relative">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Nome, telefone, código, NF ou observação"
+              className="h-8 pl-8"
+              aria-label="Buscar atendimentos"
+            />
+          </div>
+        }
+      />
 
       {selected.size > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
@@ -427,14 +350,28 @@ export function RecordsList({ kind }: { kind: Kind }) {
       {list.error && <ErrorState error={list.error} onRetry={() => list.refetch()} />}
       {data && data.items.length === 0 && (
         <EmptyState
-          icon={InboxIcon}
+          icon={activeFilters ? SearchXIcon : InboxIcon}
           title={activeFilters ? 'Nenhum atendimento com esses filtros' : 'Nenhum atendimento ainda'}
-          description={activeFilters ? 'Ajuste ou limpe os filtros.' : 'Registre o primeiro atendimento ou importe a planilha atual.'}
+          description={activeFilters ? 'Tire um dos filtros acima ou limpe todos para ver a lista inteira.' : 'Registre o primeiro atendimento ou importe a planilha atual.'}
           action={
-            !activeFilters && can(info.module, 'create') ? (
-              <Button size="sm" onClick={() => setOpen('new')}>
-                <PlusIcon /> Novo atendimento
-              </Button>
+            activeFilters || can(info.module, 'create') || me?.role.isSystem ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                {activeFilters > 0 && (
+                  <Button size="sm" variant="outline" onClick={clearFilters}>
+                    <FilterXIcon /> Limpar filtros
+                  </Button>
+                )}
+                {!activeFilters && me?.role.isSystem && (
+                  <Button size="sm" variant="outline" onClick={() => setImporting(true)}>
+                    <UploadIcon /> Importar planilha
+                  </Button>
+                )}
+                {can(info.module, 'create') && (
+                  <Button size="sm" onClick={() => setOpen('new')}>
+                    <PlusIcon /> Novo atendimento
+                  </Button>
+                )}
+              </div>
             ) : undefined
           }
         />

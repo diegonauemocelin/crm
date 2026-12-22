@@ -102,7 +102,7 @@ export function AlertsBell({ className }: { className?: string }) {
         <Button variant="ghost" size="icon" className={cn('relative size-8', className)} aria-label={total ? `${total} alerta(s) de retorno pendente` : 'Notificações'}>
           <BellIcon />
           {total > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-white">
+            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-xs font-semibold text-white">
               {total > 99 ? '99+' : total}
             </span>
           )}

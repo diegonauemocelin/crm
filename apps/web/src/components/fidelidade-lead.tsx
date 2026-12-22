@@ -33,7 +33,7 @@ export function FidelidadeLeadCard({ leadId }: { leadId: string }) {
           <LevelBadge level={m.level} />
         </div>
         {m.nextLevel && <p className="text-xs text-muted-foreground">Faltam {num(m.missing)} para {m.nextLevel.name}.</p>}
-        {m.optedOut && <p className="text-xs text-amber-700">Saiu do programa.</p>}
+        {m.optedOut && <p className="text-xs text-warning">Saiu do programa.</p>}
         <Link to={`/fidelidade?aba=clientes&lead=${leadId}`} className="text-xs underline">
           Abrir na Fidelidade
         </Link>

@@ -88,7 +88,7 @@ export function FretesPoupancaPage() {
 
 // Verde: cobrou mais que cotação + acréscimo (vira saldo). Amarelo: cobrou menos que cotação + acréscimo (desconta).
 // Vermelho: a nota cobrou menos que o próprio CT-e (a empresa pagou a diferença: o frete será cobrado do vendedor).
-const signed = (v: number, belowCte = false) => <span className={cn('tabular-nums', belowCte ? 'font-semibold text-destructive' : v < 0 ? 'text-amber-600 dark:text-amber-400' : v > 0 && 'text-emerald-700 dark:text-emerald-400')}>{money(v)}</span>
+const signed = (v: number, belowCte = false) => <span className={cn('tabular-nums', belowCte ? 'font-semibold text-destructive' : v < 0 ? 'text-warning' : v > 0 && 'text-emerald-700 dark:text-emerald-400')}>{money(v)}</span>
 
 function WalletPage() {
   const { can } = useAuth()
@@ -209,7 +209,7 @@ function Tile({ label, value, hint, strong, tone }: { label: string; value: stri
   return (
     <div className={cn('rounded-lg border p-3', strong && 'border-primary/40', tone === 'red' && 'border-destructive/40')}>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn('text-xl font-semibold tabular-nums', tone === 'amber' && 'text-amber-600 dark:text-amber-400', tone === 'red' && 'text-destructive')}>{value}</p>
+      <p className={cn('text-xl font-semibold tabular-nums', tone === 'amber' && 'text-warning', tone === 'red' && 'text-destructive')}>{value}</p>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   )

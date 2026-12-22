@@ -1,10 +1,11 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, FilterXIcon, Loader2Icon, PlusIcon, SearchIcon, SettingsIcon, TagIcon, UploadIcon, UsersRoundIcon } from 'lucide-react'
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, FilterXIcon, Loader2Icon, PlusIcon, SearchIcon, SearchXIcon, SettingsIcon, TagIcon, UploadIcon, UsersRoundIcon } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Can, EmptyState, ErrorState, PageHeader, RequirePermission, TableSkeleton } from '@/components/page'
 import { SavedViews } from '@/components/saved-views'
+import { ListFilters, type ListFilter } from '@/components/list-filters'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -24,7 +25,6 @@ import { usePersistedSearch } from '@/lib/persisted-search'
 import { GRADE_CLASS, type Lead, type LeadStage, STAGE_LABEL, STAGES, useTags } from '@/lib/leads'
 import { cn } from '@/lib/utils'
 
-const ALL = '__all__'
 const FILTERS = ['search', 'stage', 'grade', 'tag', 'state', 'ownerId', 'unitId', 'originId', 'emailOptIn', 'emailStatus', 'hasPhone', 'hasCode', 'serviceResult', 'lostReasonId', 'machineBrand', 'from', 'to'] as const
 
 interface Page {
@@ -33,25 +33,6 @@ interface Page {
   pageSize: number
   byStage: Partial<Record<LeadStage, number>>
   items: Lead[]
-}
-
-function Filter({ label, value, onChange, items, withNone }: { label: string; value: string | null; onChange: (v: string | null) => void; items: { id: string; name: string }[]; withNone?: boolean }) {
-  return (
-    <Select value={value ?? ALL} onValueChange={(v) => onChange(v === ALL ? null : v)}>
-      <SelectTrigger size="sm" className={cn('w-full', value && 'border-[color:var(--brand)]')} aria-label={label}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ALL}>{label}: todos</SelectItem>
-        {withNone && <SelectItem value="none">Sem {label.toLowerCase()}</SelectItem>}
-        {items.map((i) => (
-          <SelectItem key={i.id} value={i.id}>
-            {i.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
 }
 
 export function GradeBadge({ grade, total }: { grade: Lead['scoreGrade']; total?: number }) {
@@ -99,14 +80,21 @@ function LeadsContent() {
   const page = Number(params.get('page') ?? '1')
   const sort = params.get('sort') ?? 'recent'
 
-  const setFilter = (key: string, value: string | null) => {
+  const setFilters = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(params)
-    if (value) next.set(key, value)
-    else next.delete(key)
+    for (const [key, value] of Object.entries(updates)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
     next.delete('page')
     setParams(next, { replace: true })
     setSelected(new Set())
     setAllFiltered(false)
+  }
+  const setFilter = (key: string, value: string | null) => setFilters({ [key]: value })
+  const clearFilters = () => {
+    setSearchText('')
+    setParams(new URLSearchParams(), { replace: true })
   }
 
   useEffect(() => {
@@ -130,6 +118,25 @@ function LeadsContent() {
   const allOnPage = !!data?.items.length && data.items.every((l) => selected.has(l.id))
   const o = options.data
   const fleet = useFleetBrands()
+
+  // Filtros da lista (mesmas chaves do endereço e da API de antes); os que não ficam à vista vão para "Mais filtros".
+  const filterDefs: ListFilter[] = [
+    { key: 'stage', label: 'Estágio', type: 'select', items: STAGES.map((st) => ({ id: st.id, name: st.label })), chipOnly: true },
+    { key: 'grade', label: 'Nota', type: 'select', items: ['A', 'B', 'C', 'D'].map((g) => ({ id: g, name: `Nota ${g}` })) },
+    { key: 'tag', label: 'Tag', type: 'select', items: (tags.data ?? []).map((t) => ({ id: t.tag, name: `${t.tag} (${int.format(t.total)})` })) },
+    { key: 'state', label: 'Estado', type: 'select', items: UF_LIST.map((uf) => ({ id: uf, name: `${UF_NAMES[uf]} (${uf})` })) },
+    { key: 'ownerId', label: 'Responsável', type: 'select', items: o?.sellers ?? [], withNone: true },
+    { key: 'unitId', label: 'Unidade', type: 'select', items: o?.units ?? [], withNone: true },
+    { key: 'originId', label: 'Origem', type: 'select', items: o?.origins ?? [], withNone: true },
+    { key: 'emailOptIn', label: 'E-mail marketing', type: 'select', items: [{ id: 'true', name: 'Aceita receber' }, { id: 'false', name: 'Não aceita' }] },
+    { key: 'emailStatus', label: 'E-mail', type: 'select', items: [{ id: 'valido', name: 'Válido' }, { id: 'invalido', name: 'Inválido' }, { id: 'devolvido', name: 'Devolvido no envio' }, { id: 'descadastrado', name: 'Descadastrou' }, { id: 'pendente', name: 'Ainda não conferido' }] },
+    { key: 'hasPhone', label: 'Telefone', type: 'select', items: [{ id: 'true', name: 'Com telefone' }, { id: 'false', name: 'Sem telefone' }] },
+    { key: 'hasCode', label: 'Código do cliente', type: 'select', items: [{ id: 'true', name: 'Com código do cliente' }, { id: 'false', name: 'Sem código do cliente' }] },
+    { key: 'serviceResult', label: 'Atendimento', type: 'select', items: [{ id: 'SIM', name: 'Venda realizada' }, { id: 'NAO', name: 'Sem venda' }, { id: 'NEGOCIACAO', name: 'Em negociação' }] },
+    { key: 'lostReasonId', label: 'Motivo da perda', type: 'select', items: o?.lostReasons ?? [] },
+    // Sem frota cadastrada o filtro não aparece no painel, mas um valor vindo do endereço continua como etiqueta.
+    { key: 'machineBrand', label: 'Marca da máquina', type: 'select', items: (fleet.data ?? []).map((b) => ({ id: b.brand, name: `Máquina ${b.brand} (${b.total})` })), chipOnly: !(fleet.data?.length ?? 0) },
+  ]
 
   const [exporting, setExporting] = useState(false)
   const exportCsv = async () => {
@@ -205,54 +212,34 @@ function LeadsContent() {
         })}
       </div>
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-56 flex-1">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Buscar por nome, e-mail, telefone, empresa, cidade ou código do cliente" className="h-8 pl-8" aria-label="Buscar leads" />
-        </div>
-        <Select value={sort} onValueChange={(v) => setFilter('sort', v === 'recent' ? null : v)}>
-          <SelectTrigger size="sm" className="w-48" aria-label="Ordenar">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="recent">Mais recentes</SelectItem>
-            <SelectItem value="score">Maior nota (lead scoring)</SelectItem>
-            <SelectItem value="activity">Atividade mais recente</SelectItem>
-            <SelectItem value="name">Nome (A–Z)</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
-        <Filter label="Nota" value={params.get('grade')} onChange={(v) => setFilter('grade', v)} items={['A', 'B', 'C', 'D'].map((g) => ({ id: g, name: `Nota ${g}` }))} />
-        <Filter label="Tag" value={params.get('tag')} onChange={(v) => setFilter('tag', v)} items={(tags.data ?? []).map((t) => ({ id: t.tag, name: `${t.tag} (${int.format(t.total)})` }))} />
-        <Filter label="Estado" value={params.get('state')} onChange={(v) => setFilter('state', v)} items={UF_LIST.map((uf) => ({ id: uf, name: `${UF_NAMES[uf]} (${uf})` }))} />
-        <Filter label="Responsável" value={params.get('ownerId')} onChange={(v) => setFilter('ownerId', v)} items={o?.sellers ?? []} withNone />
-        <Filter label="Unidade" value={params.get('unitId')} onChange={(v) => setFilter('unitId', v)} items={o?.units ?? []} withNone />
-        <Filter label="Origem" value={params.get('originId')} onChange={(v) => setFilter('originId', v)} items={o?.origins ?? []} withNone />
-        <Filter label="E-mail marketing" value={params.get('emailOptIn')} onChange={(v) => setFilter('emailOptIn', v)} items={[{ id: 'true', name: 'Aceita receber' }, { id: 'false', name: 'Não aceita' }]} />
-        <Filter label="E-mail" value={params.get('emailStatus')} onChange={(v) => setFilter('emailStatus', v)} items={[{ id: 'valido', name: 'Válido' }, { id: 'invalido', name: 'Inválido' }, { id: 'devolvido', name: 'Devolvido no envio' }, { id: 'descadastrado', name: 'Descadastrou' }, { id: 'pendente', name: 'Ainda não conferido' }]} />
-        <Filter label="Telefone" value={params.get('hasPhone')} onChange={(v) => setFilter('hasPhone', v)} items={[{ id: 'true', name: 'Com telefone' }, { id: 'false', name: 'Sem telefone' }]} />
-        <Filter label="Código do cliente" value={params.get('hasCode')} onChange={(v) => setFilter('hasCode', v)} items={[{ id: 'true', name: 'Com código do cliente' }, { id: 'false', name: 'Sem código do cliente' }]} />
-        <Filter label="Atendimento" value={params.get('serviceResult')} onChange={(v) => setFilter('serviceResult', v)} items={[{ id: 'SIM', name: 'Venda realizada' }, { id: 'NAO', name: 'Sem venda' }, { id: 'NEGOCIACAO', name: 'Em negociação' }]} />
-        <Filter label="Motivo da perda" value={params.get('lostReasonId')} onChange={(v) => setFilter('lostReasonId', v)} items={o?.lostReasons ?? []} />
-        {(fleet.data?.length ?? 0) > 0 && <Filter label="Marca da máquina" value={params.get('machineBrand')} onChange={(v) => setFilter('machineBrand', v)} items={(fleet.data ?? []).map((b) => ({ id: b.brand, name: `Máquina ${b.brand} (${b.total})` }))} />}
-        <Input type="date" className="h-8" aria-label="Cadastrado a partir de" value={params.get('from') ?? ''} onChange={(e) => setFilter('from', e.target.value || null)} />
-        <Input type="date" className="h-8" aria-label="Cadastrado até" value={params.get('to') ?? ''} onChange={(e) => setFilter('to', e.target.value || null)} />
-        {active > 0 && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-8"
-            onClick={() => {
-              setSearchText('')
-              setParams(new URLSearchParams(), { replace: true })
-            }}
-          >
-            <FilterXIcon /> Limpar ({active})
-          </Button>
-        )}
-      </div>
+      <ListFilters
+        params={params}
+        filters={filterDefs}
+        primary={['ownerId', 'originId']}
+        period={{ from: 'from', to: 'to', label: 'Cadastro' }}
+        activeCount={active}
+        onChange={setFilters}
+        onClear={clearFilters}
+        search={
+          <div className="relative">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Nome, e-mail, telefone, empresa, cidade ou código" className="h-8 pl-8" aria-label="Buscar leads" />
+          </div>
+        }
+        trailing={
+          <Select value={sort} onValueChange={(v) => setFilter('sort', v === 'recent' ? null : v)}>
+            <SelectTrigger size="sm" className="w-48" aria-label="Ordenar">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="recent">Mais recentes</SelectItem>
+              <SelectItem value="score">Maior nota (lead scoring)</SelectItem>
+              <SelectItem value="activity">Atividade mais recente</SelectItem>
+              <SelectItem value="name">Nome (A–Z)</SelectItem>
+            </SelectContent>
+          </Select>
+        }
+      />
 
       {selected.size > 0 && can('leads', 'edit') && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
@@ -292,16 +279,32 @@ function LeadsContent() {
       {list.error && <ErrorState error={list.error} onRetry={() => list.refetch()} />}
       {data && data.items.length === 0 && (
         <EmptyState
-          icon={UsersRoundIcon}
+          icon={active ? SearchXIcon : UsersRoundIcon}
           title={active ? 'Nenhum lead com esses filtros' : 'Base de leads vazia'}
-          description={active ? 'Ajuste ou limpe os filtros.' : 'Importe a base do RD Station ou cadastre o primeiro lead.'}
+          description={active ? 'Tire um dos filtros acima ou limpe todos para ver a base inteira.' : 'Importe a base do RD Station ou cadastre o primeiro lead.'}
           action={
-            !active && can('leads', 'create') ? (
-              <Button asChild size="sm">
-                <Link to="/leads/novo">
-                  <PlusIcon /> Novo lead
-                </Link>
-              </Button>
+            active || can('leads', 'create') ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                {active > 0 && (
+                  <Button size="sm" variant="outline" onClick={clearFilters}>
+                    <FilterXIcon /> Limpar filtros
+                  </Button>
+                )}
+                {!active && can('leads', 'create') && (
+                  <Button asChild size="sm" variant="outline">
+                    <Link to="/leads/importar">
+                      <UploadIcon /> Importar
+                    </Link>
+                  </Button>
+                )}
+                {can('leads', 'create') && (
+                  <Button asChild size="sm">
+                    <Link to="/leads/novo">
+                      <PlusIcon /> Novo lead
+                    </Link>
+                  </Button>
+                )}
+              </div>
             ) : undefined
           }
         />

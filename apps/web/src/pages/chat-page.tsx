@@ -399,45 +399,70 @@ function Chat({ onlyMonitor = false }: { onlyMonitor?: boolean }) {
         description={monitor ? `${monitorAccess.data?.scope === 'EQUIPE' ? 'Conversas da sua equipe e dos setores que você gerencia' : monitorAccess.data?.scope === 'NUMEROS' ? 'Conversas dos números liberados para você' : monitorAccess.data?.scope === 'PESSOAS' ? 'Conversas das pessoas que você monitora' : 'Conversas de todos os números e vendedores'}, só para leitura. Abrir aqui não marca como lida: quem atende continua vendo as mensagens novas.` : undefined}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {/* Quem vê: controle segmentado neutro, para não confundir com as abas (pílulas na cor da marca) logo abaixo. */}
             {!onlyMonitor && canWatch && (
-              <ToggleGroup type="single" variant="outline" size="sm" value={monitor ? 'equipe' : 'minhas'} onValueChange={(v) => v && setMonitor(v === 'equipe')} aria-label="Conversas">
-                <ToggleGroupItem value="minhas" className="px-3">
-                  Minhas conversas
-                </ToggleGroupItem>
-                <ToggleGroupItem value="equipe" className="px-3">
-                  <UsersIcon /> Equipe
-                </ToggleGroupItem>
-              </ToggleGroup>
+              <div role="group" aria-label="De quem são as conversas" className="inline-flex rounded-lg bg-muted p-0.5">
+                {([
+                  ['minhas', 'Minhas conversas', false],
+                  ['equipe', 'Equipe', true],
+                ] as const).map(([v, label, equipe]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={monitor === equipe}
+                    onClick={() => setMonitor(equipe)}
+                    className={cn(
+                      'inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11 [&_svg]:size-4',
+                      monitor === equipe && 'bg-card text-foreground shadow-sm',
+                    )}
+                  >
+                    {equipe && <UsersIcon aria-hidden />}
+                    {label}
+                  </button>
+                ))}
+              </div>
             )}
-            <ToggleGroup type="single" variant="outline" size="sm" value={toCall ? 'chamar' : groups ? 'grupos' : waitingSeller ? 'vendedor' : 'conversas'} onValueChange={(v) => v && setTab(v as 'conversas' | 'chamar' | 'grupos' | 'vendedor')} aria-label="Aba">
-              <ToggleGroupItem value="conversas" className="px-3">
-                Conversas
-              </ToggleGroupItem>
-              {!monitor && (
-                <ToggleGroupItem value="vendedor" className="px-3" title="Pré-venda repassada ao vendedor, esperando ele retornar. Sai daqui quando o vendedor retorna ou a venda fecha.">
-                  <HourglassIcon /> Aguardando vendedor
-                  {!!list.data?.waitingSeller && !waitingSeller && <Badge variant="secondary" className="h-5 px-1.5 tabular-nums">{list.data.waitingSeller}</Badge>}
-                </ToggleGroupItem>
-              )}
-              <ToggleGroupItem value="grupos" className="px-3" title="Grupos do WhatsApp: ficam separados e não entram no controle de pré-vendas">
-                <UsersIcon /> Grupos
-                {!!list.data?.unreadGroups && !groups && <Badge className="h-5 px-1.5 tabular-nums">{list.data.unreadGroups}</Badge>}
-              </ToggleGroupItem>
-              {!monitor && can('leads') && can('chat', 'create') && (
-                <ToggleGroupItem value="chamar" className="px-3" title="Leads com telefone que preencheram formulário ou compraram e ainda não conversaram no WhatsApp">
-                  <PhoneOutgoingIcon /> Leads para chamar
-                </ToggleGroupItem>
-              )}
-            </ToggleGroup>
             {!monitor && <AlertSettings />}
             {!monitor && can('chat', 'create') && (
-              <Button onClick={() => setStarting(true)}>
+              <Button className="hidden sm:inline-flex" onClick={() => setStarting(true)}>
                 <MessageSquarePlusIcon /> Nova conversa
               </Button>
             )}
           </div>
         }
       />
+      {/* Abas da lista: linha própria, que rola para o lado em tela estreita (no celular a página não passa da largura). */}
+      <div className="mb-3 -mx-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <ToggleGroup type="single" variant="outline" size="sm" className="w-max" value={toCall ? 'chamar' : groups ? 'grupos' : waitingSeller ? 'vendedor' : 'conversas'} onValueChange={(v) => v && setTab(v as 'conversas' | 'chamar' | 'grupos' | 'vendedor')} aria-label="Aba">
+          <ToggleGroupItem value="conversas" className="px-3 pointer-coarse:min-h-11">
+            Conversas
+          </ToggleGroupItem>
+          {!monitor && (
+            <ToggleGroupItem value="vendedor" className="px-3 pointer-coarse:min-h-11" title="Pré-venda repassada ao vendedor, esperando ele retornar. Sai daqui quando o vendedor retorna ou a venda fecha.">
+              <HourglassIcon /> Aguardando vendedor
+              {!!list.data?.waitingSeller && !waitingSeller && <Badge variant="secondary" className="h-5 px-1.5 tabular-nums">{list.data.waitingSeller}</Badge>}
+            </ToggleGroupItem>
+          )}
+          <ToggleGroupItem value="grupos" className="px-3 pointer-coarse:min-h-11" title="Grupos do WhatsApp: ficam separados e não entram no controle de pré-vendas">
+            <UsersIcon /> Grupos
+            {!!list.data?.unreadGroups && !groups && <Badge className="h-5 px-1.5 tabular-nums">{list.data.unreadGroups}</Badge>}
+          </ToggleGroupItem>
+          {!monitor && can('leads') && can('chat', 'create') && (
+            <ToggleGroupItem value="chamar" className="px-3 pointer-coarse:min-h-11" title="Leads com telefone que preencheram formulário ou compraram e ainda não conversaram no WhatsApp">
+              <PhoneOutgoingIcon /> Leads para chamar
+            </ToggleGroupItem>
+          )}
+        </ToggleGroup>
+      </div>
+      {/* Celular: "Nova conversa" como botão flutuante (some com a conversa aberta, para não cobrir o campo de mensagem). */}
+      {!monitor && can('chat', 'create') && !openId && !starting && (
+        <Button
+          className="fixed right-4 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-30 h-13 rounded-2xl px-5 text-[0.9375rem] font-bold shadow-lg sm:hidden"
+          onClick={() => setStarting(true)}
+        >
+          <MessageSquarePlusIcon /> Nova conversa
+        </Button>
+      )}
       {starting && <StartDialog onClose={() => setStarting(false)} onStarted={(cid) => (setStarting(false), open(cid))} />}
       {toCall && <ToCallPanel onStarted={(cid) => setTab('conversas', cid)} />}
       {!toCall && list.isLoading && <TableSkeleton rows={6} />}
