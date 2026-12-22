@@ -1,6 +1,6 @@
 import { WatchAddDialog, WatchTab } from '@/components/marketplaces/vigia-preco'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangleIcon, BadgeDollarSignIcon, CalculatorIcon, ExternalLinkIcon, EyeIcon, InfoIcon, LightbulbIcon, Loader2Icon, PercentIcon, RefreshCwIcon, RotateCcwIcon, SearchIcon, SettingsIcon, SparklesIcon, TagIcon, TicketIcon, UploadIcon, XIcon } from 'lucide-react'
+import { AlertTriangleIcon, BadgeDollarSignIcon, CalculatorIcon, ExternalLinkIcon, EyeIcon, InfoIcon, LightbulbIcon, Loader2Icon, PercentIcon, PlusIcon, RefreshCwIcon, RotateCcwIcon, SearchIcon, SettingsIcon, SparklesIcon, TagIcon, TicketIcon, UploadIcon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/confirm'
@@ -59,6 +59,9 @@ interface Row {
   cost: number | null
   costSource: string | null
   profitTarget?: { value: number; source: 'produto' | 'produto_pct' | 'produto_venda' | 'erp'; pct?: number } | null
+  /** Categoria principal na Magazord e a margem alvo usada (a da categoria ou a geral). */
+  category?: string | null
+  target?: { pct: number; category: string | null } | null
   erpPrice?: number | null
   /** Modo depósito: o que o Mercado Livre deve depositar (valor líquido do ERP ou preço da loja). */
   depositTarget?: { value: number; source: 'erp' | 'loja' } | null
@@ -96,7 +99,8 @@ interface Config {
   fixedCostPerSale: number
   extraFeePct: number
   useNfeTaxes: boolean
-  suggestBase?: 'LUCRO' | 'DEPOSITO' | 'MARGEM'
+  suggestBase?: 'LUCRO' | 'DEPOSITO' | 'MARGEM' | 'ALVO'
+  categoryTargets?: { category: string; targetPct: number }[]
   adCostPass?: boolean
   adCostDays?: 30 | 60
 }
@@ -1096,7 +1100,10 @@ function SettingsDialog({ canEdit, onClose }: { canEdit: boolean; onClose: () =>
   const [form, setForm] = useState<Record<string, string>>({})
   const [useNfe, setUseNfe] = useState(true)
   const [mode, setMode] = useState<'CUSTO' | 'CUSTO_IMPOSTO' | 'PRECO'>('CUSTO')
-  const [suggestBase, setSuggestBase] = useState<'LUCRO' | 'DEPOSITO' | 'MARGEM'>('LUCRO')
+  const [suggestBase, setSuggestBase] = useState<'LUCRO' | 'DEPOSITO' | 'MARGEM' | 'ALVO'>('LUCRO')
+  /** Margem alvo por categoria da Magazord (base ALVO). */
+  const [catTargets, setCatTargets] = useState<{ category: string; targetPct: string }[]>([])
+  const cats = useQuery({ queryKey: ['precos-categorias'], queryFn: () => api.get<{ categories: { category: string; products: number }[]; pending: number }>('/marketplace-precos/categorias'), enabled: suggestBase === 'ALVO' })
   const [adPass, setAdPass] = useState(false)
   const [adDays, setAdDays] = useState<30 | 60>(30)
   useEffect(() => {
@@ -1107,6 +1114,7 @@ function SettingsDialog({ canEdit, onClose }: { canEdit: boolean; onClose: () =>
     setUseNfe(c.useNfeTaxes)
     setMode(c.marginMode ?? 'CUSTO')
     setSuggestBase(c.suggestBase ?? 'LUCRO')
+    setCatTargets((c.categoryTargets ?? []).map((t) => ({ category: t.category, targetPct: String(t.targetPct).replace('.', ',') })))
     setAdPass(!!c.adCostPass)
     setAdDays(c.adCostDays === 60 ? 60 : 30)
   }, [cfg.data])
@@ -1121,6 +1129,7 @@ function SettingsDialog({ canEdit, onClose }: { canEdit: boolean; onClose: () =>
         useNfeTaxes: useNfe,
         marginMode: mode,
         suggestBase,
+        categoryTargets: catTargets.filter((t) => t.category && parseNum(t.targetPct) !== null).map((t) => ({ category: t.category, targetPct: parseNum(t.targetPct) })),
         adCostPass: adPass,
         adCostDays: adDays,
       }),
@@ -1171,7 +1180,19 @@ function SettingsDialog({ canEdit, onClose }: { canEdit: boolean; onClose: () =>
             </div>
             <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="cfg-suggest-base">Base do preço sugerido</Label>
-              <select id="cfg-suggest-base" className="h-9 w-full rounded-md border bg-transparent px-2 text-sm" value={suggestBase} disabled={!canEdit} onChange={(e) => setSuggestBase(e.target.value as typeof suggestBase)}>
+              <select
+                id="cfg-suggest-base"
+                className="h-9 w-full rounded-md border bg-transparent px-2 text-sm"
+                value={suggestBase}
+                disabled={!canEdit}
+                onChange={(e) => {
+                  const v = e.target.value as typeof suggestBase
+                  setSuggestBase(v)
+                  // A margem alvo é sobre o custo: a margem da lista passa a ser medida do mesmo jeito.
+                  if (v === 'ALVO') setMode('CUSTO')
+                }}
+              >
+                <option value="ALVO">Margem alvo sobre o custo, descontando tudo (tarifa, frete, imposto, taxas e Ads)</option>
                 <option value="LUCRO">Lucro do produto (custo + lucro + impostos)</option>
                 <option value="MARGEM">Mesma margem da tabela do ERP (%), nunca menos lucro (recomendado)</option>
                 <option value="DEPOSITO">Mercado Livre deposita o preço de venda (tabela do ERP/Magazord)</option>
@@ -1181,7 +1202,49 @@ function SettingsDialog({ canEdit, onClose }: { canEdit: boolean; onClose: () =>
               </p>
             </div>
             {field('minMarginPct', 'Margem mínima (%)', 'Abaixo dela a tela alerta e o envio pede "estou ciente".')}
-            {field('targetMarginPct', 'Margem alvo (%)', 'Usada no preço sugerido. Vazio = não calcula.')}
+            {field('targetMarginPct', 'Margem alvo (%)', suggestBase === 'ALVO' ? '% do custo que sobra limpo. Vale para as categorias sem margem própria abaixo.' : 'Usada no preço sugerido. Vazio = não calcula.')}
+            {suggestBase === 'ALVO' && (
+              <div className="space-y-2 rounded-lg border p-3 sm:col-span-2">
+                <p className="text-sm font-medium">Margem alvo por categoria (cadastro da Magazord)</p>
+                <p className="text-xs text-muted-foreground">
+                  Ex.: Filtros 25%: com custo de R$ 100, o preço sugerido deixa R$ 25 limpos depois da tarifa do Mercado Livre, do frete, do imposto, das outras taxas, do custo fixo e do Ads por venda (o Ads sempre entra nesta base). A categoria vem da principal do produto na Magazord, pelo SKU.
+                </p>
+                {catTargets.map((t, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <select
+                      aria-label={`Categoria ${i + 1}`}
+                      className="h-9 min-w-0 flex-1 rounded-md border bg-transparent px-2 text-sm"
+                      value={t.category}
+                      disabled={!canEdit}
+                      onChange={(e) => setCatTargets((l) => l.map((x, j) => (j === i ? { ...x, category: e.target.value } : x)))}
+                    >
+                      <option value="">Escolha a categoria</option>
+                      {[...new Set([t.category, ...(cats.data?.categories ?? []).map((c) => c.category)].filter(Boolean))].map((c) => (
+                        <option key={c} value={c} disabled={c !== t.category && catTargets.some((x) => x.category === c)}>
+                          {c}
+                          {(() => {
+                            const n = cats.data?.categories.find((x) => x.category === c)?.products
+                            return n ? ` (${n} produtos)` : ''
+                          })()}
+                        </option>
+                      ))}
+                    </select>
+                    <Input aria-label={`Margem da categoria ${i + 1} (%)`} className="w-24" inputMode="decimal" value={t.targetPct} disabled={!canEdit} onChange={(e) => setCatTargets((l) => l.map((x, j) => (j === i ? { ...x, targetPct: e.target.value } : x)))} placeholder="%" />
+                    {canEdit && (
+                      <Button type="button" size="icon-sm" variant="ghost" aria-label={`Tirar a categoria ${i + 1}`} onClick={() => setCatTargets((l) => l.filter((_, j) => j !== i))}>
+                        <XIcon />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+                {canEdit && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => setCatTargets((l) => [...l, { category: '', targetPct: '' }])}>
+                    <PlusIcon /> Adicionar categoria
+                  </Button>
+                )}
+                {!!cats.data?.pending && <p className="text-xs text-muted-foreground">{cats.data.pending} produto(s) ainda sem a categoria lida da Magazord: ela é lida aos poucos, junto com o peso e as medidas, a cada cópia do catálogo.</p>}
+              </div>
+            )}
             {field('fixedCostPerSale', 'Custo fixo por venda (R$)', 'Ex.: embalagem e etiqueta. Opcional.')}
             {field('extraFeePct', 'Outras taxas (%) sobre a venda', 'Ex.: devolução e antecipação. Opcional.')}
             {field('taxPct', 'Alíquota manual de imposto (%)', 'Só quando não houver notas do Mercado Envios. Vazio = não informada.')}
@@ -1338,10 +1401,13 @@ function ItemSheet({ id, config, onClose, onApply }: { id: string; config: Confi
               {r.adCost && line(`Publicidade (${r.adCost.days} dias)`, r.adCost.perSale === null ? `${brl(r.adCost.spent)} gastos, sem venda` : `${brl(r.adCost.perSale)} por venda · ${brl(r.adCost.spent)} em ${r.adCost.sold} venda(s)${r.adCost.passed ? '' : ' · não repassado'}`)}
               {line(r.adCost?.passed && r.adCost.perSale !== null ? 'Custo fixo por venda (com a publicidade)' : 'Custo fixo por venda', brl(r.margin.fixedCost))}
               {line('Custo', `${brl(r.cost)}${r.costSource ? ` · ${COST_SOURCE[r.costSource] ?? r.costSource}` : ''}`)}
+              {config.suggestBase === 'ALVO' && line('Categoria (Magazord)', r.category ?? 'não lida')}
               {line('Margem', r.margin.margin === null ? 'sem dado' : `${brl(r.margin.margin)} (${pct(r.margin.marginPct)})`)}
               {line('Preço mínimo (margem zero)', brl(r.minPrice))}
               {line(
-                r.depositTarget ? `Preço sugerido (depósito de ${brl(r.depositTarget.value)})` : r.profitTarget ? `Preço sugerido (lucro de ${brl(r.profitTarget.value)})` : `Preço sugerido${config.targetMarginPct !== null ? ` (${pct(config.targetMarginPct)})` : ''}`,
+                config.suggestBase === 'ALVO'
+                  ? `Preço sugerido${r.target ? ` (${pct(r.target.pct)} do custo limpos${r.target.category ? `, ${r.target.category}` : ', margem geral'})` : ' (sem margem alvo)'}`
+                  : r.depositTarget ? `Preço sugerido (depósito de ${brl(r.depositTarget.value)})` : r.profitTarget ? `Preço sugerido (lucro de ${brl(r.profitTarget.value)})` : `Preço sugerido${config.targetMarginPct !== null ? ` (${pct(config.targetMarginPct)})` : ''}`,
                 brl(r.suggestedPrice),
               )}
               {line('Concorrente mais barato', brl(r.competitorMin))}

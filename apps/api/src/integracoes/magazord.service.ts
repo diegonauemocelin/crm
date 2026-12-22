@@ -11,7 +11,7 @@ import { env } from '../config/env'
 import { MailService } from '../settings/mail.service'
 import { SettingsService } from '../settings/settings.service'
 import type { SeoFields } from './seo'
-import { absoluteUrl, type CartItem, cartEmailItems, cartItems, cleanBaseUrl, cleanHttpsBase, type CustomerData, customerFrom, DEFAULT_CART_MESSAGE, type MagazordPessoa, type MzSiteProduct, mzDateTime, orderGroup, parseMzDate, PRODUCTS_MAX_ATTEMPTS, mlOrderIdOf, orderAddress, orderChannel, orderLines, productFrom, measuresFrom, seoFromMagazord, seoToMagazord, type MzPage, type MzProductDetail, productsDue, shrinkError, spDay } from './magazord'
+import { absoluteUrl, type CartItem, cartEmailItems, cartItems, cleanBaseUrl, cleanHttpsBase, type CustomerData, customerFrom, DEFAULT_CART_MESSAGE, type MagazordPessoa, type MzSiteProduct, mzDateTime, orderGroup, parseMzDate, PRODUCTS_MAX_ATTEMPTS, mlOrderIdOf, orderAddress, orderChannel, orderLines, productFrom, mainCategory, measuresFrom, seoFromMagazord, seoToMagazord, type MzPage, type MzProductDetail, productsDue, shrinkError, spDay } from './magazord'
 
 export interface MagazordSettings {
   enabled: boolean
@@ -860,17 +860,20 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     try {
       const now = Date.now()
       const rows = await this.prisma.storeProduct.findMany({
-        where: { tenantId, active: true, code: { not: '' }, OR: [{ measuresAt: null }, { weightKg: null, measuresAt: { lt: new Date(now - 7 * 86_400_000) } }, { measuresAt: { lt: new Date(now - 30 * 86_400_000) } }] },
+        where: { tenantId, active: true, code: { not: '' }, OR: [{ measuresAt: null }, { category: null }, { weightKg: null, measuresAt: { lt: new Date(now - 7 * 86_400_000) } }, { measuresAt: { lt: new Date(now - 30 * 86_400_000) } }] },
         orderBy: [{ measuresAt: { sort: 'asc', nulls: 'first' } }, { name: 'asc' }],
         take: limit,
         select: { id: true, code: true },
       })
       for (const p of rows) {
         let m: ReturnType<typeof measuresFrom>
+        // Categoria principal da Magazord (para a margem alvo por categoria na precificação do Mercado Livre).
+        let category: string | undefined
         try {
           this.lastDetailShape = ''
           const { d } = await this.findDetail(s, p.code)
           if (!d && /429/.test(this.lastDetailShape)) throw new Error(this.lastDetailShape)
+          if (d) category = mainCategory(d)
           m = measuresFrom(d)
           if (m.weightKg === null && d?.codigoProduto) {
             const parent = await this.get<Record<string, unknown>>(s, `/v2/site/produto/${encodeURIComponent(d.codigoProduto)}`).catch(() => null)
@@ -882,7 +885,7 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
           if (/429/.test((e as Error).message)) break
           m = { weightKg: null, heightCm: null, widthCm: null, lengthCm: null }
         }
-        await this.prisma.storeProduct.update({ where: { id: p.id }, data: { ...m, measuresAt: new Date() } })
+        await this.prisma.storeProduct.update({ where: { id: p.id }, data: { ...m, measuresAt: new Date(), ...(category !== undefined ? { category } : {}) } })
         read++
         if (m.weightKg !== null) withWeight++
         await new Promise((r) => setTimeout(r, MEASURES_GAP_MS))
