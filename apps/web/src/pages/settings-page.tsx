@@ -4,14 +4,12 @@ import { type FormEvent, type ReactNode, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ColorsPreview, ColorWarnings, PalettePicker } from '@/components/branding-colors'
 import { useConfirm } from '@/components/confirm'
-import { LayoutPicker, type ModelChoice } from '@/components/layout-picker'
 import { ErrorState, TableSkeleton } from '@/components/page'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
 import { api, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { applyBranding } from '@/lib/branding'
@@ -199,7 +197,7 @@ function BrandingEditor({ data }: { data: Branding }) {
               <div className="grid gap-3 sm:grid-cols-3">
                 <ColorField id="b-brand" label="Cor da marca" hint="Logo sem imagem, faixa e cartões dos relatórios (PDF e e-mail) e e-mails do sistema." value={form.brandColor || form.primaryColor} onChange={(v) => set('brandColor', v)} disabled={!canEdit} />
                 <ColorField id="b-primary" label="Cor de ação" hint="Botões, caixas de marcação, chaves liga/desliga, opções escolhidas, links e item selecionado." value={form.primaryColor} onChange={(v) => set('primaryColor', v)} disabled={!canEdit} />
-                <ColorField id="b-nav" label="Cor do menu" hint="Fundo do menu lateral (layout Clássico) e da tela de login." value={form.sidebarColor} onChange={(v) => set('sidebarColor', v)} disabled={!canEdit} />
+                <ColorField id="b-nav" label="Cor do menu" hint="Fundo da tela de login." value={form.sidebarColor} onChange={(v) => set('sidebarColor', v)} disabled={!canEdit} />
               </div>
               <ColorWarnings colors={colors} />
               <ColorsPreview colors={colors} appName={form.shortName || form.appName} />
@@ -263,53 +261,6 @@ function BrandingEditor({ data }: { data: Branding }) {
         </CardContent>
       </Card>
     </div>
-  )
-}
-
-export function AppearanceTab() {
-  const query = useBrandingSettings()
-  const { canEdit, onSaved } = useSaveBranding()
-  const [model, setModel] = useState<ModelChoice | null>(null)
-  const [allow, setAllow] = useState<boolean | null>(null)
-
-  const save = useMutation({
-    mutationFn: (b: Branding) => api.put<Branding>('/settings/branding', { ...pickForm(b), defaultLayout: model?.layout ?? b.defaultLayout, defaultScreens: model?.screens ?? b.defaultScreens ?? 'ATUAL', allowLayoutChoice: allow ?? b.allowLayoutChoice }),
-    onSuccess: (b) => {
-      onSaved(b)
-      toast.success('Aparência salva.')
-    },
-    onError: (err) => toast.error(errorMessage(err)),
-  })
-
-  if (query.error) return <ErrorState error={query.error} onRetry={() => query.refetch()} />
-  if (!query.data) return <TableSkeleton rows={3} />
-  const b = query.data
-
-  return (
-    <Card className="max-w-3xl">
-      <CardHeader>
-        <CardTitle>Modelo padrão</CardTitle>
-        <CardDescription>Como o sistema aparece para quem ainda não escolheu um modelo em Meu perfil: layout Moderno ou Clássico, com as telas de sempre ou as telas novas.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        <LayoutPicker value={model ?? { layout: b.defaultLayout, screens: b.defaultScreens ?? 'ATUAL' }} onChange={setModel} disabled={!canEdit} />
-        <label className="flex items-start justify-between gap-4 rounded-md border p-3 text-sm">
-          <span>
-            <span className="font-medium">Permitir que cada usuário escolha o próprio modelo</span>
-            <span className="block text-muted-foreground">Desligado: todos usam o modelo padrão acima.</span>
-          </span>
-          <Switch checked={allow ?? b.allowLayoutChoice} onCheckedChange={setAllow} disabled={!canEdit} />
-        </label>
-      </CardContent>
-      {canEdit && (
-        <CardFooter>
-          <Button onClick={() => save.mutate(b)} disabled={save.isPending}>
-            {save.isPending && <Loader2Icon className="animate-spin" />}
-            Salvar
-          </Button>
-        </CardFooter>
-      )}
-    </Card>
   )
 }
 
