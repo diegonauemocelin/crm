@@ -2,6 +2,49 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.60",
+      "date": "2026-12-22",
+      "title": "Layout novo: listas, filtros, menu, início e celular",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Pré-Vendas, Pós-Vendas e Base de leads: barra de filtros enxuta, com a busca, o período e os filtros mais usados à vista; o resto fica em \"Mais filtros\", e cada filtro ativo vira uma etiqueta que se tira com um clique."
+        },
+        {
+          "type": "melhoria",
+          "text": "Tabelas: textos longos quebram linha em vez de esticar a tela. No Web Push a lista de enviados cabe na tela, com a situação em coluna própria e o erro completo em \"Ver detalhes\"."
+        },
+        {
+          "type": "melhoria",
+          "text": "Títulos das telas mais baixos e com a descrição numa linha: a lista aparece mais cedo."
+        },
+        {
+          "type": "melhoria",
+          "text": "Início: suas pendências (conversas esperando, pré-vendas, lembretes, perguntas do Mercado Livre e outras) e atalhos para os sistemas. O roteiro de implantação fica recolhido no fim."
+        },
+        {
+          "type": "melhoria",
+          "text": "Escolha do sistema: \"Continuar de onde parou\" em destaque e uma grade compacta, com as pendências de cada sistema."
+        },
+        {
+          "type": "melhoria",
+          "text": "Menu lateral mais curto: Sugestões, Trilha de conhecimento e Atualizações no rodapé. Logística e Fretes em seções (Cotação, Operação, CT-e e financeiro, Tabelas e cadastros), e o menu lembra as seções que você deixou abertas."
+        },
+        {
+          "type": "melhoria",
+          "text": "Chat: \"Minhas conversas | Equipe\" num controle só e as abas numa linha própria; no celular, \"Nova conversa\" vira um botão flutuante."
+        },
+        {
+          "type": "melhoria",
+          "text": "Celular: botões e campos no tamanho do dedo, abas que passam da tela rolam para o lado, e Busca de leads e o calendário de Postagens cabem na tela."
+        },
+        {
+          "type": "melhoria",
+          "text": "Tema escuro e contraste: contorno dos campos mais visível, avisos legíveis no escuro, número do sino e inicial do usuário mais nítidos."
+        }
+      ]
+    },
+    {
       "version": "3.1.59",
       "date": "2026-12-22",
       "title": "Reforço de segurança no login, nos arquivos e no WhatsApp",
