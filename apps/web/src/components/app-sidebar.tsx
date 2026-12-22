@@ -1,6 +1,6 @@
 import type * as React from 'react'
-import { Link } from 'react-router'
-import { NavMain } from '@/components/nav-main'
+import { Link, useLocation } from 'react-router'
+import { NavFooterLinks, NavMain } from '@/components/nav-main'
 import { NavUser } from '@/components/nav-user'
 import { BrandMark } from '@/components/layout/brand-logo'
 import {
@@ -17,7 +17,7 @@ import { useAuth } from '@/lib/auth'
 import { useBranding } from '@/lib/branding'
 import { visibleNavigation } from '@/lib/navigation'
 import { useSistemaAtual } from '@/lib/sistema-atual'
-import { menuDoSistema } from '@/lib/sistemas'
+import { GRUPOS_GERAIS, menuDoSistema, SISTEMAS } from '@/lib/sistemas'
 import { SistemaSwitcher } from './layout/sistemas-menu'
 
 /**
@@ -28,7 +28,16 @@ export function AppSidebar({ porSistema = false, ...props }: React.ComponentProp
   const { can, me } = useAuth()
   const branding = useBranding()
   const { atual } = useSistemaAtual()
+  const { pathname } = useLocation()
   const groups = visibleNavigation(can, !!me?.role.isSystem, me?.hiddenScreens)
+  // Na escolha do sistema não há menu lateral: a pessoa ainda não está em nenhum sistema.
+  if (porSistema && pathname === '/sistemas') return null
+  // Por sistema: os grupos do sistema no corpo do menu e os gerais (Sugestões, Trilha, Atualizações) no rodapé.
+  const doSistema = porSistema ? menuDoSistema(groups, atual).filter((g) => !GRUPOS_GERAIS.includes(g.title)) : groups
+  const gerais = porSistema ? groups.filter((g) => GRUPOS_GERAIS.includes(g.title)) : []
+  // O grupo com o nome do sistema (ou o único) fica sem título: o nome já está na troca de sistema logo acima.
+  const nome = SISTEMAS.find((s) => s.id === atual)?.nome
+  const semTitulo = doSistema.filter((g, i) => g.title === nome || (doSistema.length === 1 && i === 0)).map((g) => g.title)
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -49,9 +58,10 @@ export function AppSidebar({ porSistema = false, ...props }: React.ComponentProp
         {porSistema && <SistemaSwitcher />}
       </SidebarHeader>
       <SidebarContent>
-        <NavMain groups={porSistema ? menuDoSistema(groups, atual) : groups} />
+        <NavMain groups={doSistema} plain={porSistema ? semTitulo : undefined} />
       </SidebarContent>
       <SidebarFooter>
+        {porSistema && <NavFooterLinks groups={gerais} />}
         <NavUser />
       </SidebarFooter>
       <SidebarRail />

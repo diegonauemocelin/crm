@@ -24,7 +24,8 @@ export function bySection(items: NavItem[]): ({ item: NavItem } | { section: str
     else if (last && 'section' in last && last.section === item.section) last.items.push(item)
     else out.push({ section: item.section, items: [item] })
   }
-  return out
+  // Seção que ficou com uma tela só (pelo perfil) não precisa de submenu.
+  return out.map((e) => ('section' in e && e.items.length === 1 ? { item: e.items[0]! } : e))
 }
 
 /** Submenu recolhível (ex.: Marketplaces › Shopee): abre sozinho quando a tela atual está nele. */
@@ -58,7 +59,7 @@ function Section({ title, items, current }: { title: string; items: NavItem[]; c
   )
 }
 
-function Items({ items }: { items: NavItem[] }) {
+function Items({ items, size }: { items: NavItem[]; size?: 'sm' }) {
   const { pathname, search } = useLocation()
   const current = findNavItem(pathname, search)?.item.to
   const isActive = (to: string) => to === current
@@ -70,7 +71,7 @@ function Items({ items }: { items: NavItem[] }) {
         const { item } = entry
         return (
           <SidebarMenuItem key={item.to}>
-            <SidebarMenuButton asChild isActive={isActive(item.to)} tooltip={item.title}>
+            <SidebarMenuButton asChild isActive={isActive(item.to)} tooltip={item.title} size={size}>
               <NavLink to={item.to} end={item.to === '/'}>
                 <item.icon />
                 <span>{item.title}</span>
@@ -89,13 +90,16 @@ function Items({ items }: { items: NavItem[] }) {
   )
 }
 
-/** Menu do layout Moderno (adaptado do block sidebar-07 do shadcn/ui). Grupos recolhíveis, com tooltip no modo ícone. */
-export function NavMain({ groups }: { groups: NavGroup[] }) {
+/**
+ * Menu do layout Moderno (adaptado do block sidebar-07 do shadcn/ui). Grupos recolhíveis, com tooltip no modo ícone.
+ * `plain`: grupos sem título (no visual "Por sistema", o grupo com o nome do sistema: o título só repetiria o nome).
+ */
+export function NavMain({ groups, plain = [] }: { groups: NavGroup[]; plain?: string[] }) {
   return (
     <>
       {groups.map((group, index) =>
         // Primeiro grupo com um item só (Início) fica sem título; os demais são recolhíveis.
-        index === 0 && group.items.length === 1 ? (
+        plain.includes(group.title) || (index === 0 && group.items.length === 1) ? (
           <SidebarGroup key={group.title} className="py-1">
             <Items items={group.items} />
           </SidebarGroup>
@@ -116,5 +120,16 @@ export function NavMain({ groups }: { groups: NavGroup[] }) {
         ),
       )}
     </>
+  )
+}
+
+/** Rodapé do menu (visual "Por sistema"): Sugestões, Trilha e Atualizações, compactos, fora da lista do sistema. */
+export function NavFooterLinks({ groups }: { groups: NavGroup[] }) {
+  const items = groups.flatMap((g) => g.items)
+  if (items.length === 0) return null
+  return (
+    <SidebarGroup className="p-0">
+      <Items items={items} size="sm" />
+    </SidebarGroup>
   )
 }

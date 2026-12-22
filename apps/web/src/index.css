@@ -26,6 +26,12 @@
     --color-input: var(--input);
     --color-border: var(--border);
     --color-destructive: var(--destructive);
+    --color-success: var(--success);
+    --color-success-foreground: var(--success-foreground);
+    --color-warning: var(--warning);
+    --color-warning-foreground: var(--warning-foreground);
+    --color-brand-soft: var(--brand-soft);
+    --color-brand-soft-foreground: var(--brand-soft-foreground);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -74,8 +80,17 @@
     --accent-foreground: oklch(0.205 0 0);
     --destructive: oklch(0.577 0.245 27.325);
     --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
+    /* Contorno de campo com 3,2:1 sobre o branco (WCAG 1.4.11); --border dos cartões continua suave. */
+    --input: oklch(0.65 0 0);
     --ring: color-mix(in oklch, var(--brand) 55%, transparent);
+    /* Estados (subiu/caiu, aviso) e tom suave da marca, nos dois temas: use text-success, text-warning,
+       bg-brand-soft text-brand-soft-foreground no lugar de text-green-700, text-amber-700 etc. */
+    --success: #15803d;
+    --success-foreground: #ffffff;
+    --warning: #b45309;
+    --warning-foreground: #ffffff;
+    --brand-soft: color-mix(in oklch, var(--brand) 10%, var(--card));
+    --brand-soft-foreground: var(--brand);
     /* Paleta categórica validada (daltonismo e contraste) — ordem fixa, nunca reciclada. */
     --chart-1: #2a78d6;
     --chart-2: #eb6834;
@@ -122,8 +137,15 @@
     --accent-foreground: oklch(0.985 0 0);
     --destructive: oklch(0.704 0.191 22.216);
     --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
+    /* 3,2:1 sobre o cartão escuro e 3,4:1 sobre o fundo. */
+    --input: oklch(0.52 0 0);
     --ring: oklch(0.556 0 0);
+    --success: #4ade80;
+    --success-foreground: #052e16;
+    --warning: #fbbf24;
+    --warning-foreground: #451a03;
+    --brand-soft: color-mix(in oklch, var(--brand) 22%, var(--card));
+    --brand-soft-foreground: color-mix(in oklch, var(--brand) 45%, #ffffff);
     --chart-1: #3987e5;
     --chart-2: #d95926;
     --chart-3: #199e70;
@@ -233,7 +255,7 @@ html.layout-sistemas:not(.dark) {
   --card: #ffffff;
   --popover: #ffffff;
   --border: #e8e4e1;
-  --input: #e2dedb;
+  --input: #8f8884; /* era #e2dedb (1,2:1); agora 3,2:1 sobre o fundo e 3,5:1 sobre o cartão */
   --muted: #f1eeec;
   --muted-foreground: #5e5859;
   --secondary: #f1eeec;
@@ -267,9 +289,9 @@ html.layout-sistemas [data-slot="card"] {
   border-color: var(--border);
   border-radius: 1rem;
 }
-/* Títulos das telas mais fortes, como nas telas aprovadas. */
+/* Títulos das telas mais fortes, como nas telas aprovadas. O tamanho vem do PageHeader (24 px; 20 px no celular). */
 html.layout-sistemas main h1 {
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 html.layout-sistemas [data-slot="card-title"] {
@@ -286,6 +308,9 @@ html.layout-sistemas {
   --chart-5: color-mix(in oklch, var(--brand) 70%, var(--brand-nav));
   --brand-soft: color-mix(in oklch, var(--brand) 12%, var(--card));
   --spark: var(--brand);
+}
+html.layout-sistemas.dark {
+  --brand-soft: color-mix(in oklch, var(--brand) 22%, var(--card));
 }
 /* Números de destaque dos cartões (indicadores). */
 html.layout-sistemas [data-slot="card"] :is(.text-2xl, .text-3xl, .text-4xl):is(.font-semibold, .font-bold, .font-medium) {
@@ -371,17 +396,6 @@ html.layout-sistemas [data-slot="badge"] {
 html.layout-sistemas main .bg-muted\/30,
 html.layout-sistemas main .bg-muted\/40 {
   background: var(--brand-soft);
-}
-/* Cabeçalho da tela: subtítulo e caminho (sistema › tela). */
-html.layout-sistemas main h1 {
-  font-size: 1.875rem;
-  line-height: 2.25rem;
-}
-@media (max-width: 640px) {
-  html.layout-sistemas main h1 {
-    font-size: 1.5rem;
-    line-height: 2rem;
-  }
 }
 /* Variação contra o período anterior: pílula verde (melhorou) ou vermelha (piorou). */
 html.layout-sistemas .delta-tag[data-good] {
@@ -506,4 +520,60 @@ html.layout-sistemas .delta-tag[data-good] > span {
 /* Mini gráfico ao lado do número do indicador: no celular tira, para o número caber inteiro. */
 .app-painel [data-slot="card"] [data-slot="chart"].h-8 {
   display: none;
+}
+
+/* Tabelas: a célula quebra linha (components/ui/table.tsx); colunas de número (alinhadas à direita) não quebram. */
+[data-slot="table-cell"]:is(.text-right, .tabular-nums) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Toque (celular e tablet): botões, campos, seletores e filtros com pelo menos 44 px (WCAG 2.5.8 / guias da Apple e do
+ * Google). Só vale em tela de toque; no computador (mouse) nada muda.
+ */
+@media (pointer: coarse) {
+  :is(
+    [data-slot="button"],
+    [data-slot="input"],
+    [data-slot="select-trigger"],
+    [data-slot="toggle"],
+    [data-slot="toggle-group-item"],
+    [data-slot="tabs-trigger"],
+    [data-slot="input-group"],
+    [data-sidebar="menu-button"]
+  ) {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  /* Botões só de ícone: também 44 px de largura. */
+  [data-slot="button"]:is([data-size="icon"], [data-size="icon-sm"], [data-size="icon-xs"], [data-size="icon-lg"]) {
+    min-width: 44px;
+  }
+  /* Caixas de marcar, opções e chaves continuam pequenas, mas a área de toque cresce para 44 px. */
+  :is([data-slot="checkbox"], [data-slot="radio-group-item"], [data-slot="switch"]) {
+    position: relative;
+    touch-action: manipulation;
+  }
+  :is([data-slot="checkbox"], [data-slot="radio-group-item"], [data-slot="switch"])::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* Quem pediu menos movimento no sistema operacional: sem animações e transições longas. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

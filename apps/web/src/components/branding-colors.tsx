@@ -98,7 +98,7 @@ export function ColorWarnings({ colors }: { colors: BrandColors }) {
     <ul className="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm" role="status">
       {list.map((w) => (
         <li key={w} className="flex gap-2">
-          <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-600" /> {w}
+          <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" /> {w}
         </li>
       ))}
     </ul>
