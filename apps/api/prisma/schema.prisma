@@ -3574,6 +3574,52 @@ model WebPushDelivery {
   @@map("web_push_deliveries")
 }
 
+/// Marketing › App da loja: notificação para quem tem o app da loja (Firebase Cloud Messaging, por tópico).
+enum AppPushStatus {
+  RASCUNHO
+  AGENDADO
+  ENVIANDO
+  ENVIADO
+  CANCELADO
+  ERRO
+}
+
+/// Notificação do app da loja: texto, imagem, opções do Android/iOS e o resultado do envio ao Firebase.
+model AppPushCampaign {
+  id             String        @id @default(uuid()) @db.Uuid
+  tenantId       String        @db.Uuid
+  /// Nome interno (só no CRM).
+  name           String
+  title          String        @default("")
+  body           String        @default("")
+  /// Imagem enviada pelo CRM (arquivo público) ou endereço https.
+  imageFileId    String?       @db.Uuid
+  imageUrl       String?
+  channelId      String?
+  sound          Boolean       @default(true)
+  ttlSeconds     Int?
+  analyticsLabel String?
+  /// Dados personalizados (texto → texto).
+  data           Json          @default("{}")
+  status         AppPushStatus @default(RASCUNHO)
+  scheduledAt    DateTime?
+  sentAt         DateTime?
+  finishedAt     DateTime?
+  /// Destino usado no envio (tópico ou condição), guardado como estava na hora.
+  target         String?
+  /// Id da mensagem devolvido pelo Firebase (projects/x/messages/<id>).
+  fcmMessageId   String?
+  error          String?
+  createdById    String?       @db.Uuid
+  createdByName  String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([tenantId, status])
+  @@index([status, scheduledAt])
+  @@map("app_push_campaigns")
+}
+
 /// Lojas concorrentes no Mercado Livre, informadas pelo link, para comparar preços pelo código de referência.
 model MlCompetitor {
   id              String    @id @default(uuid()) @db.Uuid
