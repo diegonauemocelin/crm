@@ -180,7 +180,7 @@ services:
       CORS_CREDENTIALS: "false"
       DATABASE_ENABLED: "true"
       DATABASE_PROVIDER: postgresql
-      DATABASE_CONNECTION_URI: postgresql://crm:${POSTGRES_PASSWORD}@db:5432/evolution?schema=evolution_api&connection_limit=5
+      DATABASE_CONNECTION_URI: postgresql://${EVOLUTION_DB_AUTH:-crm:${POSTGRES_PASSWORD}}@db:5432/evolution?schema=evolution_api&connection_limit=5
       DATABASE_CONNECTION_CLIENT_NAME: evolution
       DATABASE_SAVE_DATA_INSTANCE: "true"
       # Conversas e contatos ficam no CRM (com as regras de LGPD), não aqui.

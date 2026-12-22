@@ -75,6 +75,42 @@ garantir_banco_evolution() {
     info "Criando o banco da Evolution"
     dc exec -T db psql -U crm -d crm -c "CREATE DATABASE evolution" >/dev/null
   fi
+  # A Evolution (imagem de terceiro) entra com um usuário só dela, sem poderes de administrador e sem acesso ao banco
+  # do CRM. Senha gerada uma vez no .env; o banco evolution e tudo dentro dele passam a ser dela.
+  [ -n "$(env_get EVOLUTION_DB_PASSWORD)" ] || env_set EVOLUTION_DB_PASSWORD "$(openssl rand -hex 24)"
+  dc exec -T db psql -U crm -d crm -v ON_ERROR_STOP=1 -q -v senha="$(env_get EVOLUTION_DB_PASSWORD)" <<'SQL' >/dev/null
+SELECT format('CREATE ROLE evolution LOGIN PASSWORD %L', :'senha') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'evolution') \gexec
+SELECT format('ALTER ROLE evolution LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'senha') \gexec
+ALTER DATABASE evolution OWNER TO evolution;
+REVOKE CONNECT ON DATABASE crm FROM PUBLIC;
+SQL
+  dc exec -T db psql -U crm -d evolution -v ON_ERROR_STOP=1 -q <<'SQL' >/dev/null
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' AND pg_get_userbyid(nspowner) <> 'evolution' LOOP
+    EXECUTE format('ALTER SCHEMA %I OWNER TO evolution', r.nspname);
+  END LOOP;
+  FOR r IN SELECT c.oid::regclass AS obj, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND c.relkind IN ('r', 'p', 'f', 'v', 'm', 'S')
+             AND pg_get_userbyid(c.relowner) <> 'evolution'
+             AND NOT (c.relkind = 'S' AND EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass AND d.deptype IN ('a', 'i'))) LOOP
+    EXECUTE format('ALTER %s %s OWNER TO evolution', CASE r.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END, r.obj);
+  END LOOP;
+  FOR r IN SELECT t.oid::regtype AS typ FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+           WHERE n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND t.typtype IN ('e', 'd', 'c') AND pg_get_userbyid(t.typowner) <> 'evolution'
+             AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.reltype = t.oid) LOOP
+    EXECUTE format('ALTER TYPE %s OWNER TO evolution', r.typ);
+  END LOOP;
+  FOR r IN SELECT p.oid::regprocedure AS fn FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND pg_get_userbyid(p.proowner) <> 'evolution'
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP
+    EXECUTE format('ALTER ROUTINE %s OWNER TO evolution', r.fn);
+  END LOOP;
+END $$;
+SQL
+  # Só depois de tudo pronto a Evolution passa a entrar com o usuário dela (até aqui, o docker-compose usa o do CRM).
+  env_set EVOLUTION_DB_AUTH "evolution:$(env_get EVOLUTION_DB_PASSWORD)"
 }
 
 registrar() { printf '%s\t%s\t%s\n' "$(date -Iseconds)" "$1" "$2" >> "$ESTADO/historico.log"; }

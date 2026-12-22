@@ -65,7 +65,8 @@ obter_imagens
 info "Subindo o banco"
 dc up -d --wait db
 
-if whatsapp_ativo; then garantir_banco_evolution; fi
+# Relê o lib.sh da versão nova (o deste processo é o da versão anterior) para usar o banco da Evolution atualizado.
+if whatsapp_ativo; then source "$RAIZ/deploy/lib.sh"; garantir_banco_evolution; fi
 
 info "Aplicando migrations"
 dc run --rm --no-deps api prisma migrate deploy
