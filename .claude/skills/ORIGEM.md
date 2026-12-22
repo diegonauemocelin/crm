@@ -13,5 +13,13 @@ com ela (LICENSE, NOTICE): não apague.
 | composition-patterns | github.com/vercel-labs/agent-skills | MIT |
 | frontend-design | github.com/anthropics/skills | Apache-2.0 |
 | webapp-testing | github.com/anthropics/skills | Apache-2.0 |
+| seo-audit | github.com/coreyhaines31/marketingskills | MIT |
+| ai-seo | github.com/coreyhaines31/marketingskills | MIT |
+| content-strategy | github.com/coreyhaines31/marketingskills | MIT |
+| pricing | github.com/coreyhaines31/marketingskills | MIT |
 
 As skills da Uizze funcionam sem conta. O MCP da Uizze (uizze.com/mcp) é pago e opcional: não está ligado aqui.
+
+As skills de marketing (seo-audit, ai-seo, content-strategy, pricing) foram escritas para empresas de software; ferramentas pagas
+que elas citam (Ahrefs, Semrush, Firecrawl, Magister) são opcionais e não estão ligadas. A pricing fala de planos de assinatura:
+serve mais ao SaaS do que à venda de peças.
