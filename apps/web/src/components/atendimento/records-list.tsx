@@ -309,7 +309,7 @@ export function RecordsList({ kind }: { kind: Kind }) {
             <Input
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Buscar por nome, telefone, código, NF ou observação"
+              placeholder="Nome, telefone, código, NF ou observação"
               className="h-8 pl-8"
               aria-label="Buscar atendimentos"
             />

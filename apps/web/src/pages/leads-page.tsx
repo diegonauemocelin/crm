@@ -223,7 +223,7 @@ function LeadsContent() {
         search={
           <div className="relative">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Buscar por nome, e-mail, telefone, empresa, cidade ou código do cliente" className="h-8 pl-8" aria-label="Buscar leads" />
+            <Input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Nome, e-mail, telefone, empresa, cidade ou código" className="h-8 pl-8" aria-label="Buscar leads" />
           </div>
         }
         trailing={

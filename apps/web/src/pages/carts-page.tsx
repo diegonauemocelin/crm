@@ -119,7 +119,7 @@ function Carts() {
           {VIEWS.map((v) => (
             <TabsTrigger key={v.id} value={v.id}>
               {v.label}
-              {v.id !== 'todos' && data?.counts[v.id] !== undefined && <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">{int.format(data.counts[v.id])}</span>}
+              {v.id !== 'todos' && data?.counts[v.id] !== undefined && <span className="ml-1.5 text-xs font-normal tabular-nums">{int.format(data.counts[v.id])}</span>}
             </TabsTrigger>
           ))}
         </TabsList>

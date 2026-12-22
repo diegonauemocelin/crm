@@ -216,7 +216,7 @@ function Calendar({ month, setMonth, posts, onOpen, onNew }: { month: Date; setM
   const today = dayKey(new Date())
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button size="icon" variant="outline" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Mês anterior">
           <ChevronLeftIcon />
         </Button>
@@ -227,7 +227,7 @@ function Calendar({ month, setMonth, posts, onOpen, onNew }: { month: Date; setM
         <Button size="sm" variant="ghost" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>
           Hoje
         </Button>
-        <span className="ml-auto flex flex-wrap gap-1.5 text-xs">
+        <span className="flex w-full flex-wrap gap-1.5 text-xs sm:ml-auto sm:w-auto">
           {(['RASCUNHO', 'EM_APROVACAO', 'APROVADO', 'PUBLICADO', 'ERRO'] as Status[]).map((s) => (
             <span key={s} className={cn('rounded px-1.5 py-0.5', STATUS[s].cls)}>
               {STATUS[s].label}

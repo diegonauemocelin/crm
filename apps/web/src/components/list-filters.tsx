@@ -100,7 +100,7 @@ export function ListFilters({
   return (
     <div className="mb-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-48 flex-1 basis-48">{search}</div>
+        <div className="min-w-60 flex-1 basis-80">{search}</div>
         {period && <PeriodPicker params={params} period={period} onChange={onChange} />}
         {visible.map((f) => (
           <BarFilter key={f.key} f={f} value={params.get(f.key)} onChange={(v) => set(f.key, v)} />

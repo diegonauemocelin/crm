@@ -109,7 +109,7 @@ export function ProspeccaoPage() {
       {!q.data && !q.error && <TableSkeleton />}
       {q.data && (
         <div className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
             <NovaBusca v={q.data} onStarted={setSelected} />
             <div className="space-y-4">
               <Historico v={q.data} current={current} onSelect={setSelected} />

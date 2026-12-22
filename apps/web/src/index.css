@@ -566,6 +566,24 @@ html.layout-sistemas .delta-tag[data-good] > span {
   }
 }
 
+/* Celular: abas e grupos de botões mais largos que a tela rolam para o lado (antes ficavam cortados, sem como alcançar). */
+@media (max-width: 767px) {
+  :is([data-slot="tabs-list"], [data-slot="toggle-group"]) {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    justify-content: flex-start;
+  }
+  :is([data-slot="tabs-list"], [data-slot="toggle-group"])::-webkit-scrollbar {
+    display: none;
+  }
+  :is([data-slot="tabs-trigger"], [data-slot="toggle-group-item"]) {
+    flex-shrink: 0;
+  }
+}
+
 /* Quem pediu menos movimento no sistema operacional: sem animações e transições longas. */
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -30,7 +30,7 @@ export function UserAvatar({ name, url, className }: { name: string; url: string
   return (
     <Avatar className={className ?? 'size-8 rounded-lg'}>
       {url && <AvatarImage src={url} alt={name} />}
-      <AvatarFallback className="rounded-lg">{initials(name)}</AvatarFallback>
+      <AvatarFallback className="rounded-lg bg-sidebar-accent text-sidebar-accent-foreground">{initials(name)}</AvatarFallback>
     </Avatar>
   )
 }

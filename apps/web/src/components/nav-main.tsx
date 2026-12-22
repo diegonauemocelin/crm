@@ -1,4 +1,5 @@
 import { ChevronRightIcon } from 'lucide-react'
+import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
@@ -28,11 +29,33 @@ export function bySection(items: NavItem[]): ({ item: NavItem } | { section: str
   return out.map((e) => ('section' in e && e.items.length === 1 ? { item: e.items[0]! } : e))
 }
 
-/** Submenu recolhível (ex.: Marketplaces › Shopee): abre sozinho quando a tela atual está nele. */
+const SECOES_ABERTAS = 'crm-menu-secoes'
+function secoesAbertas(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(SECOES_ABERTAS) ?? '{}') as unknown
+    return v && typeof v === 'object' ? (v as Record<string, boolean>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Submenu recolhível (ex.: Fretes › Operação): abre sozinho quando a tela atual está nele e lembra, neste navegador,
+ * as seções que a pessoa deixou abertas (quem usa Etiquetas todo dia não precisa abrir Operação de novo).
+ */
 function Section({ title, items, current }: { title: string; items: NavItem[]; current: string | undefined }) {
   const Icon = items[0]!.icon
+  const [open, setOpen] = useState(() => items.some((i) => i.to === current) || secoesAbertas()[title] === true)
+  const toggle = (v: boolean) => {
+    setOpen(v)
+    try {
+      localStorage.setItem(SECOES_ABERTAS, JSON.stringify({ ...secoesAbertas(), [title]: v }))
+    } catch {
+      // Sem armazenamento (janela privada): só não lembra.
+    }
+  }
   return (
-    <Collapsible asChild defaultOpen={items.some((i) => i.to === current)} className="group/section">
+    <Collapsible asChild open={open} onOpenChange={toggle} className="group/section">
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
           <SidebarMenuButton tooltip={title}>
@@ -67,7 +90,7 @@ function Items({ items, size }: { items: NavItem[]; size?: 'sm' }) {
   return (
     <SidebarMenu>
       {bySection(items).map((entry) => {
-        if ('section' in entry) return <Section key={`s-${entry.section}`} title={entry.section} items={entry.items} current={current} />
+        if ('section' in entry) return <Section key={`s-${entry.section}-${entry.items.some((i) => i.to === current)}`} title={entry.section} items={entry.items} current={current} />
         const { item } = entry
         return (
           <SidebarMenuItem key={item.to}>

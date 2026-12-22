@@ -52,7 +52,7 @@ export function ColorsPreview({ colors, appName }: { colors: BrandColors; appNam
             </div>
             <div className="flex gap-2 p-2">
               {['Leads 34', 'Vendas 2'].map((t) => (
-                <div key={t} className="flex-1 rounded px-2 py-1.5 font-medium" style={{ background: `color-mix(in oklch, ${brand} 8%, white)`, borderLeft: `3px solid ${brand}` }}>
+                <div key={t} className="flex-1 rounded px-2 py-1.5 font-medium text-neutral-900" style={{ background: `color-mix(in oklch, ${brand} 8%, white)`, borderLeft: `3px solid ${brand}` }}>
                   {t}
                 </div>
               ))}
