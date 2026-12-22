@@ -175,10 +175,11 @@ function QuotePaper({ quote: d, wallet, forCustomer }: { quote: Quote; wallet: W
   const options = d.results.filter((r) => r.status === 'OK' && r.total !== null).sort((a, z) => (a.total ?? 0) - (z.total ?? 0))
   const cheapest = options[0]?.total ?? null
   const isSelected = (r: QuoteResult) => d.status === 'SELECIONADA' && !!r.tableId && r.tableId === d.selectedTableId
-  const charges = options.map((r) => customerCharge(r, wallet))
+  const venda = !d.operation || d.operation === 'VENDA'
+  // Compra e transferência: sem cliente; a coluna mostra o frete com o reajuste da tabela (quando há).
+  const charges = options.map((r) => (venda ? customerCharge(r, wallet) : r.total !== null && r.campaign && isSurcharge(r.campaign) ? r.campaign.customerPrice : r.total))
   const showCharge = forCustomer || options.some((r, i) => charges[i] !== null && Math.abs((charges[i] ?? 0) - (r.total ?? 0)) > 0.009)
   const volumes = d.volumes.reduce((s, v) => s + v.quantity, 0)
-  const venda = d.operation !== 'COMPRA'
   const status = d.status === 'CANCELADA' ? 'Cancelada' : d.status === 'SELECIONADA' ? 'Transportadora escolhida' : 'Calculada'
   const accent = b.brandColor || b.primaryColor || '#f29e38'
   // Cabeçalho escuro: usa o logo para fundo escuro (Configurações › Marca), se houver.
@@ -209,7 +210,7 @@ function QuotePaper({ quote: d, wallet, forCustomer }: { quote: Quote; wallet: W
       <h3>Dados da cotação</h3>
       <div className="cq-grid">
         <div className="wide">
-          <span className="cq-k">{venda ? 'Cliente' : 'Fornecedor'}</span>
+          <span className="cq-k">{venda ? 'Cliente' : d.operation === 'TRANSFERENCIA' ? 'Filial que recebe' : 'Fornecedor'}</span>
           <span className="cq-v">{d.customerName || '—'}</span>
         </div>
         <div>
@@ -219,7 +220,7 @@ function QuotePaper({ quote: d, wallet, forCustomer }: { quote: Quote; wallet: W
         <div>
           <span className="cq-k">Operação</span>
           <span className="cq-v">
-            {venda ? 'Venda' : 'Compra'} · {d.personType === 'PF' ? 'pessoa física' : 'pessoa jurídica'}
+            {venda ? 'Venda' : d.operation === 'TRANSFERENCIA' ? 'Transferência entre filiais' : 'Compra'} · {d.personType === 'PF' ? 'pessoa física' : 'pessoa jurídica'}
           </span>
         </div>
         <div className="wide">
@@ -279,7 +280,7 @@ function QuotePaper({ quote: d, wallet, forCustomer }: { quote: Quote; wallet: W
               <th className="r">Prazo</th>
               <th className="r">Entrega estimada</th>
               {!forCustomer && <th className="r">Frete</th>}
-              {showCharge && <th className="r">{forCustomer ? 'Valor do frete' : 'A cobrar do cliente'}</th>}
+              {showCharge && <th className="r">{forCustomer ? 'Valor do frete' : venda ? 'A cobrar do cliente' : 'Frete com reajuste'}</th>}
             </tr>
           </thead>
           <tbody>
@@ -302,7 +303,7 @@ function QuotePaper({ quote: d, wallet, forCustomer }: { quote: Quote; wallet: W
           </tbody>
         </table>
       )}
-      {!forCustomer && wallet && showCharge && <p className="cq-small">A cobrar do cliente: frete + {fmtNum(wallet.pct)}% da poupança de frete ({wallet.name}).</p>}
+      {!forCustomer && venda && wallet && showCharge && <p className="cq-small">A cobrar do cliente: frete + {fmtNum(wallet.pct)}% da poupança de frete ({wallet.name}).</p>}
 
       {d.erpData?.items && d.erpData.items.length > 0 && (
         <>

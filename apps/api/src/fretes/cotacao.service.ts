@@ -93,7 +93,8 @@ export interface QuoteInput {
   noInvoice?: boolean
   expiredReason?: string | null
   /** VENDA (padrão) ou COMPRA: só entram as tabelas desse tipo (e as de compra e venda). */
-  operation?: 'VENDA' | 'COMPRA'
+  /** TRANSFERENCIA: entre filiais da empresa (sem cliente nem fornecedor; vale o custo com reajuste). */
+  operation?: 'VENDA' | 'COMPRA' | 'TRANSFERENCIA'
   /** Calcular também os acordos de redespacho (1º trecho pela tabela até a cidade do redespacho + % da nota no 2º). */
   redispatch?: boolean
   /** Redespacho: FILIAL = a carga sai da filial (1º trecho + tabela de redespacho); CENTRO = já está no Centro Logístico (só a tabela de redespacho). */
@@ -1207,8 +1208,9 @@ export class CotacaoService {
         ...(lean?.tableIds?.length ? { id: { in: lean.tableIds } } : {}),
         status: 'ATIVA',
         usage: { in: ['COTACAO_CONCILIACAO', 'COTACAO'] },
-        // Cotação de compra não traz tabela só de venda (e vice-versa).
-        kind: { in: ['COMPRA_VENDA', d.operation === 'COMPRA' ? 'COMPRA' : 'VENDA'] },
+        // Cotação de compra não traz tabela só de venda (e vice-versa). Transferência entre filiais: todas as tabelas
+        // que cobrem o trecho (a filial manda e a outra recebe).
+        ...(d.operation === 'TRANSFERENCIA' ? {} : { kind: { in: ['COMPRA_VENDA', d.operation === 'COMPRA' ? 'COMPRA' : 'VENDA'] } }),
         // Tabela de redespacho (sai do Centro Logístico SP) só entra no 2º trecho do redespacho.
         ...(lean?.redispatch
           ? { redispatch: true, carrier: { active: true, redispatch: true, kind: 'TRANSPORTADORA' } }
@@ -1311,7 +1313,8 @@ export class CotacaoService {
           r.components = [...r.components, { code: DROP_OFF_CODE, name: `Despacho até a transportadora (${drop.name})`, cteName: null, value: drop.value, inTax: false, formula: '', skipped: false, missing: [] }]
           r.total = Math.round((r.total + drop.value) * 100) / 100
         }
-        r.campaign = bestCampaign(campaigns, target, r.total)
+        // Compra e transferência: não há cliente, então só o reajuste da tabela (acréscimo) vale: é o custo real com a transportadora.
+        r.campaign = bestCampaign(d.operation === 'COMPRA' || d.operation === 'TRANSFERENCIA' ? campaigns.filter((c) => c.mode === 'ACRESCIMO') : campaigns, target, r.total)
       }
     }
     // Prazo aprendido pelas entregas rastreadas: ao lado do prazo da tabela, ou no lugar dele quando a tabela não tem.
@@ -1421,9 +1424,11 @@ export class CotacaoService {
     }
     // Compra ou venda: o perfil diz o que o usuário cota (Administrador: as duas).
     const mode = user.role.isSystem ? 'AMBOS' : ((await this.prisma.role.findUnique({ where: { id: user.role.id }, select: { freightQuoteMode: true } }))?.freightQuoteMode ?? 'AMBOS')
-    const operation: 'VENDA' | 'COMPRA' = mode === 'VENDA' || mode === 'COMPRA' ? mode : d.operation === 'COMPRA' ? 'COMPRA' : 'VENDA'
+    // Transferência entre filiais vale para qualquer perfil (é da própria empresa).
+    const operation: 'VENDA' | 'COMPRA' | 'TRANSFERENCIA' =
+      d.operation === 'TRANSFERENCIA' ? 'TRANSFERENCIA' : mode === 'VENDA' || mode === 'COMPRA' ? mode : d.operation === 'COMPRA' ? 'COMPRA' : 'VENDA'
     if (d.operation && d.operation !== operation) throw new ForbiddenException(`Seu perfil só faz cotação de ${operation === 'COMPRA' ? 'compra' : 'venda'}.`)
-    d = { ...d, operation, ...(operation === 'COMPRA' ? { personType: 'PJ' as const } : {}) }
+    d = { ...d, operation, ...(operation !== 'VENDA' ? { personType: 'PJ' as const } : {}) }
     // CPF é pessoa física e CNPJ, jurídica: a cotação guarda o tipo do documento informado.
     const docLen = (d.customerDoc ?? '').replace(/\D/g, '').length
     if (docLen === 11 || docLen === 14) d = { ...d, personType: docLen === 11 ? 'PF' : 'PJ' }
@@ -1574,7 +1579,7 @@ export class CotacaoService {
       reference: q.reference,
       erpDocType: q.erpDocType,
       erpDocNumber: q.erpDocNumber,
-      operation: q.operation === 'COMPRA' ? 'COMPRA' : 'VENDA',
+      operation: q.operation === 'COMPRA' || q.operation === 'TRANSFERENCIA' ? q.operation : 'VENDA',
       erpData: q.erpData,
       customerName: q.customerName,
       customerDoc: q.customerDoc,
@@ -1628,7 +1633,8 @@ export class CotacaoService {
   private async ownQuoteScope(user: AuthUser): Promise<{ sellerId: string | null; where: Prisma.FreightQuoteWhereInput; all?: boolean } | null> {
     // Perfil que só cota compra ou só venda (setor de compras, vendedores) vê só as cotações desse tipo.
     const mode = user.role.isSystem ? 'AMBOS' : ((await this.prisma.role.findUnique({ where: { id: user.role.id }, select: { freightQuoteMode: true } }))?.freightQuoteMode ?? 'AMBOS')
-    const byMode: Prisma.FreightQuoteWhereInput | null = mode === 'VENDA' || mode === 'COMPRA' ? { operation: mode } : null
+    // As transferências entre filiais aparecem para todos.
+    const byMode: Prisma.FreightQuoteWhereInput | null = mode === 'VENDA' || mode === 'COMPRA' ? { operation: { in: [mode, 'TRANSFERENCIA'] } } : null
     if (user.role.isSystem || (user.permissions.fretes_cotacao?.scope ?? 'ALL') !== 'OWN') return byMode ? { sellerId: null, where: byMode, all: true } : null
     const me = await this.prisma.seller.findFirst({ where: { tenantId: user.tenantId, userId: user.id }, select: { id: true } })
     const mine: Prisma.FreightQuoteWhereInput = { OR: [{ createdById: user.id }, ...(me ? [{ sellerId: me.id }] : [])] }
@@ -1659,7 +1665,7 @@ export class CotacaoService {
     return { ...this.view(q, unit?.name), unit: unit ?? null }
   }
 
-  async list(user: AuthUser, f: { unitId?: string; carrierId?: string; status?: string; from?: string; to?: string; search?: string; page?: number; sellerId?: string; operation?: 'VENDA' | 'COMPRA' }) {
+  async list(user: AuthUser, f: { unitId?: string; carrierId?: string; status?: string; from?: string; to?: string; search?: string; page?: number; sellerId?: string; operation?: 'VENDA' | 'COMPRA' | 'TRANSFERENCIA' }) {
     // Filtro "todas menos estas" (!,id1,id2) vira a lista das escolhidas.
     f = { ...f, carrierId: await expandCarrierFilter(this.prisma, user.tenantId, f.carrierId) }
     assertCan(user, 'fretes_cotacao', 'view')

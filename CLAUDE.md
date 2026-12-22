@@ -70,6 +70,8 @@ Coisas só da Usaparts (dados, scripts da VPS dela, importação do painel antig
 - Visual único na Usaparts (22/12/2026): só o **Por sistema com as telas novas** (Minha fila, Pré-Vendas em quadro, chat com
   painel do cliente). Moderno, Clássico, as telas de sempre e a escolha de modelo (Configurações › Aparência e Meu perfil)
   saíram; a API devolve sempre layout SISTEMAS e telas NOVO. **Não levar essa retirada ao SaaS**: lá ficam todos os modelos.
+- DHL (22/12/2026): o CRM não cota pela DHL Express Commerce/Starshipit do Shopify. A DHL no CRM terá uma cotação
+  própria, a definir com o usuário; o checkout internacional do Shopify segue com o app da DHL lá.
 - O BI antigo foi descartado (só o painel de Mercado Livre Ads ficou, em Marketplaces). O painel.usaparts virou o
   Assistente ML (`apps/api/src/assistente`); a VPS só deve ter o CRM (`deploy/enxugar-servidor.sh`).
 

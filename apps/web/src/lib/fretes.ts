@@ -228,7 +228,7 @@ export interface Quote {
   reference: string | null
   erpDocType?: 'ORCAMENTO' | 'PRE_NOTA' | null
   /** Cotação de venda (padrão) ou de compra. */
-  operation?: 'VENDA' | 'COMPRA'
+  operation?: 'VENDA' | 'COMPRA' | 'TRANSFERENCIA'
   erpDocNumber?: string | null
   /** Itens e pesos importados da Tcar (orçamento ou pré-nota). */
   erpData?: { statusLabel?: string | null; total?: number | null; weight?: number; missingWeight?: string[]; items?: { code: string; description: string | null; quantity: number; total: number | null; unitWeight: number | null }[] } | null
