@@ -1154,6 +1154,48 @@ export const TRAIL: TrailModule[] = [
     ],
   },
   {
+    key: 'app-loja',
+    title: 'App da loja',
+    module: 'app_loja',
+    routes: ['/marketing/app-da-loja'],
+    purpose: 'Ver os números do app da loja (Android e iPhone) e mandar notificações para quem tem o app instalado.',
+    howItWorks: 'Os números vêm do Google Analytics ligado ao Firebase do app. As notificações saem pela API oficial do Firebase para um tópico em que o app inscreve os celulares: a API não tem a opção "todos que têm o app" do console. Você monta a notificação (título, texto, imagem, som e expiração) e envia na hora ou agenda; o resultado de cada envio aparece na lista.',
+    lessons: [
+      {
+        id: 'app-loja.configurar',
+        title: 'Ligar o envio pelo Firebase',
+        steps: [
+          'Abra Marketing → App da loja e clique em Configurar.',
+          'Informe o ID do projeto do Firebase (Configurações do projeto › Geral) e o tópico do app (confirme com quem fez o app).',
+          'Escolha a conta de serviço: a mesma do Google Analytics ou uma chave própria do Firebase.',
+          'No Google Cloud do projeto do Firebase, dê à conta de serviço o papel Firebase Cloud Messaging API Admin.',
+          'Ligue o envio, salve e clique em Testar conexão: o teste não entrega nada a ninguém.',
+        ],
+        tip: 'Sem o tópico, o envio fica bloqueado. Para descobrir se o app usa tópico, veja no console do Firebase em Messaging › Nova campanha › Segmentação › Tópico.',
+      },
+      {
+        id: 'app-loja.enviar',
+        title: 'Enviar ou agendar uma notificação',
+        steps: [
+          'Clique em Nova notificação. O nome é só para você achar depois.',
+          'Escreva o título e o texto e, se quiser, envie uma imagem (PNG ou JPG até 1 MB). A prévia ao lado mostra como fica.',
+          'Ajuste o som e a expiração; em Outras opções, o canal do Android, o rótulo de análise e os dados personalizados.',
+          'Clique em Enviar agora (confirma o tópico) ou escolha data e hora e clique em Agendar. Salvar rascunho guarda para depois.',
+        ],
+        tip: 'Depois de enviada, o Firebase não deixa cancelar. O agendamento dá para cancelar até a hora do envio.',
+      },
+      {
+        id: 'app-loja.numeros',
+        title: 'Acompanhar os números do app',
+        steps: [
+          'Na aba Números do app, escolha 7, 30 ou 90 dias.',
+          'Veja usuários ativos, novos, sessões e notificações abertas, separados entre Android e iPhone, e o gráfico por dia.',
+        ],
+        tip: 'Se a propriedade do GA4 do app não for a do site, informe a dela em Configurar e dê à conta de serviço o papel de Leitor nela.',
+      },
+    ],
+  },
+  {
     key: 'garantia',
     title: 'Garantia e devoluções',
     module: 'garantia',

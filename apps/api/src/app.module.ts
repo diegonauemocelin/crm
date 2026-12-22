@@ -40,6 +40,7 @@ import { GarantiaModule } from './garantia/garantia.module'
 import { BiModule } from './bi/bi.module'
 import { AnalisesModule } from './analises/analises.module'
 import { WebPushModule } from './webpush/webpush.module'
+import { AppLojaModule } from './app-loja/app-loja.module'
 import { MerchantModule } from './merchant/merchant.module'
 import { WhatsappModule } from './whatsapp/whatsapp.module'
 import { ProspeccaoModule } from './prospeccao/prospeccao.module'
@@ -120,6 +121,7 @@ import { UsersService } from './users/users.service'
     LojaTributosModule,
     GarantiaModule,
     WebPushModule,
+    AppLojaModule,
     MerchantModule,
     BiModule,
     AnalisesModule,
