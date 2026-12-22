@@ -111,7 +111,7 @@ export class AuthService {
     }
 
     if (user.totpEnabled) {
-      await this.prisma.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null } })
+      // Não zera as tentativas aqui: só depois do código (startSession). Senão dava para errar o código sem nunca bloquear.
       const mfaToken = await this.jwt.signAsync({ sub: user.id, purpose: 'mfa' } satisfies MfaPayload, { expiresIn: 300 })
       return { status: 'mfa_required', mfaToken }
     }

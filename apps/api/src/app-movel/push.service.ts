@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { BadRequestException, Injectable, Logger } from '@nestjs/common'
 import webpush from 'web-push'
 import { decrypt, encrypt } from '../common/crypto'
 import type { AuthUser } from '../common/types'
 import { env } from '../config/env'
 import { PrismaService } from '../prisma/prisma.service'
 import { SettingsService } from '../settings/settings.service'
+import { pushEndpointOk } from '../webpush/webpush'
 
 interface PushKeys {
   publicKey: string
@@ -48,6 +49,8 @@ export class PushService {
   }
 
   async subscribe(user: AuthUser, d: { endpoint: string; p256dh: string; auth: string }, userAgent?: string) {
+    // Só endereços dos serviços de notificação dos navegadores (senão o servidor faria pedidos a qualquer endereço).
+    if (!pushEndpointOk(d.endpoint)) throw new BadRequestException('Inscrição de notificação inválida.')
     // O mesmo aparelho pode passar de um usuário para outro: a inscrição fica com quem entrou por último.
     await this.prisma.pushSubscription.upsert({
       where: { endpoint: d.endpoint },

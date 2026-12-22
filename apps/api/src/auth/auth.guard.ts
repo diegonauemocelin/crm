@@ -37,6 +37,8 @@ export class AuthGuard implements CanActivate {
     } catch {
       throw new UnauthorizedException()
     }
+    // Só token de acesso: o de 2FA (purpose) e qualquer um sem família de sessão não entram.
+    if (typeof payload.fam !== 'string' || !payload.fam || 'purpose' in payload) throw new UnauthorizedException()
 
     const [user, liveSession] = await Promise.all([
       this.prisma.user.findUnique({
