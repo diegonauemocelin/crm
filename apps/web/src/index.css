@@ -188,18 +188,6 @@
     }
 }
 
-/* Layout Clássico: tabelas e cards mais compactos, como nos sistemas tradicionais. */
-@layer components {
-  .layout-classic [data-slot="table-head"] {
-    @apply h-9 text-xs font-semibold uppercase tracking-wide text-muted-foreground;
-  }
-  .layout-classic [data-slot="table-cell"] {
-    @apply py-1.5;
-  }
-  .layout-classic [data-slot="card"] {
-    @apply rounded-md shadow-none;
-  }
-}
 /* Chat no estilo do WhatsApp Web: fundo bege com desenho discreto (escuro no tema escuro). */
 @layer components {
   .wa-wallpaper {

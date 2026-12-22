@@ -60,11 +60,11 @@ export const TRAIL: TrailModule[] = [
       },
       {
         id: 'perfil.preferencias',
-        title: 'Seu nome, foto, tema e modelo das telas',
+        title: 'Seu nome, foto e tema',
         steps: [
           'Em Meu perfil, ajuste seu nome e a foto.',
-          'Escolha o tema (claro, escuro ou do sistema) e, se liberado, um dos 4 modelos: Moderno (menu ao lado) ou Clássico (menu no topo), com as telas de sempre ou com as telas novas (Minha fila, quadro de pré-vendas e chat com painel do cliente).',
-          'No modelo Por sistema, depois do login você escolhe onde vai trabalhar (Atendimento e Vendas, Marketing, Logística e Fretes...) e o menu mostra só as telas dele. Para trocar, use o botão do sistema no topo do menu; marque Entrar direto no último sistema usado para pular a escolha.',
+          'Escolha o tema: claro, escuro ou o mesmo do sistema do aparelho.',
+          'Depois do login você escolhe onde vai trabalhar (Atendimento e Vendas, Marketing, Logística e Fretes...) e o menu mostra só as telas dele. Para trocar, use o botão do sistema no topo do menu; marque Entrar direto no último sistema usado para pular a escolha.',
           'Se você usa o chat, defina como seu nome aparece nas mensagens do WhatsApp (ex.: Diego - Vendas).',
         ],
       },
@@ -93,24 +93,13 @@ export const TRAIL: TrailModule[] = [
     title: 'Início e Minha fila',
     module: 'dashboard',
     routes: ['/'],
-    purpose: 'Os números do dia e, nas telas novas, a sua fila de trabalho.',
-    howItWorks: 'O Início junta o que aconteceu hoje (leads, atendimentos e vendas) e compara com o período anterior. Nas telas novas ele vira a Minha fila: as conversas esperando você, as pré-vendas para chamar e os leads novos, na ordem de prioridade.',
-    media: { src: '/trilha/inicio.jpg', alt: 'Início com os números do dia' },
+    purpose: 'A sua fila de trabalho: o que está esperando você agora.',
+    howItWorks: 'O Início é a Minha fila: as conversas esperando você, as pré-vendas para chamar e os leads novos, na ordem de prioridade. Os números do dia ficam em Painéis.',
     lessons: [
       {
-        id: 'inicio.ler',
-        title: 'Ler o painel do dia',
-        steps: [
-          'Abra Painéis → Início.',
-          'Veja os cartões de leads, atendimentos e vendas do dia e a comparação com o período anterior.',
-          'Os relatórios marcados com Mostrar no Painel aparecem logo abaixo (marque em Relatórios).',
-        ],
-      },
-      {
         id: 'inicio.fila',
-        title: 'Trabalhar pela Minha fila (telas novas)',
+        title: 'Trabalhar pela Minha fila',
         steps: [
-          'Em Meu perfil, escolha um modelo “com telas novas”: o Início vira a Minha fila.',
           'Comece pelo topo: conversas esperando resposta há mais tempo e pré-vendas com prazo vencido.',
           'Clique no item para abrir a conversa ou a ficha, resolva e volte: a fila se atualiza sozinha.',
         ],
@@ -338,7 +327,7 @@ export const TRAIL: TrailModule[] = [
         steps: [
           'Arraste o arquivo do computador para a conversa (aparece “Solte para anexar”) ou cole uma imagem com Ctrl + V.',
           'Vão arquivos de até 64 MB; foto ou vídeo grande vai como documento, com o arquivo original.',
-          'No raio (ou digitando / na caixa, nas telas novas), escolha uma resposta rápida: o nome do cliente já vem preenchido e, se ela tiver arquivo (catálogo em PDF), ele vai junto.',
+          'No raio (ou digitando / na caixa), escolha uma resposta rápida: o nome do cliente já vem preenchido e, se ela tiver arquivo (catálogo em PDF), ele vai junto.',
           'Áudio recebido: clique em Transcrever para ler o que foi dito.',
         ],
       },

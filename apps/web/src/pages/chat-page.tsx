@@ -264,7 +264,7 @@ function when(iso: string | null) {
 function useScreens() {
   const { me } = useAuth()
   const novo = me?.screens === 'NOVO'
-  return { novo, colors: novo && me?.layout !== 'CLASSIC' }
+  return { novo, colors: novo }
 }
 
 /** Monitoramento (ler as conversas da equipe sem responder e sem marcar como lidas): a mídia usa a mesma regra. */

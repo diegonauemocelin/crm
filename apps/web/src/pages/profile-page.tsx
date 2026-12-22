@@ -4,7 +4,6 @@ import { CameraIcon, Loader2Icon, MonitorIcon, MoonIcon, ShieldCheckIcon, SunIco
 import { type FormEvent, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/confirm'
-import { LayoutPicker } from '@/components/layout-picker'
 import { UserAvatar } from '@/components/layout/user-menu'
 import { ErrorState, PageHeader, TableSkeleton } from '@/components/page'
 import { type Session, SessionsList } from '@/components/sessions-list'
@@ -20,7 +19,7 @@ import { Switch } from '@/components/ui/switch'
 import { api, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/lib/theme'
-import type { LayoutMode, Me, ScreenModel, ThemeMode } from '@/lib/types'
+import type { Me, ThemeMode } from '@/lib/types'
 import { FormError } from './auth/auth-layout'
 import { PasswordRules } from './auth/password-pages'
 
@@ -32,7 +31,7 @@ export function ProfilePage() {
       <PageHeader title="Meu perfil" description="Seus dados, aparência e segurança da conta." />
       <ProfileCard me={me} />
       {can('chat', 'create') && <ChatNameCard me={me} />}
-      <AppearanceCard me={me} />
+      <AppearanceCard />
       {can('chat') && <AlertsCard me={me} />}
       <PasswordCard />
       <TwoFactorCard me={me} />
@@ -195,11 +194,11 @@ function AlertsCard({ me }: { me: Me }) {
   )
 }
 
-function AppearanceCard({ me }: { me: Me }) {
+function AppearanceCard() {
   const qc = useQueryClient()
   const { theme, setTheme } = useTheme()
 
-  const savePref = async (body: { layout?: LayoutMode; theme?: ThemeMode; screens?: ScreenModel }) => {
+  const savePref = async (body: { theme?: ThemeMode }) => {
     try {
       qc.setQueryData(['me'], await api.patch<Me>('/me/preferences', body))
     } catch (err) {
@@ -212,11 +211,10 @@ function AppearanceCard({ me }: { me: Me }) {
       <CardHeader>
         <CardTitle>Aparência</CardTitle>
         <CardDescription>
-          {me.allowLayoutChoice ? 'Escolha um dos 4 modelos (layout e telas) e o tema. A preferência vale em qualquer computador.' : 'O administrador definiu um layout único para todos. Você ainda pode escolher o tema.'}
+          Escolha o tema: claro, escuro ou o mesmo do sistema do aparelho. A preferência vale em qualquer computador.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        <LayoutPicker value={{ layout: me.layout, screens: me.screens ?? 'ATUAL' }} onChange={(m) => savePref(m)} disabled={!me.allowLayoutChoice} />
         <div>
           <p className="mb-2 text-sm font-medium">Tema</p>
           <RadioGroup

@@ -5,7 +5,6 @@ import { can, fullPermissions, MODULES } from '../common/permissions'
 import type { AuthUser } from '../common/types'
 import type { LayoutMode, ThemeMode } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
-import { SettingsService } from '../settings/settings.service'
 import { cleanSignature } from '../whatsapp/envio'
 import { AuthService } from './auth.service'
 import { hashPassword, passwordProblems, verifyPassword } from './password'
@@ -17,19 +16,18 @@ export class AccountService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly settings: SettingsService,
     private readonly auth: AuthService,
     private readonly security: SecurityService,
   ) {}
 
   async profile(user: AuthUser) {
     const row = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } })
-    const branding = await this.settings.branding(user.tenantId)
     // Vendedor ligado ao login: define a base de quem tem perfil "somente os próprios".
     const seller = await this.prisma.seller.findUnique({ where: { userId: user.id }, select: { id: true, name: true } })
-    const layout = branding.allowLayoutChoice ? (row.layout ?? branding.defaultLayout) : branding.defaultLayout
-    const defaultScreens = branding.defaultScreens === 'NOVO' ? 'NOVO' : 'ATUAL'
-    const screens = branding.allowLayoutChoice && (row.screens === 'NOVO' || row.screens === 'ATUAL') ? row.screens : defaultScreens
+    // Na Usaparts só existe o visual Por sistema com as telas novas (decisão de 22/12/2026): Moderno, Clássico e as
+    // telas de sempre saíram. O que estiver gravado no usuário ou na empresa é ignorado.
+    const layout = 'SISTEMAS' as const
+    const screens = 'NOVO' as const
     return {
       id: row.id,
       name: row.name,
@@ -43,7 +41,7 @@ export class AccountService {
       screens,
       theme: row.theme,
       chatPopups: row.chatPopups,
-      allowLayoutChoice: branding.allowLayoutChoice,
+      allowLayoutChoice: false,
       lastLoginAt: row.lastLoginAt,
       role: user.role,
       seller,
@@ -60,11 +58,9 @@ export class AccountService {
   }
 
   async updatePreferences(user: AuthUser, prefs: { layout?: LayoutMode; theme?: ThemeMode; screens?: 'ATUAL' | 'NOVO'; chatPopups?: boolean }) {
-    if (prefs.layout || prefs.screens) {
-      const branding = await this.settings.branding(user.tenantId)
-      if (!branding.allowLayoutChoice) throw new ForbiddenException('O administrador definiu um layout fixo para todos.')
-    }
-    await this.prisma.user.update({ where: { id: user.id }, data: prefs })
+    // Layout e modelo de telas não se escolhem mais (só Por sistema com as telas novas): só tema e avisos do chat.
+    const { theme, chatPopups } = prefs
+    await this.prisma.user.update({ where: { id: user.id }, data: { ...(theme ? { theme } : {}), ...(chatPopups !== undefined ? { chatPopups } : {}) } })
     return this.profile(user)
   }
 

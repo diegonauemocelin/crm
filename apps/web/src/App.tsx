@@ -2,7 +2,6 @@ import { Loader2Icon } from 'lucide-react'
 import { type ComponentType, lazy, type ReactNode, Suspense, useEffect } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { ClassicLayout } from '@/components/layout/classic-layout'
 import { ModernLayout } from '@/components/layout/modern-layout'
 import { useAuth } from '@/lib/auth'
 import { ReauthDialog } from '@/components/reauth-dialog'
@@ -287,16 +286,13 @@ function Protected() {
   )
 }
 
-/** Layout escolhido pelo usuário (ou o padrão definido pelo administrador). */
+/** Visual Por sistema, o único da Usaparts desde 22/12/2026 (Moderno e Clássico saíram). */
 function AppShell() {
-  const { me } = useAuth()
-  const porSistema = me?.layout === 'SISTEMAS'
-  useEntradaPorSistema(porSistema)
+  useEntradaPorSistema(true)
   useEffect(() => {
-    document.documentElement.classList.toggle('layout-sistemas', porSistema)
-  }, [porSistema])
-  if (me?.layout === 'CLASSIC') return <ClassicLayout />
-  return <ModernLayout porSistema={porSistema} />
+    document.documentElement.classList.add('layout-sistemas')
+  }, [])
+  return <ModernLayout porSistema />
 }
 
 /**

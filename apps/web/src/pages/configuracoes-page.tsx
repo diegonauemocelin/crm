@@ -13,7 +13,6 @@ import {
   MegaphoneIcon,
   MessageSquareTextIcon,
   NetworkIcon,
-  PaletteIcon,
   RadarIcon,
   SearchIcon,
   ServerIcon,
@@ -56,7 +55,6 @@ const whatsapp = () => import('./whatsapp-numeros-page')
 const leadsConfig = () => import('./leads-config-page')
 
 const BrandingTab = lazyNamed(settingsPage, 'BrandingTab')
-const AppearanceTab = lazyNamed(settingsPage, 'AppearanceTab')
 const SmtpTab = lazyNamed(settingsPage, 'SmtpTab')
 const CompanyRenameCard = lazyNamed(() => import('@/components/company-rename'), 'CompanyRenameCard')
 const UnitsTab = lazyNamed(cadastros, 'UnitsTab')
@@ -134,7 +132,6 @@ const SECTIONS: Section[] = [
       </div>
     ),
   },
-  { id: 'aparencia', group: 'Empresa', title: 'Aparência', description: 'Layout padrão (Moderno ou Clássico), modelo das telas e se cada pessoa pode escolher o seu.', icon: PaletteIcon, module: 'configuracoes', keywords: 'layout tema telas', render: () => <AppearanceTab /> },
   { id: 'unidades', group: 'Empresa', title: 'Unidades', description: 'Lojas e filiais da empresa. Usadas no atendimento, nos vendedores e nos números de WhatsApp.', icon: StoreIcon, module: 'cadastros', keywords: 'lojas filiais matriz', render: () => <UnitsTab /> },
 
   // ---------- Equipe e acesso ----------

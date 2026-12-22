@@ -67,6 +67,9 @@ Coisas só da Usaparts (dados, scripts da VPS dela, importação do painel antig
 - App no celular (PWA, /app, apps/web/src/pages/app): chat com layout do WhatsApp, painéis por permissão e conta; notificações Web Push (apps/api/src/app-movel). Horário de acesso por perfil (roles.loginHours), Administrador sem limite.
 - Integrações de anúncios (Google, Meta, TikTok) são só leitura: o CRM não altera as contas de anúncio.
 - IA paga (Claude) na leitura do orçamento da cotação: sempre o modelo mais barato (Haiku), decisão de 30/11/2026.
+- Visual único na Usaparts (22/12/2026): só o **Por sistema com as telas novas** (Minha fila, Pré-Vendas em quadro, chat com
+  painel do cliente). Moderno, Clássico, as telas de sempre e a escolha de modelo (Configurações › Aparência e Meu perfil)
+  saíram; a API devolve sempre layout SISTEMAS e telas NOVO. **Não levar essa retirada ao SaaS**: lá ficam todos os modelos.
 - O BI antigo foi descartado (só o painel de Mercado Livre Ads ficou, em Marketplaces). O painel.usaparts virou o
   Assistente ML (`apps/api/src/assistente`); a VPS só deve ter o CRM (`deploy/enxugar-servidor.sh`).
 

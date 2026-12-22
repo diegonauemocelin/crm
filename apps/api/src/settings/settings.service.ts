@@ -53,9 +53,9 @@ export const DEFAULT_BRANDING: BrandingSettings = {
   faviconFileId: null,
   loginTitle: 'Bem-vindo de volta',
   loginSubtitle: 'Acesse sua conta para continuar.',
-  defaultLayout: 'MODERN',
-  allowLayoutChoice: true,
-  defaultScreens: 'ATUAL',
+  defaultLayout: 'SISTEMAS',
+  allowLayoutChoice: false,
+  defaultScreens: 'NOVO',
   supportEmail: '',
   companyInfo: '',
 }

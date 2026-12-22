@@ -36,8 +36,9 @@ class BrandingDto {
   @ApiPropertyOptional() @IsOptional() @Matches(/^(#[0-9a-fA-F]{6})?$/, { message: 'Cor da marca inválida. Use o formato #RRGGBB.' }) brandColor?: string
   @ApiProperty() @IsString() @MaxLength(80) loginTitle!: string
   @ApiProperty() @IsString() @MaxLength(160) loginSubtitle!: string
-  @ApiProperty({ enum: ['MODERN', 'CLASSIC', 'SISTEMAS'] }) @IsIn(['MODERN', 'CLASSIC', 'SISTEMAS']) defaultLayout!: 'MODERN' | 'CLASSIC' | 'SISTEMAS'
-  @ApiProperty() @IsBoolean() allowLayoutChoice!: boolean
+  /** Não se escolhe mais (só o visual Por sistema); aceito e ignorado para telas antigas que ainda mandem. */
+  @ApiPropertyOptional({ enum: ['MODERN', 'CLASSIC', 'SISTEMAS'] }) @IsOptional() @IsIn(['MODERN', 'CLASSIC', 'SISTEMAS']) defaultLayout?: 'MODERN' | 'CLASSIC' | 'SISTEMAS'
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowLayoutChoice?: boolean
   @ApiPropertyOptional({ enum: ['ATUAL', 'NOVO'] }) @IsOptional() @IsIn(['ATUAL', 'NOVO']) defaultScreens?: 'ATUAL' | 'NOVO'
   @ApiProperty() @ValidateIf((o: BrandingDto) => o.supportEmail !== '') @IsEmail() supportEmail!: string
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) companyInfo?: string
@@ -117,7 +118,8 @@ export class SettingsController {
   @RequirePermission('configuracoes', 'edit')
   async putBranding(@CurrentUser() user: AuthUser, @Body() dto: BrandingDto, @ReqContext() ctx: RequestCtx) {
     const current = await this.settings.branding(user.tenantId)
-    const next: BrandingSettings = { ...current, ...dto }
+    // Modelo de layout fixo: Por sistema com as telas novas, sem escolha por usuário.
+    const next: BrandingSettings = { ...current, ...dto, defaultLayout: 'SISTEMAS', allowLayoutChoice: false, defaultScreens: 'NOVO' }
     await this.settings.set(user.tenantId, 'branding', next)
     await this.audit.byUser(user, ctx, 'settings.branding_updated', 'settings', 'branding', { ...dto })
     return publicBranding(next)
