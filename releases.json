@@ -2,6 +2,25 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.63",
+      "date": "2026-12-22",
+      "title": "Cotação de frete: compra com reajuste e transferência entre filiais",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Cotação de frete: nova opção Transferência entre filiais. Escolha a filial que envia e a que recebe: CEP, cidade, UF e o nome da filial se preenchem sozinhos. Vale para todos os perfis e aparece no histórico com o filtro \"Só transferência\"."
+        },
+        {
+          "type": "melhoria",
+          "text": "Cotação de compra (e transferência): soma o reajuste de tabela da transportadora quando houver. O cartão mostra o frete da tabela e, em destaque, o frete com reajuste, no mesmo layout da venda, sem o repasse ao cliente. Menor preço e a ordem das opções usam o valor com reajuste."
+        },
+        {
+          "type": "melhoria",
+          "text": "Impressão da cotação de compra e de transferência com o frete com reajuste no lugar do valor ao cliente."
+        }
+      ]
+    },
+    {
       "version": "3.1.62",
       "date": "2026-12-22",
       "title": "App da loja: números do app e notificações pelo Firebase",
