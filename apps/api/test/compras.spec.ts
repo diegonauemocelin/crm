@@ -18,6 +18,28 @@ describe('compras: tabela do fornecedor', () => {
     expect(g.map).toEqual({ code: 0, ref1: 1, name: 2, brand: 3, price: 4, photo: 5 })
   })
 
+  it('planilha como veio: GRUPO | CÓDIGO ORIGINAL | DESCRIÇÃO (o código original vira o código)', () => {
+    const t = [
+      ['GRUPO', 'CÓDIGO ORIGINAL', 'DESCRIÇÃO'],
+      ['01', '0058639', 'ROTULA'],
+      ['01', '0093020', 'ARRUELA (2,25MM) 416'],
+    ]
+    const g = guessColumns(t)
+    expect(g).toEqual({ headerRow: 0, map: { code: 1, name: 2 } })
+    expect(parseItems(t, g.headerRow, g.map).items.map((i) => i.code)).toEqual(['0058639', '0093020'])
+  })
+
+  it('títulos desconhecidos: acha código, descrição e preço pelo conteúdo', () => {
+    const t = [
+      ['Grp', 'Cx', 'Peça', 'R'],
+      ['01', '7Y-1234', 'Filtro de óleo motor', '123,45'],
+      ['01', '1R-0750', 'Filtro de combustível', '88,10'],
+      ['02', '600-211-1340', 'Filtro hidráulico', '1.234,00'],
+      ['02', '4I-3948', 'Retentor da roda', '45,90'],
+    ]
+    expect(guessColumns(t)).toEqual({ headerRow: 0, map: { code: 1, name: 2, price: 3 } })
+  })
+
   it('lê as peças com as chaves dos códigos', () => {
     const g = guessColumns(rows)
     const r = parseItems(rows, g.headerRow, g.map)

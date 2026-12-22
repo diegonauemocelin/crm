@@ -20,20 +20,25 @@ export type ItemColumn = keyof typeof ITEM_COLUMNS
 export type ColumnMap = Partial<Record<ItemColumn, number>>
 
 const GUESS: Record<ItemColumn, RegExp> = {
-  code: /^(cod(igo)?|cod\.?)( (do )?(fornecedor|produto|item|interno))?$|^sku$|^item$|^codigo fornecedor$/,
-  ref1: /^(ref(erencia)?|referencia original|cod(igo)? original|original|oem|part ?number|pn|cod(igo)? (de )?fabrica|cod(igo)? fabricante|numero original)( ?1)?$/,
+  code: /^(cod(igo)?|cod\.?|cd)( (do |da )?(fornecedor|forn|produto|prod|item|interno|peca|mercadoria))?$|^sku$|^item$|^ref(erencia)? (do )?fornecedor$|^(n|no|num|numero) (da )?peca$|^part ?(no|nr|n)$/,
+  ref1: /^(ref(erencia)?|referencia original|cod(igo)? original|cod(igo)? oem|original|oem|part ?number|pn|cod(igo)? (de )?fabrica|cod(igo)? (do )?fabricante|numero original|cod(igo)? montadora|cod(igo)? genuino)( ?1)?$/,
   ref2: /^(ref(erencia)?|referencia original|cod(igo)? original|oem|part ?number|pn) ?2$|^cross|^equivalen|^similar/,
   ref3: /^(ref(erencia)?|referencia original|cod(igo)? original|oem|part ?number|pn) ?3$|^aplicacao cod/,
-  name: /^(descricao|desc\.?|descricao do produto|produto|nome|nome do produto|titulo|item descricao)$/,
+  name: /^(descricao|desc\.?|descr|descricao (do |da )?(produto|peca|item|mercadoria)|produto|nome|nome (do |da )?(produto|peca)|titulo|item descricao|denominacao|discriminacao|especificacao)$/,
   brand: /^(marca|fabricante|montadora)$/,
   unit: /^(un|und|unid|unidade|u\.?m\.?)$/,
-  price: /^(preco|valor|vlr|preco unitario|valor unitario|preco liquido|preco venda|preco (r\$|rs)|unitario)/,
+  price: /^(preco|valor|vlr|vl|preco unitario|valor unitario|preco liquido|preco venda|preco (r\$|rs)|unitario|pr unit|tabela)/,
   photo: /^(foto|imagem|image|link (da )?(foto|imagem)|url (da )?(foto|imagem))/,
 }
 
 const norm = (s: string) => fold(String(s ?? '')).replace(/[^a-z0-9$ ]+/g, ' ').replace(/\s+/g, ' ').trim()
 
-/** Acha a linha de títulos (a primeira com código e descrição) e sugere a coluna de cada campo. */
+/**
+ * Acha a linha de títulos e sugere a coluna de cada campo, com a planilha como veio (colunas a mais, filtro no
+ * cabeçalho, títulos com acento ou maiúsculas). Sem coluna de código do fornecedor, o código original/OEM vira o código
+ * (ex.: "GRUPO | CÓDIGO ORIGINAL | DESCRIÇÃO"). Sem títulos conhecidos, olha o conteúdo: a coluna com cara de código e a
+ * de texto mais longo.
+ */
 export function guessColumns(rows: string[][]): { headerRow: number; map: ColumnMap } {
   const limit = Math.min(rows.length, 30)
   for (let i = 0; i < limit; i++) {
@@ -43,9 +48,43 @@ export function guessColumns(rows: string[][]): { headerRow: number; map: Column
       const idx = h.findIndex((x, j) => x && GUESS[k].test(x) && !Object.values(map).includes(j))
       if (idx >= 0) map[k] = idx
     }
+    if (map.code === undefined && map.ref1 !== undefined) {
+      map.code = map.ref1
+      delete map.ref1
+    }
     if (map.code !== undefined && map.name !== undefined) return { headerRow: i, map }
   }
-  return { headerRow: 0, map: {} }
+  return guessByContent(rows)
+}
+
+const isCodeLike = (v: string) => /^[A-Za-z0-9][A-Za-z0-9./-]{2,24}$/.test(v) && /\d/.test(v)
+const isText = (v: string) => /[A-Za-zÀ-ÿ]{3,}/.test(v) && v.length >= 4
+
+/** Pelo conteúdo: a 1ª linha preenchida é o título; código = coluna quase toda com cara de código; descrição = texto mais longo. */
+function guessByContent(rows: string[][]): { headerRow: number; map: ColumnMap } {
+  const headerRow = Math.max(0, rows.findIndex((r) => r?.some((c) => String(c ?? '').trim())))
+  const data = rows.slice(headerRow + 1, headerRow + 81).filter((r) => r?.some((c) => String(c ?? '').trim()))
+  if (data.length < 3) return { headerRow: 0, map: {} }
+  const width = Math.min(40, Math.max(...data.map((r) => r.length)))
+  const stats = Array.from({ length: width }, (_, j) => {
+    const vals = data.map((r) => String(r[j] ?? '').trim()).filter(Boolean)
+    return {
+      j,
+      fill: vals.length / data.length,
+      code: vals.filter(isCodeLike).length / data.length,
+      text: vals.filter(isText).length / data.length,
+      avg: vals.reduce((a, v) => a + v.length, 0) / Math.max(1, vals.length),
+      distinct: new Set(vals).size / Math.max(1, vals.length),
+      price: vals.filter((v) => parsePrice(v) !== null && /[.,]\d{2}$/.test(v)).length / data.length,
+    }
+  })
+  const code = stats.filter((s) => s.code >= 0.8 && s.distinct >= 0.9).sort((a, b) => b.code - a.code || b.distinct - a.distinct)[0]
+  const name = stats.filter((s) => s.j !== code?.j && s.text >= 0.8).sort((a, b) => b.avg - a.avg)[0]
+  if (!code || !name) return { headerRow: 0, map: {} }
+  const map: ColumnMap = { code: code.j, name: name.j }
+  const price = stats.filter((s) => s.j !== code.j && s.j !== name.j && s.price >= 0.8)[0]
+  if (price) map.price = price.j
+  return { headerRow, map }
 }
 
 /** Chave do código: maiúsculo, só letras e números ("320/04460" e "320-04460" viram "32004460"). */
