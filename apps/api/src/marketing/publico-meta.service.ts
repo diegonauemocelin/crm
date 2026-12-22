@@ -139,7 +139,7 @@ export class PublicoMetaService implements OnApplicationBootstrap, OnModuleDestr
         invalid += Number(body.num_invalid_entries ?? 0)
       }
       this.logger.log(`Público da Meta atualizado: ${rows.length} pessoa(s).`)
-      return await finish({ ok: true, sent: rows.length, invalid, message: `${rows.length} pessoa(s) enviadas.` })
+      return await finish({ ok: true, sent: rows.length, invalid, message: `${rows.length.toLocaleString('pt-BR')} pessoa(s) enviadas.` })
     } catch (err) {
       this.logger.warn(`Público da Meta: ${(err as Error).message}`)
       return await finish({ ok: false, sent: 0, invalid: 0, message: (err as Error).message.slice(0, 300) })
