@@ -2,6 +2,29 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.64",
+      "date": "2026-12-22",
+      "title": "Margem alvo na precificação, público da Meta automático e importação de tabelas no Compras",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Precificação do Mercado Livre: nova base do preço sugerido \"Margem alvo sobre o custo, descontando tudo\". O preço deixa a % escolhida do custo limpa, depois de tarifa, frete, imposto, outras taxas, custo fixo e Mercado Livre Ads."
+        },
+        {
+          "type": "novo",
+          "text": "Precificação do Mercado Livre: margem alvo por categoria da Magazord (ex.: Filtros 25%). O que não tiver categoria configurada usa a margem alvo geral. A categoria de cada produto é lida da Magazord aos poucos, junto com o peso e as medidas."
+        },
+        {
+          "type": "novo",
+          "text": "Configurações › Marketing: público da Meta atualizado pelo CRM. Uma vez por dia, as pessoas de um público de lista de clientes escolhido são trocadas pela Base de leads (com hash), sem quem pediu descadastro. É a única alteração que o CRM faz na conta de anúncios; precisa do token com a permissão ads_management."
+        },
+        {
+          "type": "melhoria",
+          "text": "Compras › Importar tabela: reconhece as colunas da planilha do fornecedor como ela vem. \"Código original\" vira o código quando não há código do fornecedor, aceita muito mais nomes de coluna e, sem títulos conhecidos, acha código, descrição e preço pelo conteúdo."
+        }
+      ]
+    },
+    {
       "version": "3.1.63",
       "date": "2026-12-22",
       "title": "Cotação de frete: compra com reajuste e transferência entre filiais",
