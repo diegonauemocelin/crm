@@ -109,6 +109,8 @@ export type ResultStatus = 'OK' | 'SEM_COBERTURA' | 'RESTRITO' | 'FORA_FAIXA' | 
 export interface QuoteResult {
   tableId: string | null
   tableName: string | null
+  /** Modal da tabela (RODOVIARIO, AEREO, AQUAVIARIO, FERROVIARIO, MULTIMODAL, CORREIOS); online: deduzido na tela. */
+  modal?: string
   quoteName: string
   carrierId: string
   carrierName: string
@@ -801,6 +803,7 @@ export class CotacaoService {
     opts: { allowExpired: boolean; forceVersionId?: string; fees?: ComponentDef[]; icmsRate?: number | null; versionAt?: string | null; notServed?: boolean },
   ): Promise<QuoteResult> {
     const base: QuoteResult = {
+      modal: t.modal,
       tableId: t.id,
       tableName: t.name,
       quoteName: t.quoteName || t.carrier.quoteName || t.carrier.name,
