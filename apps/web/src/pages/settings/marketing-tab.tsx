@@ -49,7 +49,150 @@ export function MarketingSettingsTab() {
     <div className="space-y-4">
       <RulesCard initial={q.data.config} defaultWords={q.data.defaultNegativeWords} />
       <IntegrationsCards initial={q.data.integrations} sync={q.data.sync} />
+      <PublicoMetaCard />
     </div>
+  )
+}
+
+interface PublicoMetaView {
+  config: { enabled: boolean; adAccountId: string | null; audienceId: string | null; audienceName: string | null; lastRun: { at: string; ok: boolean; sent: number; invalid: number; message: string } | null }
+  adAccountIds: string[]
+  hasToken: boolean
+  running: boolean
+  leads: number
+}
+
+/**
+ * Público da Meta atualizado pelo CRM: a única coisa que o CRM altera na conta de anúncios (decisão de 22/12/2026).
+ * Uma vez por dia, as pessoas do público escolhido são trocadas pela Base de leads (com hash).
+ */
+function PublicoMetaCard() {
+  const { can } = useAuth()
+  const canEdit = can('mi_config', 'edit')
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['mkt-publico-meta'], queryFn: () => api.get<PublicoMetaView>('/marketing/publico-meta'), refetchInterval: (r) => (r.state.data?.running ? 5000 : false) })
+  const [form, setForm] = useState<{ enabled: boolean; adAccountId: string; audienceId: string; audienceName: string } | null>(null)
+  const v = q.data
+  const f = form ?? (v ? { enabled: v.config.enabled, adAccountId: v.config.adAccountId ?? v.adAccountIds[0] ?? '', audienceId: v.config.audienceId ?? '', audienceName: v.config.audienceName ?? '' } : null)
+  const audiences = useQuery({
+    queryKey: ['mkt-publico-meta-lista', f?.adAccountId],
+    queryFn: () => api.get<{ id: string; name: string; min: number | null; max: number | null }[]>(`/marketing/publico-meta/publicos?conta=${encodeURIComponent(f!.adAccountId)}`),
+    enabled: false,
+  })
+  const save = useMutation({
+    mutationFn: () => api.put<PublicoMetaView>('/marketing/publico-meta', f ?? {}),
+    onSuccess: (d) => {
+      qc.setQueryData(['mkt-publico-meta'], d)
+      setForm(null)
+      toast.success('Público salvo.')
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const sync = useMutation({
+    mutationFn: () => api.post<{ message: string }>('/marketing/publico-meta/atualizar'),
+    onSuccess: (d) => {
+      toast.success(d.message)
+      void qc.invalidateQueries({ queryKey: ['mkt-publico-meta'] })
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
+  if (!v || !f) return <TableSkeleton rows={2} />
+  const set = (p: Partial<typeof f>) => setForm({ ...f, ...p })
+  const run = v.config.lastRun
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Público da Meta atualizado pelo CRM</CardTitle>
+        <CardDescription>
+          Uma vez por dia, o CRM troca as pessoas de um público personalizado (lista de clientes) pela Base de leads: todos os leads com e-mail ou telefone, menos excluídos e quem pediu descadastro. Os dados vão com hash (SHA-256), como no envio manual. É a única alteração que o CRM faz na conta de anúncios: campanhas, conjuntos, anúncios e orçamentos não são mexidos.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {!v.hasToken || !v.adAccountIds.length ? (
+          <p className="text-sm text-muted-foreground">Configure primeiro a Meta Ads acima (token e conta de anúncio).</p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label>Conta de anúncio</Label>
+              <Select value={f.adAccountId} onValueChange={(x) => set({ adAccountId: x, audienceId: '', audienceName: '' })} disabled={!canEdit}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Escolha" />
+                </SelectTrigger>
+                <SelectContent>
+                  {v.adAccountIds.map((a) => (
+                    <SelectItem key={a} value={a}>
+                      {a}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Público (lista de clientes)</Label>
+              <div className="flex gap-2">
+                <Select
+                  value={f.audienceId}
+                  onValueChange={(x) => set({ audienceId: x, audienceName: audiences.data?.find((a) => a.id === x)?.name ?? '' })}
+                  disabled={!canEdit || !audiences.data}
+                >
+                  <SelectTrigger className="min-w-0 flex-1">
+                    <SelectValue placeholder={f.audienceName || (audiences.data ? 'Escolha o público' : 'Clique em Buscar')}>{f.audienceName || f.audienceId || undefined}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(audiences.data ?? []).map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}
+                        {a.min !== null && a.max !== null ? ` (${a.min.toLocaleString('pt-BR')}–${a.max.toLocaleString('pt-BR')})` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {canEdit && (
+                  <Button type="button" variant="outline" onClick={() => void audiences.refetch().then((r) => r.error && toast.error(errorMessage(r.error)))} disabled={!f.adAccountId || audiences.isFetching}>
+                    {audiences.isFetching ? <Loader2Icon className="animate-spin" /> : <SearchIcon />} Buscar
+                  </Button>
+                )}
+              </div>
+              {audiences.data && !audiences.data.length && <p className="text-xs text-muted-foreground">Nenhum público de lista de clientes nesta conta.</p>}
+            </div>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <Switch checked={f.enabled} onCheckedChange={(x) => set({ enabled: x })} disabled={!canEdit} /> Atualizar este público todo dia ({v.leads.toLocaleString('pt-BR')} leads hoje)
+            </label>
+          </div>
+        )}
+        {run && (
+          <p className={run.ok ? 'text-sm text-muted-foreground' : 'text-sm text-destructive'}>
+            Última atualização: {formatDateTime(run.at)} · {run.message}
+            {run.ok && run.invalid > 0 ? ` (a Meta recusou cerca de ${run.invalid.toLocaleString('pt-BR')})` : ''}
+          </p>
+        )}
+        {v.running && (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin" /> Enviando para a Meta…
+          </p>
+        )}
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer">O que precisa na Meta</summary>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+            <li>O token do usuário do sistema precisa da permissão ads_management (além de ads_read): gere o token de novo marcando as duas e cole na Meta Ads acima.</li>
+            <li>O usuário do sistema precisa de acesso de gerenciar à conta de anúncio.</li>
+            <li>A conta precisa ter aceitado os Termos de Públicos Personalizados (aceitos quando se cria um público por lista no Gerenciador).</li>
+            <li>A Meta pode levar até 24 horas para mostrar o tamanho novo do público.</li>
+          </ol>
+        </details>
+      </CardContent>
+      {canEdit && v.hasToken && v.adAccountIds.length > 0 && (
+        <CardFooter className="gap-2">
+          <Button onClick={() => save.mutate()} disabled={save.isPending || !form}>
+            {save.isPending && <Loader2Icon className="animate-spin" />} Salvar
+          </Button>
+          <Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending || v.running || !v.config.enabled || !!form}>
+            {sync.isPending ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />} Atualizar agora
+          </Button>
+        </CardFooter>
+      )}
+    </Card>
   )
 }
 
