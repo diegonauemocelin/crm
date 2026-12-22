@@ -1,7 +1,8 @@
 # Vhost EXCLUSIVO das landing pages (arquivo /etc/nginx/sites-available/usaparts-crm-lp).
 # Não altera nenhum outro site. O certbot adiciona o bloco HTTPS e o redirecionamento depois.
 # lp.usaparts.com.br/<pagina>  ->  container web /lp/<pagina>  ->  API /api/public/lp/<pagina>
-# lp.usaparts.com.br/api/...    ->  API (formulário, contagem de visitas, imagens)
+# lp.usaparts.com.br/api/public/... e /api/files/public/...  ->  API (formulário, contagem de visitas, imagens).
+# O resto da API (login, telas do CRM) não responde por este endereço: só pelo domínio do CRM.
 
 server {
     listen 80;
@@ -15,6 +16,10 @@ server {
     error_log  /var/log/nginx/usaparts-crm-lp.error.log;
 
     location /api/ {
+        return 404;
+    }
+
+    location ~ ^/api/(public|files/public)/ {
         proxy_pass http://127.0.0.1:__PORTA__;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

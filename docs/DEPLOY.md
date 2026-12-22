@@ -183,6 +183,9 @@ sudo bash deploy/whatsapp.sh desativar     # para a Evolution; as sessões ficam
 - **Números:** cadastrados e conectados no CRM (Atendimento → Números de WhatsApp), lendo o QR Code no WhatsApp Business do
   celular. Para conectar um 4º, desconecte um (voltar exige ler o QR Code de novo).
 - **Chaves:** `EVOLUTION_API_KEY` (CRM → Evolution) e `EVOLUTION_WEBHOOK_SECRET` (Evolution → CRM) ficam só no `.env`.
+- **Banco da Evolution:** ela entra com o usuário `evolution` (sem poderes de administrador, dono só do banco `evolution`,
+  sem acesso ao banco do CRM). Criado pelo `deploy.sh`/`whatsapp.sh ativar` (`EVOLUTION_DB_PASSWORD` e `EVOLUTION_DB_AUTH`
+  no `.env`). A troca acontece sozinha na atualização; até ela terminar, a Evolution segue com o usuário do CRM.
 - **Backup:** o backup diário copia o banco do CRM (onde ficarão as conversas). As sessões não entram: se o volume `evolution`
   se perder, basta ler o QR Code de novo em cada número.
 

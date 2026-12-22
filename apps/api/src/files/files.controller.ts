@@ -28,6 +28,8 @@ export class FilesController {
     if (asset.kind === 'whatsapp') throw new NotFoundException()
     // Planilha de tabela de frete e XML de CT-e só saem pelo módulo de fretes (que confere a permissão e a filial).
     if (asset.kind === 'frete-importacao' || asset.kind === 'frete-cte') throw new NotFoundException()
+    // Etiquetas (nome e endereço do cliente) e fotos de garantia só saem pelos módulos, que conferem a permissão.
+    if (asset.kind === 'etiqueta-correios' || asset.kind === 'etiqueta-jt' || asset.kind === 'garantia') throw new NotFoundException()
     this.send(res, asset.mime, content, 'private, max-age=3600')
   }
 
