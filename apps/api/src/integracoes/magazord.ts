@@ -484,6 +484,12 @@ export interface MzPage {
 
 const txt = (v: unknown, n = 10_000) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
 
+/** Categoria principal do produto na Magazord (a marcada como principal, senão a primeira); "" sem categoria. */
+export function mainCategory(d: Pick<MzProductDetail, 'categorias'>): string {
+  const cats = [...(d.categorias ?? [])].sort((a, b) => Number(!!b.principal) - Number(!!a.principal))
+  return txt(cats.find((c) => txt(c.nome))?.nome, 120)
+}
+
 /** Detalhe do produto + página de SEO da Magazord nos campos do CRM. */
 export function seoFromMagazord(d: MzProductDetail, page: MzPage | null, storeId: number) {
   const pl = (d.produtoLoja ?? []).find((l) => l.loja === storeId) ?? d.produtoLoja?.[0] ?? {}

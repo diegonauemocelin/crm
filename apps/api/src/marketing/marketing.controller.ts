@@ -14,6 +14,7 @@ import { fetchThumb, ThumbError } from './miniaturas'
 import type { AlertRule, MonthPlan } from './planejamento'
 import { MarketingPlatformsService } from './plataformas.service'
 import { MarketingSyncService } from './sync.service'
+import { PublicoMetaService } from './publico-meta.service'
 import { MarketingService } from './marketing.service'
 import { MarketingReportsService } from './relatorios.service'
 
@@ -108,6 +109,7 @@ export class MarketingController {
     private readonly management: MarketingManagementService,
     private readonly sync: MarketingSyncService,
     private readonly instagramSvc: MarketingInstagramService,
+    private readonly publicoMeta: PublicoMetaService,
   ) {}
 
   /** Módulos do Marketing Inteligente que podem usar os dados de análise (cada tela pede o seu). */
@@ -213,6 +215,35 @@ export class MarketingController {
   syncNow(@CurrentUser() user: AuthUser, @Param('key') key: string) {
     this.mkt.assertCan(user, 'mi_config', 'edit')
     return this.sync.syncNow(user, this.integrationKey(key))
+  }
+
+  // ---------- Público da Meta (lista de clientes atualizada pelo CRM) ----------
+
+  @Get('publico-meta')
+  publicoMetaView(@CurrentUser() user: AuthUser) {
+    this.mkt.assertCan(user, 'mi_config')
+    return this.publicoMeta.view(user.tenantId)
+  }
+
+  @Put('publico-meta')
+  publicoMetaSave(@CurrentUser() user: AuthUser, @Body() body: Record<string, unknown>, @ReqContext() ctx: RequestCtx) {
+    this.mkt.assertCan(user, 'mi_config', 'edit')
+    return this.publicoMeta.save(user, body ?? {}, ctx)
+  }
+
+  @Get('publico-meta/publicos')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  publicoMetaAudiences(@CurrentUser() user: AuthUser, @Query('conta') conta: string) {
+    this.mkt.assertCan(user, 'mi_config', 'edit')
+    return this.publicoMeta.audiences(user.tenantId, String(conta ?? ''))
+  }
+
+  @Post('publico-meta/atualizar')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 4, ttl: 60_000 } })
+  publicoMetaSync(@CurrentUser() user: AuthUser, @ReqContext() ctx: RequestCtx) {
+    this.mkt.assertCan(user, 'mi_config', 'edit')
+    return this.publicoMeta.syncNow(user, ctx)
   }
 
   // ---------- Plataformas ----------

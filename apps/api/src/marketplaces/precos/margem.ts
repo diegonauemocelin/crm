@@ -25,9 +25,18 @@ export const MARGIN_MODES: MarginMode[] = ['CUSTO', 'CUSTO_IMPOSTO', 'PRECO']
  * - DEPOSITO: o Mercado Livre deposita (preço − tarifa − frete) o preço de venda do ERP/loja.
  * - MARGEM: a mesma margem % da tabela do ERP (lucro líquido ÷ valor líquido) sobre o preço do Mercado Livre, e nunca
  *   menos lucro em R$ que a tabela. Como o imposto cresce com o preço, o lucro é conferido já com o imposto do preço novo.
+ * - ALVO: margem alvo sobre o custo do produto, descontando tudo (tarifa, frete, imposto, outras taxas, custo fixo e o
+ *   Mercado Livre Ads por venda): com custo R$ 100 e alvo de 25%, sobram R$ 25 limpos. O alvo pode ser por categoria
+ *   da Magazord (ex.: Filtros 25%); sem categoria configurada, vale a margem alvo geral.
  */
-export type SuggestBase = 'LUCRO' | 'DEPOSITO' | 'MARGEM'
-export const SUGGEST_BASES: SuggestBase[] = ['LUCRO', 'DEPOSITO', 'MARGEM']
+export type SuggestBase = 'LUCRO' | 'DEPOSITO' | 'MARGEM' | 'ALVO'
+export const SUGGEST_BASES: SuggestBase[] = ['LUCRO', 'DEPOSITO', 'MARGEM', 'ALVO']
+
+/** Margem alvo de uma categoria da Magazord (o nome como está no cadastro). */
+export interface CategoryTarget {
+  category: string
+  targetPct: number
+}
 
 export interface PrecosConfig {
   /** Base da margem (CUSTO, CUSTO_IMPOSTO ou PRECO). */
@@ -50,9 +59,11 @@ export interface PrecosConfig {
   adCostPass: boolean
   /** Período do custo de publicidade: 30 ou 60 dias. */
   adCostDays: 30 | 60
+  /** Margem alvo por categoria da Magazord (vale antes da margem alvo geral). */
+  categoryTargets: CategoryTarget[]
 }
 
-export const DEFAULT_PRECOS_CONFIG: PrecosConfig = { marginMode: 'CUSTO', taxPct: null, minMarginPct: 0, targetMarginPct: null, fixedCostPerSale: 0, extraFeePct: 0, useNfeTaxes: true, suggestBase: 'LUCRO', adCostPass: false, adCostDays: 30 }
+export const DEFAULT_PRECOS_CONFIG: PrecosConfig = { marginMode: 'CUSTO', taxPct: null, minMarginPct: 0, targetMarginPct: null, fixedCostPerSale: 0, extraFeePct: 0, useNfeTaxes: true, suggestBase: 'LUCRO', adCostPass: false, adCostDays: 30, categoryTargets: [] }
 
 const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v.replace(',', '.'))) ? Number(v.replace(',', '.')) : null)
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
@@ -72,7 +83,41 @@ export function cleanPrecosConfig(raw: Partial<Record<keyof PrecosConfig, unknow
     suggestBase: 'suggestBase' in raw && SUGGEST_BASES.includes(raw.suggestBase as SuggestBase) ? (raw.suggestBase as SuggestBase) : (base.suggestBase ?? 'LUCRO'),
     adCostPass: 'adCostPass' in raw ? raw.adCostPass === true : (base.adCostPass ?? false),
     adCostDays: 'adCostDays' in raw ? (Number(raw.adCostDays) === 60 ? 60 : 30) : (base.adCostDays ?? 30),
+    categoryTargets: 'categoryTargets' in raw ? cleanCategoryTargets(raw.categoryTargets) : (base.categoryTargets ?? []),
   }
+}
+
+/** Categoria comparada sem acento, caixa e espaços extras. */
+export const categoryKey = (v: string) =>
+  v
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** Lista de margens por categoria: sem repetida nem vazia, alvo de -50% a 500% (sobre o custo pode passar de 100%). */
+export function cleanCategoryTargets(raw: unknown): CategoryTarget[] {
+  if (!Array.isArray(raw)) return []
+  const out: CategoryTarget[] = []
+  const seen = new Set<string>()
+  for (const r of raw.slice(0, 200)) {
+    const category = typeof (r as CategoryTarget)?.category === 'string' ? (r as CategoryTarget).category.trim().slice(0, 120) : ''
+    const v = finite((r as CategoryTarget)?.targetPct)
+    if (!category || v === null || seen.has(categoryKey(category))) continue
+    seen.add(categoryKey(category))
+    out.push({ category, targetPct: round2(clamp(v, -50, 500)) })
+  }
+  return out
+}
+
+/** Margem alvo do produto: a da categoria dele (se configurada) ou a geral. */
+export function targetFor(cfg: Pick<PrecosConfig, 'categoryTargets' | 'targetMarginPct'>, category: string | null): { pct: number; category: string | null } | null {
+  if (category) {
+    const hit = (cfg.categoryTargets ?? []).find((t) => categoryKey(t.category) === categoryKey(category))
+    if (hit) return { pct: hit.targetPct, category: hit.category }
+  }
+  return cfg.targetMarginPct === null ? null : { pct: cfg.targetMarginPct, category: null }
 }
 
 // ---------- Publicidade (Mercado Livre Ads) ----------

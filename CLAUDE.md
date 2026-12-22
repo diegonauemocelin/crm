@@ -65,7 +65,9 @@ Coisas só da Usaparts (dados, scripts da VPS dela, importação do painel antig
 - Resumo semanal do vendedor fica em Marketing › Relatórios e alertas (ciclo sexta a quinta, envio na sexta).
 - Excluir usuário é exclusão lógica (`users.deletedAt`): some das listas e de números, setores e conversas, mas o nome fica no histórico.
 - App no celular (PWA, /app, apps/web/src/pages/app): chat com layout do WhatsApp, painéis por permissão e conta; notificações Web Push (apps/api/src/app-movel). Horário de acesso por perfil (roles.loginHours), Administrador sem limite.
-- Integrações de anúncios (Google, Meta, TikTok) são só leitura: o CRM não altera as contas de anúncio.
+- Integrações de anúncios (Google, Meta, TikTok) são só leitura: o CRM não altera as contas de anúncio. Única exceção
+  (22/12/2026): o CRM troca, uma vez por dia, as pessoas de UM público personalizado da Meta (lista de clientes) pela
+  Base de leads (`apps/api/src/marketing/publico-meta.ts`); campanhas, conjuntos, anúncios e orçamentos nunca. Vale também no SaaS.
 - IA paga (Claude) na leitura do orçamento da cotação: sempre o modelo mais barato (Haiku), decisão de 30/11/2026.
 - Visual único na Usaparts (22/12/2026): só o **Por sistema com as telas novas** (Minha fila, Pré-Vendas em quadro, chat com
   painel do cliente). Moderno, Clássico, as telas de sempre e a escolha de modelo (Configurações › Aparência e Meu perfil)

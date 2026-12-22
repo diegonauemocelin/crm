@@ -57,6 +57,7 @@ import {
   type TipFilter,
   adCostOf,
   type AdCost,
+  targetFor,
 } from './margem'
 
 const PAGE = 50
@@ -141,6 +142,9 @@ export interface PriceRow {
   promo: { type: string | null; price: number } | null
   cost: number | null
   costSource: string | null
+  /** Categoria principal na Magazord (pelo SKU) e a margem alvo usada (a da categoria ou a geral). */
+  category: string | null
+  target: { pct: number; category: string | null } | null
   /** Lucro desejado do produto em R$ e de onde veio; null = margem alvo geral. */
   profitTarget: { value: number; source: 'produto' | 'produto_pct' | 'produto_venda' | 'erp'; pct?: number } | null
   erpPrice: number | null
@@ -247,6 +251,19 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
     const c = await this.ml.config(tenantId)
     if (c.status === 'DESCONECTADO' || !c.refreshTokenEnc || !c.userId) throw new BadRequestException('Conecte o Mercado Livre em Configurações › Marketplaces › Conexões dos marketplaces.')
     return c.userId
+  }
+
+  /** Categorias principais da Magazord com a quantidade de produtos, e quantos ainda não tiveram a categoria lida. */
+  async categories(tenantId: string) {
+    const [rows, pending] = await Promise.all([
+      this.prisma.storeProduct.groupBy({ by: ['category'], where: { tenantId, active: true, category: { not: null } }, _count: { _all: true } }),
+      this.prisma.storeProduct.count({ where: { tenantId, active: true, category: null } }),
+    ])
+    const categories = rows
+      .filter((r) => r.category)
+      .map((r) => ({ category: r.category!, products: r._count._all }))
+      .sort((a, b) => b.products - a.products || a.category.localeCompare(b.category, 'pt-BR'))
+    return { categories, pending }
   }
 
   async config(tenantId: string): Promise<PrecosConfig> {
@@ -505,7 +522,7 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
       // Preço de venda do ERP (Tcar) por código: base do lucro do produto quando não há lucro informado.
       this.prisma.tcarProduct.findMany({ where: { tenantId }, select: { code: true, price: true, factoryCode: true, refs: true } }).catch(() => [] as { code: string; price: unknown; factoryCode: string | null; refs: string[] }[]),
       // Preço da loja (Magazord) por código: o depósito do modo depósito quando o relatório do ERP não trouxe o valor líquido.
-      this.prisma.storeProduct.findMany({ where: { tenantId, active: true }, select: { code: true, price: true } }).catch(() => [] as { code: string; price: unknown }[]),
+      this.prisma.storeProduct.findMany({ where: { tenantId, active: true }, select: { code: true, price: true, category: true } }).catch(() => [] as { code: string; price: unknown; category: string | null }[]),
       // Gasto de Mercado Livre Ads por anúncio (sincronizado com o painel de Ads).
       this.prisma.marketplaceAdItem.findMany({ where: { tenantId, marketplace: 'mercadolivre' }, select: { itemId: true, cost30: true, cost60: true } }),
     ])
@@ -515,6 +532,9 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
     // Códigos equivalentes do ERP (referências da Tcar): o concorrente pode vender a mesma peça com outro número.
     const erpCodesBy = new Map(erp.map((e) => [normSku(e.code), erpCrossCodes(e)]))
     const storePriceBy = new Map<string, number>()
+    // Categoria da Magazord por código: a margem alvo por categoria (base ALVO).
+    const categoryBy = new Map<string, string>()
+    for (const p of store) if (p.category && !categoryBy.has(normSku(p.code))) categoryBy.set(normSku(p.code), p.category)
     for (const p of store) {
       const v = p.price === null || p.price === undefined ? NaN : Number(p.price)
       if (Number.isFinite(v) && v > 0 && !storePriceBy.has(normSku(p.code))) storePriceBy.set(normSku(p.code), v)
@@ -530,11 +550,13 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
         else rivalBy.set(code, [offer])
       }
     }
-    return { config, rates, costBy, rivalBy, erpPriceBy, storePriceBy, erpCodesBy, adBy }
+    return { config, rates, costBy, rivalBy, erpPriceBy, storePriceBy, erpCodesBy, adBy, categoryBy }
   }
 
   private buildRow(s: Snapshot, a: { title: string | null; permalink: string | null; partNumber: string | null; attributes: unknown } | undefined, ctx: Awaited<ReturnType<PrecosService['context']>>): PriceRow {
-    const { config, rates, costBy, rivalBy, erpPriceBy, storePriceBy, erpCodesBy, adBy } = ctx
+    const { config, rates, costBy, rivalBy, erpPriceBy, storePriceBy, erpCodesBy, adBy, categoryBy } = ctx
+    // Margem alvo sobre o custo descontando tudo (base ALVO): o Ads por venda sempre entra no custo.
+    const alvo = config.suggestBase === 'ALVO'
     const sku = s.sellerSku?.trim() || null
     const costKey = sku ? normSku(sku) : s.itemId
     const c = costBy.get(costKey)
@@ -548,7 +570,7 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
     const fee = num(s.saleFee)
     // Publicidade (Mercado Livre Ads): gasto do anúncio no período ÷ unidades vendidas; repassada, soma ao custo por venda.
     const ad = adBy.get(s.itemId)
-    const adCost = adCostOf(ad ? (config.adCostDays === 60 ? ad.d60 : ad.d30) : 0, config.adCostDays === 60 ? s.sales60 : s.sales30, config.adCostDays, config.adCostPass)
+    const adCost = adCostOf(ad ? (config.adCostDays === 60 ? ad.d60 : ad.d30) : 0, config.adCostDays === 60 ? s.sales60 : s.sales30, config.adCostDays, config.adCostPass || alvo)
     const fixedCost = round2(config.fixedCostPerSale + (adCost?.passed && adCost.perSale !== null ? adCost.perSale : 0))
     const base = { shipping, taxPct: tax.pct, cost, fixedCost, extraPct: config.extraFeePct, marginMode: config.marginMode }
     const margin = computeMargin({ price: sale ?? 0, fee, ...base })
@@ -558,7 +580,9 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
     if (promo && model && price !== null) regularMarginPct = computeMargin({ price, fee: round2((price * model.pct) / 100 + model.fixed), ...base }).marginPct
     const pm = model && cost !== null && tax.pct !== null ? { fee: model, shipping: shipping ?? 0, taxPct: tax.pct, extraPct: config.extraFeePct, cost, fixedCost, marginMode: config.marginMode } : null
     const minPrice = pm ? priceForMargin(0, pm) : null
-    const goal = config.targetMarginPct ?? (config.minMarginPct > 0 ? config.minMarginPct : null)
+    const category = sku ? (categoryBy.get(normSku(sku)) ?? null) : null
+    const target = targetFor(config, category)
+    const goal = target?.pct ?? (config.minMarginPct > 0 ? config.minMarginPct : null)
     // Lucro do produto (R$ ou % do custo informado, ou preço do ERP − custo): o preço sugerido deixa esse lucro em R$.
     const erpPrice = sku ? (erpPriceBy.get(normSku(sku)) ?? null) : null
     const profitTarget = profitTargetOf(c ? { profitValue: c.profitValue === null ? null : Number(c.profitValue), profitPct: c.profitPct === null ? null : Number(c.profitPct) } : null, cost, erpPrice, tax.pct, tax.ipiPct ?? 0)
@@ -575,7 +599,11 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
     const tableProfit = c?.profitValue != null ? Number(c.profitValue) : null
     const tablePct = config.suggestBase === 'MARGEM' ? tableMarginPct(tableProfit, c?.erpNet != null ? Number(c.erpNet) : erpPrice) : null
     // Preço de venda sempre com centavos ,90 (arredondado para cima).
-    const suggestedPrice = roundTo90(tablePct !== null
+    const suggestedPrice = roundTo90(alvo
+      ? pm && target
+        ? priceForMargin(target.pct, { ...pm, marginMode: 'CUSTO' })
+        : null
+      : tablePct !== null
       ? pm
         ? priceForTableMargin(tablePct, tableProfit!, pm)
         : null
@@ -600,13 +628,13 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
     const competitors = all.slice(0, 2)
     const tips = pricingTips({
       adCost,
-      profitTarget: tablePct !== null ? (suggestedPrice === null ? null : round2(Math.max((suggestedPrice * tablePct) / 100, tableProfit!))) : depositTarget ? null : salePct !== null ? (suggestedPrice === null ? null : round2((suggestedPrice * salePct) / 100)) : (profitTarget?.value ?? null),
+      profitTarget: alvo ? (target && cost !== null ? round2((cost * target.pct) / 100) : null) : tablePct !== null ? (suggestedPrice === null ? null : round2(Math.max((suggestedPrice * tablePct) / 100, tableProfit!))) : depositTarget ? null : salePct !== null ? (suggestedPrice === null ? null : round2((suggestedPrice * salePct) / 100)) : (profitTarget?.value ?? null),
       depositTarget: depositTarget?.value ?? null,
       status: s.status,
       availableQuantity: s.availableQuantity,
       margin,
       minMarginPct: config.minMarginPct,
-      targetMarginPct: config.targetMarginPct,
+      targetMarginPct: alvo ? (target?.pct ?? null) : config.targetMarginPct,
       suggestedPrice,
       minPrice,
       regularPrice: price ?? 0,
@@ -640,8 +668,11 @@ export class PrecosService implements OnApplicationBootstrap, OnModuleDestroy {
       promo,
       cost,
       costSource: c?.source ?? null,
-      profitTarget:
-        tablePct !== null
+      category,
+      target,
+      profitTarget: alvo
+        ? null
+        : tablePct !== null
           ? { value: suggestedPrice === null ? tableProfit! : round2(Math.max((suggestedPrice * tablePct) / 100, tableProfit!)), source: 'produto_venda' as const, pct: tablePct }
           : salePct !== null
             ? { value: suggestedPrice === null ? 0 : round2((suggestedPrice * salePct) / 100), source: 'produto_venda' as const, pct: salePct }

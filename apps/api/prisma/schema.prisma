@@ -862,6 +862,8 @@ model StoreProduct {
   lengthCm   Decimal?  @db.Decimal(8, 1)
   /// Quando o peso e as medidas foram lidos da Magazord (os mais antigos são relidos aos poucos).
   measuresAt DateTime?
+  /// Categoria principal na Magazord (lida junto com as medidas); "" = lida e sem categoria; null = ainda não lida.
+  category   String?
   active     Boolean   @default(true)
   /// Última sincronização em que o produto apareceu (os que somem ficam inativos).
   syncedAt   DateTime

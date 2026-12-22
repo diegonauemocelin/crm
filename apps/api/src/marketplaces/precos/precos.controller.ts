@@ -34,7 +34,8 @@ class PrecosConfigDto {
   @ApiPropertyOptional() @IsOptional() @IsNumber() fixedCostPerSale?: number
   @ApiPropertyOptional() @IsOptional() @IsNumber() extraFeePct?: number
   @ApiPropertyOptional() @IsOptional() @IsBoolean() useNfeTaxes?: boolean
-  @ApiPropertyOptional({ enum: ['LUCRO', 'DEPOSITO', 'MARGEM'] }) @IsOptional() @IsIn(['LUCRO', 'DEPOSITO', 'MARGEM']) suggestBase?: 'LUCRO' | 'DEPOSITO' | 'MARGEM'
+  @ApiPropertyOptional({ enum: ['LUCRO', 'DEPOSITO', 'MARGEM', 'ALVO'] }) @IsOptional() @IsIn(['LUCRO', 'DEPOSITO', 'MARGEM', 'ALVO']) suggestBase?: 'LUCRO' | 'DEPOSITO' | 'MARGEM' | 'ALVO'
+  @ApiPropertyOptional({ description: 'Margem alvo por categoria da Magazord: [{ category, targetPct }]' }) @IsOptional() @IsArray() @ArrayMaxSize(200) categoryTargets?: { category: string; targetPct: number }[]
   @ApiPropertyOptional({ description: 'Repassa o custo de publicidade (Mercado Livre Ads) por venda' }) @IsOptional() @IsBoolean() adCostPass?: boolean
   @ApiPropertyOptional({ enum: [30, 60] }) @IsOptional() @IsIn([30, 60]) adCostDays?: 30 | 60
 }
@@ -199,6 +200,13 @@ export class PrecosController {
   @RequirePermission('marketplace_precos', 'view')
   config(@CurrentUser() user: AuthUser) {
     return this.precos.config(user.tenantId)
+  }
+
+  /** Categorias da Magazord dos produtos (para a margem alvo por categoria). */
+  @Get('categorias')
+  @RequirePermission('marketplace_precos', 'view')
+  categories(@CurrentUser() user: AuthUser) {
+    return this.precos.categories(user.tenantId)
   }
 
   @Put('configuracao')
