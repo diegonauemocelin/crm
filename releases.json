@@ -2,6 +2,33 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.59",
+      "date": "2026-12-22",
+      "title": "Reforço de segurança no login, nos arquivos e no WhatsApp",
+      "changes": [
+        {
+          "type": "seguranca",
+          "text": "Login com verificação em duas etapas: errar o código agora conta para o bloqueio da conta até o código certo ser digitado."
+        },
+        {
+          "type": "seguranca",
+          "text": "Etiquetas dos Correios e da J&T e fotos de garantia só abrem pelas próprias telas, que conferem a permissão de quem abre."
+        },
+        {
+          "type": "seguranca",
+          "text": "Notificações do app no celular: o sistema só aceita inscrições dos serviços de notificação dos navegadores."
+        },
+        {
+          "type": "seguranca",
+          "text": "WhatsApp: o serviço que conecta os números passa a usar um acesso próprio ao banco, sem acesso aos dados do CRM."
+        },
+        {
+          "type": "seguranca",
+          "text": "Endereço das landing pages responde só às páginas, formulários e imagens; o restante do sistema só pelo endereço do CRM."
+        }
+      ]
+    },
+    {
       "version": "3.1.58",
       "date": "2026-12-22",
       "title": "Cotação de frete: imprimir funcionando e valor a cobrar em destaque",
