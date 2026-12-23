@@ -170,7 +170,7 @@ function lpCsp() {
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: https:",
     `connect-src 'self' ${crm} https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://googleads.g.doubleclick.net https://www.googleadservices.com https://*.facebook.com https://connect.facebook.net`,
-    'frame-src https://www.youtube-nocookie.com https://www.googletagmanager.com https://td.doubleclick.net',
+    'frame-src https://www.youtube-nocookie.com https://www.googletagmanager.com https://td.doubleclick.net https://maps.google.com https://www.google.com',
     "form-action 'self'",
     "base-uri 'self'",
     "object-src 'none'",

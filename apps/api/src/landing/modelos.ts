@@ -53,7 +53,60 @@ const FORM = (title: string, text: string) => ({
 })
 const FINAL_CTA = (title: string) => ({ type: 'cta', background: 'destaque', title, text: 'Fale com a nossa equipe e receba o orçamento.', ctaText: 'Pedir orçamento', action: 'formulario', url: '' })
 
+const IMG = (n: string) => `{APP}/modelos-lp/usaparts/${n}.webp`
+
+/** Estilo moderno aprovado em 23/12/2026 (referências do Behance e NOMATT): fotos reais grandes, lojas com mapa. */
+const MODERNO: LandingTemplate = {
+  key: 'usaparts-moderno',
+  name: 'Moderno · Multimarcas (orçamento)',
+  description: 'Estilo moderno: topo com as máquinas, linhas com fotos grandes, faixa-cartaz, lojas com mapa e formulário.',
+  goal: 'orcamento',
+  theme: { style: 'moderno', primary: '#F5B21A', accent: '#0E1316', radius: 'arredondado', button: 'pilula', header: 'logo-botao', headerCta: 'Pedir orçamento' },
+  seo: { title: 'Peças para máquinas pesadas, linha amarela | Usaparts', description: 'Peças e filtros para escavadeiras, pás carregadeiras e tratores das principais marcas. Um técnico confere a aplicação antes do orçamento.' },
+  blocks: [
+    { type: 'hero', variant: 'imagem-direita', background: 'padrao', eyebrow: 'Importação direta desde 1997', title: 'Peças para a sua máquina *não parar.*', subtitle: 'Escavadeiras, pás carregadeiras, retroescavadeiras e tratores de esteira, das principais marcas. Um técnico confere a aplicação antes do orçamento.', image: IMG('maquinas-hyundai'), ctaText: 'Pedir orçamento', action: 'formulario', url: '', note: 'Segunda a sexta, 8h às 18h · Brasil e América Latina', chipValue: '20 mil+', chipLabel: 'itens a pronta entrega' },
+    { type: 'marcas', background: 'padrao', title: '', items: [{ name: 'Case', image: '{APP}/modelos-lp/usaparts/marca-case.webp' }, { name: 'Caterpillar', image: '{APP}/modelos-lp/usaparts/marca-caterpillar.webp' }, { name: 'Doosan', image: '{APP}/modelos-lp/usaparts/marca-doosan.webp' }, { name: 'Hyundai', image: '{APP}/modelos-lp/usaparts/marca-hyundai.webp' }, { name: 'Isuzu', image: '{APP}/modelos-lp/usaparts/marca-isuzu.webp' }, { name: 'JCB', image: '{APP}/modelos-lp/usaparts/marca-jcb.webp' }, { name: 'John Deere', image: '{APP}/modelos-lp/usaparts/marca-john-deere.webp' }, { name: 'Komatsu', image: '{APP}/modelos-lp/usaparts/marca-komatsu.webp' }, { name: 'New Holland', image: '{APP}/modelos-lp/usaparts/marca-new-holland.webp' }, { name: 'Sany', image: '{APP}/modelos-lp/usaparts/marca-sany.webp' }, { name: 'Volvo', image: '{APP}/modelos-lp/usaparts/marca-volvo.webp' }, { name: 'XCMG', image: '{APP}/modelos-lp/usaparts/marca-xcmg.webp' }] },
+    {
+      type: 'linhas',
+      background: 'padrao',
+      title: 'Do material rodante ao motor.',
+      subtitle: 'Original, paralela e equivalente para a linha amarela. Escolha a linha e peça o orçamento.',
+      statValue: '20 mil+',
+      statLabel: 'itens a pronta entrega, com importação própria.',
+      highlight: 'Entrega em até 24h no Sul e em SP',
+      items: [
+        { image: IMG('material-rodante'), tag: 'Mais pedido', title: 'Material rodante', text: 'Corrente, roletes, rodas-guia, roda motriz e sapatas.' },
+        { image: IMG('filtros'), tag: '', title: 'Filtros', text: 'Ar, óleo, combustível e hidráulico.' },
+        { image: IMG('motor-perkins'), tag: '', title: 'Motor', text: 'Pistões, bielas, juntas e filtros.' },
+        { image: IMG('fps'), tag: '', title: 'FPS', text: 'Unhas, dentes, adaptadores e pinos.' },
+        { image: IMG('vedacoes'), tag: '', title: 'Vedações', text: 'Kits de reparo de cilindros e comandos.' },
+        { image: IMG('eletrico-hidraulico'), tag: '', title: 'Elétrico e hidráulico', text: 'Solenoides, sensores e componentes.' },
+      ],
+    },
+    { type: 'cartaz', background: 'padrao', title: 'Sua máquina trabalhando hoje, não semana que vem.', text: 'Importação direta e estoque próprio para a peça sair rápido.', image: IMG('motor-e-escavadeira'), closing: 'Peças para máquinas pesadas desde 1997.' },
+    {
+      type: 'lojas',
+      background: 'padrao',
+      title: 'Lojas no Sul e Centro Logístico em SP.',
+      subtitle: 'Retire na loja mais perto ou receba na obra. Enviamos para todo o Brasil e a América Latina.',
+      items: [
+        { kind: 'Matriz', name: 'Maravilha/SC', address: 'Rod. BR-282, km 606 - Industrial · CEP 89874-000', lat: '-26.7752695', lng: '-53.2031727' },
+        { kind: 'Filial', name: 'Itajaí/SC', address: 'Rod. Dep. Antônio Heil, 4621 - Itaipava · CEP 88316-002', lat: '-26.9484065', lng: '-48.7456106' },
+        { kind: 'Filial', name: 'Cascavel/PR', address: 'R. Padre Pedro Canísio Henz, 164 · CEP 85804-606', lat: '-25.0041923', lng: '-53.5270819' },
+        { kind: 'Filial', name: 'Cachoeirinha/RS', address: 'R. Nelson Teichmann, 115 - Cruzeiro · CEP 94930-625', lat: '-29.9328222', lng: '-51.1031333' },
+        { kind: 'Centro Logístico', name: 'São Paulo/SP', address: '[Endereço e CEP do Centro Logístico]', lat: '', lng: '' },
+      ],
+      reachTitle: 'Toda a América Latina',
+      reachText: 'Importação direta e envio para fora do Brasil, com o mesmo atendimento técnico.',
+      reachImage: IMG('america-latina'),
+    },
+    FORM('Peça seu orçamento.', 'Quanto mais dados da máquina (marca, modelo, série ou código), mais rápido sai o orçamento.'),
+    FAQ,
+  ],
+}
+
 export const TEMPLATES: LandingTemplate[] = [
+  MODERNO,
   {
     key: 'orcamento-pecas',
     name: 'Pedido de orçamento de peças',
