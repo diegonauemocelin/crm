@@ -142,7 +142,8 @@ export function missingForApproval(p: CleanPost, media: MediaInfo[], now = Date.
   if (p.format === 'STORIES' && media.length > 1) out.push('Stories: uma imagem ou um vídeo por postagem.')
   if (p.format === 'STORIES' && media.some((m) => m.kind === 'video' && (m.size ?? 0) > STORY_VIDEO_MAX_BYTES)) out.push('Stories: o vídeo pode ter até 100 MB (limite da Meta para Stories). Use um vídeo menor ou publique como Reels.')
   if (p.format === 'FEED' && videos && media.length > 1) out.push('Feed: vídeo vai sozinho (o carrossel é só de imagens).')
-  if (p.format !== 'STORIES' && !p.caption.trim()) out.push('Escreva a legenda.')
+  // Só para o WhatsApp (sem contas da Meta), a legenda é opcional: a imagem ou o vídeo vai sozinho.
+  if (p.format !== 'STORIES' && !p.caption.trim() && p.accountIds.length) out.push('Escreva a legenda.')
   if (hashtagsOf(p.caption) > HASHTAG_MAX) out.push(`O Instagram aceita até ${HASHTAG_MAX} hashtags por postagem.`)
   if (p.networks.includes('instagram')) {
     for (const m of media) {

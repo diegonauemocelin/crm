@@ -24,6 +24,9 @@ describe('postagens: regras', () => {
     expect(missingForApproval({ ...c, accountIds: [], networks: [] }, [])).toEqual(expect.arrayContaining(['Escolha em quais contas publicar (ou os grupos do WhatsApp).', 'Escolha a imagem ou o vídeo.']))
     // Só para grupos do WhatsApp: não pede conta da Meta.
     expect(missingForApproval({ ...c, accountIds: [], networks: [], whatsappGroups: 2 }, [])).not.toContain('Escolha em quais contas publicar (ou os grupos do WhatsApp).')
+    // Só para o WhatsApp, sem legenda: pode.
+    expect(missingForApproval({ ...c, caption: '', accountIds: [], networks: [], whatsappGroups: 2 }, [])).not.toContain('Escreva a legenda.')
+    expect(missingForApproval({ ...c, caption: '' }, [])).toContain('Escreva a legenda.')
   })
 
   it('formatos: Reels só com vídeo, Stories com uma mídia, feed do Instagram entre 4:5 e 1,91:1', () => {
