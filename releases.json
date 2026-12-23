@@ -2,6 +2,29 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.66",
+      "date": "2026-12-23",
+      "title": "Envio programado para grupos do WhatsApp e postagem também no WhatsApp",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Marketing › Grupos do WhatsApp: programe texto, foto, vídeo, PDF ou áudio para os grupos de que um número participa, agora, numa data e hora ou repetindo (toda semana ou em dias escolhidos). Os grupos recebem um por vez, com intervalo sorteado (padrão de 2 a 10 minutos) para não haver bloqueio. Dá para acompanhar cada grupo (enviado ou o motivo da falha), pausar, continuar, cancelar e duplicar, e o envio aparece na conversa do grupo no chat."
+        },
+        {
+          "type": "novo",
+          "text": "Postagens: opção \"Também enviar pelo WhatsApp\". Na hora da postagem, a imagem ou o vídeo com a legenda vai para os grupos escolhidos do número, com o mesmo intervalo contra bloqueio. A postagem pode ir só para o WhatsApp, sem conta da Meta."
+        },
+        {
+          "type": "seguranca",
+          "text": "Nova permissão \"Envio programado para grupos do WhatsApp\" (Perfis de acesso): só quem tiver pode programar envios e marcar o WhatsApp nas postagens, e só pelos números que já usa no chat."
+        },
+        {
+          "type": "melhoria",
+          "text": "Postagens: o quadro do responsável pelo material ficou legível na tela de edição."
+        }
+      ]
+    },
+    {
       "version": "3.1.65",
       "date": "2026-12-23",
       "title": "Landing pages modernas, modelos de e-mail, pós-venda automático e frete do CRM no Assistente ML",
