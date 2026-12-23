@@ -235,6 +235,18 @@ export function NetBadge({ n, className }: { n: Network; className?: string }) {
   )
 }
 
+/** Selo do WhatsApp (postagem que também vai para grupos do WhatsApp), no mesmo tamanho dos selos da Meta. */
+export function WaBadge({ className, groups }: { className?: string; groups?: number }) {
+  return (
+    <span className={cn('inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-[#25D366] text-white', className)} role="img" aria-label={groups ? `WhatsApp (${groups} grupo${groups === 1 ? '' : 's'})` : 'WhatsApp'} title={groups ? `WhatsApp: ${groups} grupo${groups === 1 ? '' : 's'}` : 'WhatsApp'}>
+      <svg viewBox="0 0 24 24" className="size-[70%]" fill="currentColor" aria-hidden>
+        <path d="M12 2.2a9.8 9.8 0 0 0-8.4 14.9L2.3 21.7l4.7-1.2A9.8 9.8 0 1 0 12 2.2Zm0 1.8a8 8 0 1 1-4.3 14.8l-.3-.2-2.8.7.8-2.7-.2-.3A8 8 0 0 1 12 4Z" />
+        <path d="M8.9 7.4c-.2 0-.5.1-.7.3-.3.3-.9.9-.9 2.2s.9 2.5 1 2.7c.1.2 1.8 2.8 4.4 3.8 2.2.9 2.6.7 3.1.6.5 0 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.2-.2-.5-.3l-1.7-.8c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1-.3-.1-1.1-.4-2-1.2-.8-.7-1.3-1.5-1.4-1.7-.1-.3 0-.4.1-.5l.4-.5.3-.4v-.5l-.8-1.9c-.2-.5-.4-.5-.6-.5h-.5Z" />
+      </svg>
+    </span>
+  )
+}
+
 /** Situação da conexão pelo login do Instagram (embaixo do ID). */
 function IgStatus({ c }: { c?: InstagramLoginConfig['connections'][string] }) {
   if (!c) return <p className="mt-1 text-xs text-red-600">Sem conexão: conecte de novo.</p>

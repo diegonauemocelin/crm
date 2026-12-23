@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { useConfirm } from '@/components/confirm'
 import { Can, EmptyState, ErrorState, formatDateTime, PageHeader, RequirePermission, TableSkeleton } from '@/components/page'
 import { CaptionCheckPanel, ReelsDialog, splitKeywords } from '@/components/postagens/conteudo'
-import { type Account, AccountPicker, AccountsTab, type InstagramLoginConfig, MetricsTab, NetBadge } from '@/components/postagens/contas'
+import { type Account, AccountPicker, AccountsTab, type InstagramLoginConfig, MetricsTab, NetBadge, WaBadge } from '@/components/postagens/contas'
 import { type Frame } from '@/components/postagens/imagem'
 import { LibraryTab, MediaPicker, mediaSrc, PostPreviewMedia, useMediaLibrary } from '@/components/postagens/midias'
 import { Badge } from '@/components/ui/badge'
@@ -196,6 +196,7 @@ function PostChip({ p, onOpen }: { p: Post; onOpen: () => void }) {
       {p.networks.map((n) => (
         <NetBadge key={n} n={n} className="size-3.5 text-[8px]" />
       ))}
+      {!!p.whatsapp?.groups.length && <WaBadge className="size-3.5" groups={p.whatsapp.groups.length} />}
       <span className="shrink-0 font-medium">{p.scheduledAt ? timeOf(p.scheduledAt) : '—'}</span>
       <span className="truncate">{p.title}</span>
     </button>
@@ -490,7 +491,9 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
                 <label className="flex cursor-pointer items-start gap-3">
                   <Switch checked={wa.on} onCheckedChange={(on) => setWa({ ...wa, on })} disabled={locked || !canWa} className="mt-0.5" />
                   <span>
-                    <span className="block text-sm font-medium">Também enviar pelo WhatsApp</span>
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                      <WaBadge /> Também enviar pelo WhatsApp
+                    </span>
                     <span className="block text-xs text-muted-foreground">Na hora da postagem, a imagem ou o vídeo com a legenda vai para os grupos escolhidos, um grupo por vez, com intervalo sorteado de 2 a 10 minutos (contra bloqueio).</span>
                   </span>
                 </label>
