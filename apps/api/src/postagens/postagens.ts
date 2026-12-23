@@ -87,6 +87,8 @@ export interface PostInput {
   briefing?: string | null
   /** Responsável pelo material (usuário); null tira. */
   assigneeId?: string | null
+  /** Também enviar pelo WhatsApp: número e grupos (null tira). */
+  whatsapp?: { numberId?: string; groups?: unknown } | null
 }
 
 export interface CleanPost {
@@ -99,6 +101,8 @@ export interface CleanPost {
   format: PostFormat
   mediaIds: string[]
   scheduledAt: Date | null
+  /** Grupos do WhatsApp escolhidos (preenchido pelo serviço): com eles, a postagem pode ir só para o WhatsApp. */
+  whatsappGroups?: number
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -130,7 +134,7 @@ export const hashtagsOf = (caption: string) => caption.match(/(^|\s)#[\p{L}\p{N}
  */
 export function missingForApproval(p: CleanPost, media: MediaInfo[], now = Date.now()): string[] {
   const out: string[] = []
-  if (!p.accountIds.length) out.push('Escolha em quais contas publicar.')
+  if (!p.accountIds.length && !p.whatsappGroups) out.push('Escolha em quais contas publicar (ou os grupos do WhatsApp).')
   if (!media.length) out.push('Escolha a imagem ou o vídeo.')
   const videos = media.filter((m) => m.kind === 'video').length
   const images = media.length - videos

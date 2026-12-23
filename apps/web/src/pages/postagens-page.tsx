@@ -10,6 +10,8 @@ import { type Account, AccountPicker, AccountsTab, type InstagramLoginConfig, Me
 import { type Frame } from '@/components/postagens/imagem'
 import { LibraryTab, MediaPicker, mediaSrc, PostPreviewMedia, useMediaLibrary } from '@/components/postagens/midias'
 import { Badge } from '@/components/ui/badge'
+import { Switch } from '@/components/ui/switch'
+import { type GroupTarget, GroupsPicker } from '@/components/whatsapp/grupos-picker'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -50,6 +52,9 @@ interface Post {
   approvedByName: string | null
   approvedAt: string | null
   publishedAt: string | null
+  /** Também enviar pelo WhatsApp: número e grupos. */
+  whatsapp?: { numberId: string; groups: GroupTarget[] } | null
+  whatsappSendId?: string | null
   createdAt: string
 }
 interface Config {
@@ -296,7 +301,7 @@ function ApprovalList({ posts, loading, onOpen }: { posts?: Post[]; loading: boo
             <div className="min-w-0 space-y-1">
               <p className="line-clamp-1 font-medium">{p.title}</p>
               <p className="text-xs text-muted-foreground">
-                {p.accountIds.length} conta(s) · {FORMAT[p.format]} · {p.scheduledAt ? formatDateTime(p.scheduledAt) : 'assim que aprovada'}
+                {p.accountIds.length} conta(s){p.whatsapp?.groups.length ? ` + WhatsApp (${p.whatsapp.groups.length} grupo${p.whatsapp.groups.length === 1 ? '' : 's'})` : ''} · {FORMAT[p.format]} · {p.scheduledAt ? formatDateTime(p.scheduledAt) : 'assim que aprovada'}
               </p>
               <p className="line-clamp-2 text-xs">{p.caption}</p>
               <p className="text-xs text-muted-foreground">Por {p.createdByName ?? '—'}</p>
@@ -341,8 +346,11 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
   const [postId, setPostId] = useState<string | null>(id)
   const [f, setF] = useState({ title: '', caption: '', accountIds: (config?.accounts ?? []).map((a) => a.id), format: 'FEED' as Format, mediaIds: [] as string[], scheduledAt: date ? `${date}T09:00` : '', briefing: '', assigneeId: '' })
   const [loaded, setLoaded] = useState(!id)
+  // Também no WhatsApp (fica fora de "f": só vai para o servidor quando a pessoa pode programar envio para grupos).
+  const [wa, setWa] = useState<{ on: boolean; numberId: string; groups: GroupTarget[] }>({ on: false, numberId: '', groups: [] })
   useEffect(() => {
     if (q.data && !loaded) {
+      if (q.data.whatsapp) setWa({ on: true, numberId: q.data.whatsapp.numberId, groups: q.data.whatsapp.groups })
       setF({ title: q.data.title, caption: q.data.caption, accountIds: q.data.accountIds, format: q.data.format, mediaIds: q.data.mediaIds, scheduledAt: toLocalInput(q.data.scheduledAt), briefing: q.data.briefing ?? '', assigneeId: q.data.assigneeId ?? '' })
       setLoaded(true)
     }
@@ -353,7 +361,8 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
   const library = useMediaLibrary()
   const media = f.mediaIds.map((m) => library.data?.items.find((x) => x.id === m)).filter((m) => !!m)
   const frame: Frame = f.format === 'FEED' ? 'quadrado' : 'stories'
-  const body = () => ({ ...f, scheduledAt: f.scheduledAt ? new Date(f.scheduledAt).toISOString() : null, assigneeId: f.assigneeId || null })
+  const canWa = can('whatsapp_grupos', 'create')
+  const body = () => ({ ...f, scheduledAt: f.scheduledAt ? new Date(f.scheduledAt).toISOString() : null, assigneeId: f.assigneeId || null, ...(canWa ? { whatsapp: wa.on && wa.numberId && wa.groups.length ? { numberId: wa.numberId, groups: wa.groups } : null } : {}) })
   const refresh = () => {
     onChanged()
     void q.refetch()
@@ -476,6 +485,19 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
               <Label>Onde publicar</Label>
               <AccountPicker accounts={config?.accounts ?? []} value={f.accountIds} onChange={(ids) => setF({ ...f, accountIds: ids })} disabled={locked} />
             </div>
+            {(canWa || wa.on) && (
+              <div className="space-y-3 rounded-lg border p-3">
+                <label className="flex cursor-pointer items-start gap-3">
+                  <Switch checked={wa.on} onCheckedChange={(on) => setWa({ ...wa, on })} disabled={locked || !canWa} className="mt-0.5" />
+                  <span>
+                    <span className="block text-sm font-medium">Também enviar pelo WhatsApp</span>
+                    <span className="block text-xs text-muted-foreground">Na hora da postagem, a imagem ou o vídeo com a legenda vai para os grupos escolhidos, um grupo por vez, com intervalo sorteado de 2 a 10 minutos (contra bloqueio).</span>
+                  </span>
+                </label>
+                {wa.on && <GroupsPicker numberId={wa.numberId} groups={wa.groups} onNumber={(numberId) => setWa((x) => ({ ...x, numberId }))} onGroups={(groups) => setWa((x) => ({ ...x, groups }))} disabled={locked || !canWa} />}
+                {post?.whatsappSendId && <p className="text-xs text-muted-foreground">Envio pelo WhatsApp já criado: acompanhe em Marketing › Grupos do WhatsApp.</p>}
+              </div>
+            )}
             <div className="flex flex-wrap gap-6">
               <div className="space-y-1.5">
                 <Label>Formato</Label>
@@ -491,7 +513,7 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
                 </Select>
               </div>
             </div>
-            <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[auto_1fr] sm:items-center">
+            <div className="grid gap-2 rounded-lg border bg-muted/30 p-3">
               <div className="space-y-1.5">
                 <Label htmlFor="p-resp">Responsável pelo material</Label>
                 <AssigneeSelect id="p-resp" value={f.assigneeId} onChange={(v) => setF({ ...f, assigneeId: v })} disabled={locked} />

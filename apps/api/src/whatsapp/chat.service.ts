@@ -2183,6 +2183,56 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.prisma.whatsappNumber.findMany({ where, orderBy: { createdAt: 'asc' }, select: { id: true, name: true, phone: true, status: true } })
   }
 
+  /** Números de atendimento que a pessoa pode usar para enviar (mesma regra de começar conversa). */
+  sendableNumbers(user: AuthUser) {
+    return this.numbersForStart(user)
+  }
+
+  /**
+   * Material agendado para um grupo (Marketing › Grupos do WhatsApp e postagens): manda as partes em ordem (arquivos
+   * e/ou texto) e registra na conversa do grupo, como mensagem do número. Devolve null quando o número está no limite
+   * de envio (tentar no próximo minuto) e lança o erro do WhatsApp quando não sai.
+   */
+  async sendToGroup(n: WhatsappNumber, group: { jid: string; name: string | null }, parts: { text?: string | null; file?: { content: Buffer; fileName: string } }[], label: string) {
+    const client = this.clientOf()
+    if (!client) throw new Error('O WhatsApp não está ativo no servidor.')
+    if (n.deletedAt) throw new Error('O número foi excluído.')
+    if (n.status !== 'CONECTADO') throw new Error(`O número ${n.name} está desconectado.`)
+    if (n.purpose === 'MONITORAMENTO') throw new Error(`O número ${n.name} é de monitoramento: não envia mensagens.`)
+    if (!/@g\.us$/.test(group.jid)) throw new Error('Destino não é um grupo.')
+    if (this.rate.check(n.id)) return null
+    let conv = await this.prisma.whatsappConversation.findUnique({ where: { numberId_jid: { numberId: n.id, jid: group.jid } } })
+    conv ??= await this.prisma.whatsappConversation.create({ data: { tenantId: n.tenantId, numberId: n.id, jid: group.jid, name: group.name, category: 'GRUPO' } })
+    for (const part of parts) {
+      let r: { waId: string; remoteJid: string | null; at: Date }
+      let type = 'texto'
+      let saved: { fileId: string; fileName: string; mime: string } | null = null
+      const text = part.text?.trim() || null
+      if (part.file) {
+        const detected = detectOutgoing(part.file.content, part.file.fileName)
+        if (!detected) throw new Error(`Tipo de arquivo não aceito: ${part.file.fileName}`)
+        const kind = (detected.kind === 'image' || detected.kind === 'video') && part.file.content.length > INLINE_MEDIA_MAX_BYTES ? { ...detected, kind: 'document' as const } : detected
+        const base64 = part.file.content.toString('base64')
+        const fileName = safeFileName(uploadName(part.file.fileName), kind.ext)
+        r = kind.kind === 'audio' ? await client.sendAudio(n.instanceName, group.jid, base64) : await client.sendMedia(n.instanceName, group.jid, { mediatype: kind.kind, mimetype: kind.mime, base64, fileName, caption: text ?? undefined })
+        type = ({ image: 'imagem', video: 'video', audio: 'audio', document: 'documento' } as const)[kind.kind]
+        const asset = await this.files.saveBuffer(n.tenantId, 'whatsapp', part.file.content, kind.mime, kind.ext)
+        saved = { fileId: asset.id, fileName, mime: kind.mime }
+      } else if (text) {
+        r = await client.sendText(n.instanceName, group.jid, text)
+      } else continue
+      const msgText = type === 'audio' ? null : text
+      const data = { sentByName: label.slice(0, 120), status: 'ENVIADA', ...(saved ? { ...saved, mediaStatus: 'OK' } : {}) }
+      await this.prisma.whatsappMessage.upsert({
+        where: { conversationId_waId: { conversationId: conv.id, waId: r.waId } },
+        create: { tenantId: n.tenantId, conversationId: conv.id, waId: r.waId, waRemoteJid: r.remoteJid, fromMe: true, type, text: msgText, sentAt: r.at, ...data },
+        update: data,
+      })
+      await this.prisma.whatsappConversation.update({ where: { id: conv.id }, data: { lastMessageAt: r.at, lastPreview: previewOf({ type: type as ParsedMessage['type'], text: msgText }), lastFromMe: true, unread: 0 } })
+    }
+    return { conversationId: conv.id }
+  }
+
   startOptions(user: AuthUser) {
     this.assertAction(user, 'chat', 'create')
     return this.numbersForStart(user)
