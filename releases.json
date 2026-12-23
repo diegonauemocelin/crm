@@ -2,6 +2,21 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.67",
+      "date": "2026-12-23",
+      "title": "Selo do WhatsApp nas postagens e postagem só para o WhatsApp sem legenda",
+      "changes": [
+        {
+          "type": "melhoria",
+          "text": "Postagens: selo verde do WhatsApp no calendário (como os do Instagram e do Facebook) nas postagens que também vão para grupos do WhatsApp; passando o mouse, mostra quantos grupos."
+        },
+        {
+          "type": "melhoria",
+          "text": "Postagens: a postagem que vai só para o WhatsApp (sem conta do Instagram ou do Facebook) pode ser aprovada sem legenda; a imagem ou o vídeo vai sozinho para os grupos."
+        }
+      ]
+    },
+    {
       "version": "3.1.66",
       "date": "2026-12-23",
       "title": "Envio programado para grupos do WhatsApp e postagem também no WhatsApp",
