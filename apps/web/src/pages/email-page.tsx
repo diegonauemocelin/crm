@@ -26,6 +26,7 @@ import { STAGES, useTags } from '@/lib/leads'
 import { FormError } from './auth/auth-layout'
 import { LEAD_REGIONS } from '@/lib/automacoes'
 import { EmailPlanDialog } from '@/components/email/plano-ia'
+import { TemplateGallery } from '@/components/email/modelos'
 
 const ANY = '__any__'
 
@@ -98,8 +99,10 @@ function ModelsTab() {
   const navigate = useNavigate()
   const confirm = useConfirm()
   const [search, setSearch] = useState('')
+  const [choosing, setChoosing] = useState(false)
   const create = useMutation({
-    mutationFn: () => api.post<Campaign>('/email/campanhas', { name: 'Novo modelo', subject: '', kind: 'MODELO', blocks: [newBlock('titulo'), newBlock('texto')] }),
+    mutationFn: (t: { name: string; subject: string; preheader: string; blocks: unknown[] } | null) =>
+      api.post<Campaign>('/email/campanhas', t ? { name: t.name, subject: t.subject, preheader: t.preheader, kind: 'MODELO', blocks: t.blocks } : { name: 'Novo modelo', subject: '', kind: 'MODELO', blocks: [newBlock('titulo'), newBlock('texto')] }),
     onSuccess: (c) => navigate(`/email-marketing/${c.id}`),
     onError: (err) => toast.error(errorMessage(err)),
   })
@@ -113,11 +116,12 @@ function ModelsTab() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Modelos são e-mails montados no mesmo editor e enviados pelas automações, um lead por vez, no passo “Enviar e-mail”.</p>
         {can('email_marketing', 'create') && (
-          <Button onClick={() => create.mutate()} disabled={create.isPending}>
+          <Button onClick={() => setChoosing(true)} disabled={create.isPending}>
             <PlusIcon /> Novo modelo
           </Button>
         )}
       </div>
+      <TemplateGallery open={choosing} automation pending={create.isPending} onClose={() => setChoosing(false)} onPick={(t) => create.mutate(t)} />
       {q.error ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data ? (
@@ -195,8 +199,10 @@ function CampaignsTab() {
   const confirm = useConfirm()
   const [search, setSearch] = useState('')
   const [planning, setPlanning] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const create = useMutation({
-    mutationFn: () => api.post<Campaign>('/email/campanhas', { name: 'Nova campanha', subject: '', blocks: [newBlock('titulo'), newBlock('texto')] }),
+    mutationFn: (t: { name: string; subject: string; preheader: string; blocks: unknown[] } | null) =>
+      api.post<Campaign>('/email/campanhas', t ? { name: t.name, subject: t.subject, preheader: t.preheader, blocks: t.blocks } : { name: 'Nova campanha', subject: '', blocks: [newBlock('titulo'), newBlock('texto')] }),
     onSuccess: (c) => navigate(`/email-marketing/${c.id}`),
     onError: (err) => toast.error(errorMessage(err)),
   })
@@ -219,13 +225,14 @@ function CampaignsTab() {
             <Button variant="outline" onClick={() => setPlanning(true)} title="A IA lê os resultados, os produtos vistos e os carrinhos abandonados e sugere os e-mails do período">
               <SparklesIcon /> Planejar com IA
             </Button>
-            <Button onClick={() => create.mutate()} disabled={create.isPending}>
+            <Button onClick={() => setChoosing(true)} disabled={create.isPending}>
               {create.isPending ? <Loader2Icon className="animate-spin" /> : <PlusIcon />} Nova campanha
             </Button>
           </div>
         )}
       </div>
       <EmailPlanDialog open={planning} onClose={() => setPlanning(false)} />
+      <TemplateGallery open={choosing} pending={create.isPending} onClose={() => setChoosing(false)} onPick={(t) => create.mutate(t)} />
       {q.data.length === 0 ? (
         <EmptyState icon={MailIcon} title="Nenhuma campanha ainda" description="Crie um segmento (quem vai receber) e depois a campanha. Só recebem os leads que autorizaram e-mails." />
       ) : (
