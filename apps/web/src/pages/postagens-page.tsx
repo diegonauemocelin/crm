@@ -262,7 +262,7 @@ function Calendar({ month, setMonth, posts, onOpen, onNew }: { month: Date; setM
               const list = byDay.get(k) ?? []
               const other = d.getMonth() !== month.getMonth()
               return (
-                <div key={k} className={cn('group min-h-28 space-y-1 border-r border-b p-1 last:border-r-0', other && 'bg-muted/30')}>
+                <div key={k} className={cn('group min-h-28 space-y-1 border-r border-b p-1 last:border-r-0', other && 'bg-foreground/[0.03]')}>
                   <div className="flex items-center justify-between">
                     <span className={cn('flex size-6 items-center justify-center rounded-full text-xs', k === today ? 'bg-primary font-bold text-primary-foreground' : other ? 'text-muted-foreground' : '')}>{d.getDate()}</span>
                     {can('postagens', 'create') && k >= today && (

@@ -56,10 +56,10 @@ export function metaMessage(status: number, body: unknown) {
   const e = (body as { error?: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string } } | null)?.error
   const msg = e?.error_user_msg || e?.message || `erro ${status}`
   if (e?.code === 10 || e?.code === 200 || /permission/i.test(msg)) return `Sem permissão para publicar: o token precisa de instagram_content_publish (Instagram) e pages_manage_posts (Facebook). (${msg})`
-  if (e?.code === 9 || e?.code === 4 || /limit/i.test(msg)) return `Limite de publicações da Meta atingido. Tente mais tarde. (${msg})`
+  if (e?.code === 9004 || e?.error_subcode === 2207052 || /media.*(fetch|download)|could not be fetched|obter a m[ií]dia|n[aã]o foi poss[ií]vel (obter|baixar)/i.test(msg)) return `A Meta não conseguiu baixar a mídia do CRM (confira se a imagem é JPEG de até 8 MB e tente de novo; se repetir, o endereço do CRM pode estar bloqueado para a Meta). (${msg})`
+  if (e?.code === 9 || e?.code === 4 || e?.code === 17 || e?.code === 32 || e?.code === 613 || /rate limit|too many|limit (reached|exceeded)|limite de (publica|chamadas)/i.test(msg)) return `Limite de publicações da Meta atingido. Tente mais tarde. (${msg})`
   if (e?.code === 190) return `Token da Meta vencido ou inválido: gere de novo em Configurações › Marketing Inteligente. (${msg})`
   if (e?.code === 36003 || /aspect ratio/i.test(msg)) return `Proporção da imagem não aceita pelo Instagram (use 1:1, 4:5 ou 9:16). (${msg})`
-  if (e?.code === 9004 || e?.error_subcode === 2207052 || /media.*(fetch|download)|could not be fetched/i.test(msg)) return `A Meta não conseguiu baixar a mídia do CRM (o endereço do CRM precisa estar acessível na internet). (${msg})`
   return msg.slice(0, 300)
 }
 

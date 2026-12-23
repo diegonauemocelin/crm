@@ -570,7 +570,9 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     const media = await this.mediaInfo(user.tenantId, c.mediaIds)
     const content = c.caption !== p.caption || c.format !== p.format || c.accountIds.join() !== p.accountIds.join() || media.map((m) => m.id).join() !== p.mediaIds.join()
     const approver = can(user.permissions, user.role.isSystem, 'postagens', 'edit')
-    const back = p.status === 'APROVADO' && (content || !approver)
+    // Aprovada ou com erro: mudar o conteúdo pede nova aprovação; só salvar (ou mudar o título/data) mantém como está,
+    // e a com erro continua pronta para "Publicar agora".
+    const back = (p.status === 'APROVADO' && (content || !approver)) || (p.status === 'ERRO' && content)
     // Texto aprovado antes do material: mudar o texto (sem poder aprovar) pede nova aprovação.
     const textChanged = c.caption !== p.caption || c.format !== p.format || c.accountIds.join() !== p.accountIds.join()
     const dropPre = p.preApproved && textChanged && !approver
@@ -580,7 +582,7 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     const history = what.length ? (pushHistory(p.history, { at: new Date().toISOString(), by: user.name, what: `alterou ${what.join(', ')}` }) as unknown as Prisma.InputJsonValue) : undefined
     const r = await this.prisma.socialPost.update({
       where: { id },
-      data: { ...c, ...briefingOf(d), ...assignee, ...(history ? { history } : {}), ...(dropPre ? { preApproved: false, approvedById: null, approvedByName: null, approvedAt: null } : {}), mediaIds: media.map((m) => m.id), updatedByName: user.name.slice(0, 120), ...(back ? { status: 'EM_APROVACAO', approvedById: null, approvedByName: null, approvedAt: null, submittedAt: new Date() } : {}), ...(p.status === 'ERRO' ? { status: 'RASCUNHO', error: null } : {}) },
+      data: { ...c, ...briefingOf(d), ...assignee, ...(history ? { history } : {}), ...(dropPre ? { preApproved: false, approvedById: null, approvedByName: null, approvedAt: null } : {}), mediaIds: media.map((m) => m.id), updatedByName: user.name.slice(0, 120), ...(back ? { status: 'EM_APROVACAO', approvedById: null, approvedByName: null, approvedAt: null, submittedAt: new Date() } : {}), ...(back && p.status === 'ERRO' ? { error: null } : {}) },
     })
     await this.audit.byUser(user, ctx, 'postagens.alterada', 'social_post', id, { titulo: r.title, voltouParaAprovacao: back })
     // Avisa o responsável: postagem passada para ele, ou alterada por outra pessoa.
@@ -653,7 +655,7 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
   async publishNow(user: AuthUser, id: string, ctx: RequestCtx) {
     this.assertCan(user, 'edit')
     const p = await this.load(user, id)
-    if (!['APROVADO', 'ERRO'].includes(p.status)) throw new BadRequestException(p.status === 'EM_APROVACAO' ? 'Aprove a postagem antes de publicar.' : 'Esta postagem não pode ser publicada agora.')
+    if (!['APROVADO', 'ERRO'].includes(p.status)) throw new BadRequestException(p.status === 'EM_APROVACAO' ? 'Aprove a postagem antes de publicar.' : p.status === 'RASCUNHO' ? 'A postagem está em rascunho: envie para aprovação e aprove antes de publicar.' : p.status === 'PUBLICANDO' ? 'A postagem está sendo publicada agora. Aguarde terminar.' : p.status === 'PUBLICADO' ? 'A postagem já foi publicada.' : 'Esta postagem não pode ser publicada agora.')
     if (p.status === 'ERRO' && !p.approvedAt) throw new BadRequestException('Aprove a postagem antes de publicar.')
     const claimed = await this.prisma.socialPost.updateMany({ where: { id, status: p.status }, data: { status: 'PUBLICANDO' } })
     if (!claimed.count) throw new BadRequestException('A postagem já está sendo publicada.')

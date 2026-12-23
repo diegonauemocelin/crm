@@ -276,7 +276,6 @@ export class AssistenteController {
 
   // ---------- Painel ----------
 
-  @Get('painel')
   /** Tempo de resposta das perguntas nas faixas do painel do Mercado Livre (onde está o atraso). */
   @Get('tempo-resposta')
   @RequirePermission('assist_atendimento', 'view')
@@ -285,6 +284,7 @@ export class AssistenteController {
     return this.alerts.report(user.tenantId, d)
   }
 
+  @Get('painel')
   @RequirePermission('assist_atendimento', 'view')
   dashboard(@CurrentUser() user: AuthUser, @Query() q: DashboardDto) {
     return this.queries.dashboard(user.tenantId, q)
