@@ -88,6 +88,14 @@ export function renderLanding(x: RenderInput): string {
   // Sem imagem: na prévia aparece um espaço indicando onde ela entra; publicada, a página se ajusta sem ela.
   const img = (src: string, alt: string, cls = '') => (src ? `<img class="${cls}" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async">` : x.preview ? '<div class="ph">Adicione uma imagem</div>' : '')
   let formAnchor = false
+  const modern = t.style === 'moderno'
+  /** Estilo moderno: *palavra* no título vira destaque na cor principal. */
+  const titled = (s: string) => (modern ? esc(s).replace(/\*([^*]{1,60})\*/g, '<span class="hl">$1</span>') : esc(s.replace(/\*/g, '')))
+  const coord = (v: unknown) => {
+    const n = Number(String(v ?? '').replace(',', '.'))
+    return Number.isFinite(n) && Math.abs(n) <= 180 && n !== 0 ? n : null
+  }
+  const mapSrc = (lat: number, lng: number) => `https://maps.google.com/maps?q=${lat},${lng}&z=16&t=k&output=embed`
 
   const fieldHtml = (f: LpField, scope: string) => {
     const id = `${scope}-${f.key.replace(/[^a-z0-9]/gi, '')}`
@@ -125,13 +133,17 @@ ${consent ? `<label class="consent"><input type="checkbox" name="_consent"> <spa
     switch (b.type) {
       case 'hero': {
         const v = b.variant ?? 'imagem-direita'
-        const text = `${txt(b, 'eyebrow') ? `<span class="eyebrow">${esc(txt(b, 'eyebrow'))}</span>` : ''}<h1>${esc(txt(b, 'title'))}</h1>${paras(txt(b, 'subtitle'), 'lead')}<div class="actions">${button(txt(b, 'ctaText'), txt(b, 'action'), txt(b, 'url'), 'lg')}</div>${txt(b, 'note') ? `<p class="note">${icon('check', 16)} ${esc(txt(b, 'note'))}</p>` : ''}`
+        const text = `${txt(b, 'eyebrow') ? `<span class="eyebrow">${esc(txt(b, 'eyebrow'))}</span>` : ''}<h1>${titled(txt(b, 'title'))}</h1>${paras(txt(b, 'subtitle'), 'lead')}<div class="actions">${button(txt(b, 'ctaText'), txt(b, 'action'), txt(b, 'url'), 'lg')}</div>${txt(b, 'note') ? `<p class="note">${icon('check', 16)} ${esc(txt(b, 'note'))}</p>` : ''}`
         if (v === 'imagem-fundo') {
           const bg = txt(b, 'image')
           return `<section class="s hero hero-bg" data-block="${esc(b.id)}"${bg ? ` style="background-image:linear-gradient(90deg,rgba(2,6,23,.86),rgba(2,6,23,.45)),url('${esc(bg)}')"` : ''}><div class="c"><div class="hero-text">${text}</div></div></section>`
         }
         if (v === 'centro') return section(b, `<div class="c center narrow">${text}</div>${txt(b, 'image') ? `<div class="c"><div class="hero-media wide">${img(txt(b, 'image'), txt(b, 'title'))}</div></div>` : ''}`, 'hero')
         if (!txt(b, 'image') && !x.preview) return section(b, `<div class="c center narrow">${text}</div>`, 'hero')
+        if (modern) {
+          const chip = txt(b, 'chipValue') ? `<div class="chip-f"><strong>${esc(txt(b, 'chipValue'))}</strong>${esc(txt(b, 'chipLabel'))}</div>` : ''
+          return section(b, `<div class="c"><div class="hbox"><div class="hero-text">${text}</div><div class="stage">${img(txt(b, 'image'), txt(b, 'title'))}${chip}</div></div></div>`, 'hero')
+        }
         return section(b, `<div class="c split"><div class="hero-text">${text}</div><div class="hero-media">${img(txt(b, 'image'), txt(b, 'title'))}</div></div>`, 'hero')
       }
       case 'numeros':
@@ -203,6 +215,25 @@ ${consent ? `<label class="consent"><input type="checkbox" name="_consent"> <spa
       }
       case 'cta':
         return section(b, `<div class="c narrow center"><h2 class="big">${esc(txt(b, 'title'))}</h2>${paras(txt(b, 'text'), 'lead')}<div class="actions">${button(txt(b, 'ctaText'), txt(b, 'action'), txt(b, 'url'), 'lg')}</div></div>`)
+      case 'linhas': {
+        const items = list(b)
+        const card = (i: Record<string, unknown>, cls: string) => `<a class="bx foto ${cls}" href="${hasForm ? '#formulario' : waDirect || '#'}"${hasForm ? '' : ' target="_blank" rel="noopener" data-lp-wa'}>${img(String(i.image ?? ''), String(i.title ?? ''), 'cover')}<div class="cap">${i.tag ? `<span class="tag">${esc(i.tag)}</span>` : ''}<h3>${esc(i.title)}</h3>${i.text ? `<p>${esc(i.text)}</p>` : ''}</div></a>`
+        const stat = txt(b, 'statValue') ? `<div class="bx dk x2"><strong class="big">${esc(txt(b, 'statValue'))}</strong><p>${esc(txt(b, 'statLabel'))}</p></div>` : ''
+        const hi = txt(b, 'highlight') ? `<div class="bx yl x3"><h3>${esc(txt(b, 'highlight'))}</h3></div>` : ''
+        const rest = items.slice(1).map((i, n) => card(i, n < 3 ? 'x4' : 'x6')).join('')
+        return section(b, `<div class="c">${head(b, false)}<div class="bento">${items[0] ? card(items[0], 'x1') : ''}${stat}${hi}${rest}</div></div>`)
+      }
+      case 'lojas': {
+        const items = list(b).map((i) => ({ kind: String(i.kind ?? ''), name: String(i.name ?? ''), address: String(i.address ?? ''), lat: coord(i.lat), lng: coord(i.lng) }))
+        const first = items.find((i) => i.lat !== null && i.lng !== null)
+        const info = (i: (typeof items)[number]) => `<strong>${esc(i.name)}</strong><span>${esc([i.kind, i.address].filter(Boolean).join(' · '))}</span>${i.lat !== null && i.lng !== null ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&amp;destination=${i.lat},${i.lng}" target="_blank" rel="noopener">Como chegar</a>` : ''}`
+        const tabs = items.map((i, n) => `<button type="button" class="loja" data-lp-loja${i.lat !== null ? ` data-lat="${i.lat}" data-lng="${i.lng}"` : ''} data-name="${esc(i.name)}" data-addr="${esc([i.kind, i.address].filter(Boolean).join(' · '))}" aria-pressed="${i === first ? 'true' : 'false'}">${icon('local', 18)}<span>${i.kind ? `<em>${esc(i.kind)}</em>` : ''}<strong>${esc(i.name)}</strong><small>${esc(i.address)}</small></span></button>`).join('')
+        const map = first ? `<div class="mapw"><iframe data-lp-mapa title="Mapa da unidade" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="${esc(mapSrc(first.lat!, first.lng!))}"></iframe><div class="minfo" data-lp-info>${info(first)}</div></div>` : ''
+        const reach = txt(b, 'reachTitle') ? `<div class="bx dk reach"><div><h3>${esc(txt(b, 'reachTitle'))}</h3>${txt(b, 'reachText') ? `<p>${esc(txt(b, 'reachText'))}</p>` : ''}</div>${img(txt(b, 'reachImage'), txt(b, 'reachTitle'))}</div>` : ''
+        return section(b, `<div class="c">${head(b, false)}<div class="lojas"><div class="pick">${tabs}</div>${map}${reach}</div></div>`)
+      }
+      case 'cartaz':
+        return section(b, `<div class="c"><div class="cartaz"><div class="bx dk"><h2>${titled(txt(b, 'title'))}</h2>${txt(b, 'text') ? `<p>${esc(txt(b, 'text'))}</p>` : ''}</div><div class="bx photo">${img(txt(b, 'image'), txt(b, 'title'), 'cover')}</div><div class="bx yl">${x.brand.logoUrl ? `<img class="logo" src="${esc(x.brand.logoUrl)}" alt="${esc(x.brand.name)}">` : ''}<h3>${esc(txt(b, 'closing'))}</h3></div></div></div>`)
       case 'texto':
         return section(b, `<div class="c narrow prose">${txt(b, 'title') ? `<h2>${esc(txt(b, 'title'))}</h2>` : ''}${paras(txt(b, 'text'))}</div>`)
       default:
@@ -221,7 +252,7 @@ ${consent ? `<label class="consent"><input type="checkbox" name="_consent"> <spa
 
   const title = x.page.seo.title || x.page.name
   const desc = x.page.seo.description
-  const font = t.font === 'Sistema' ? null : t.font
+  const font = t.style === 'moderno' ? 'Inter' : t.font === 'Sistema' ? null : t.font
   const cfg = {
     p: x.page.id,
     x: x.variant,
@@ -243,7 +274,7 @@ ${x.page.seo.noindex || x.preview ? '<meta name="robots" content="noindex,nofoll
 <link rel="canonical" href="${esc(x.url)}">
 <meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}">${desc ? `<meta property="og:description" content="${esc(desc)}">` : ''}<meta property="og:url" content="${esc(x.url)}">${x.page.seo.image ? `<meta property="og:image" content="${esc(x.page.seo.image)}">` : ''}
 <meta name="theme-color" content="${t.primary}">
-${font ? `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(font).replace(/%20/g, '+')}:wght@400;500;600;700;800&display=swap">` : ''}
+${font ? `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(font).replace(/%20/g, '+')}:wght@400;500;600;700;800${t.style === 'moderno' ? '&family=Space+Grotesk:wght@500;600;700' : ''}&display=swap">` : ''}
 <style>${css(t, font)}${x.preview ? 'a,button,input,select,textarea,summary{pointer-events:none}' : ''}</style>
 </head>
 <body>
@@ -412,5 +443,46 @@ textarea{min-height:96px;resize:vertical}
 .cookie .btn{padding:9px 16px;font-size:.9rem}
 @media(max-width:640px){.s{padding:60px 0}.hero{padding-top:44px}.offer{padding:28px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn,.card{transition:none}}
+/* blocos de fotos grandes, lojas e cartaz (qualquer estilo) */
+.bento{display:grid;grid-template-columns:repeat(12,1fr);grid-auto-rows:150px;gap:14px}
+.bx{position:relative;border-radius:calc(var(--r) * 1.6);background:var(--card);overflow:hidden;padding:24px;display:flex;flex-direction:column;text-decoration:none;color:inherit}
+.bx h3{margin:auto 0 4px}.bx p{margin:0;color:var(--muted);font-size:.95rem}
+.bx.dk{background:#0e1316;color:#fff}.bx.dk p{color:#c9c6bf}.bx.yl{background:var(--p);color:var(--on-p)}.bx.yl h3{margin:auto 0}
+.bx .big{font-size:clamp(3rem,6vw,5.4rem);line-height:.9;letter-spacing:-.05em;margin-top:auto;font-weight:700}
+.bx.foto{padding:0;background:transparent;color:#fff}.bx.foto img.cover,.bx.photo img.cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .6s cubic-bezier(.23,1,.32,1)}a.bx.foto:hover img.cover{transform:scale(1.04)}
+.bx.foto .cap{position:relative;margin-top:auto;padding:72px 22px 20px;background:linear-gradient(transparent,rgba(14,19,22,.9))}.bx.foto .cap p{color:#e6e2dc}
+.bx .tag{align-self:flex-start;display:inline-block;background:var(--p);color:var(--on-p);font-size:.78rem;font-weight:700;border-radius:999px;padding:5px 12px;margin-bottom:8px}
+.x1{grid-column:span 7;grid-row:span 3}.x2{grid-column:span 5;grid-row:span 2}.x3{grid-column:span 5;grid-row:span 1}.x4{grid-column:span 4;grid-row:span 2}.x6{grid-column:span 6;grid-row:span 2}
+.lojas{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}.pick{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.loja{all:unset;box-sizing:border-box;cursor:pointer;background:var(--card);border:2px solid var(--bd);border-radius:calc(var(--r) * 1.4);padding:16px;display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start}
+.loja[aria-pressed=true]{border-color:var(--p)}.loja svg{color:var(--p)}.loja em{font-style:normal;display:inline-block;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;background:color-mix(in srgb,var(--p) 18%,transparent);border-radius:6px;padding:2px 8px;margin-bottom:4px}
+.loja strong{display:block}.loja small{display:block;color:var(--muted);font-size:.82rem;line-height:1.4}.loja:focus-visible{outline:3px solid var(--p);outline-offset:3px}
+.mapw{grid-column:span 8;position:relative;border-radius:calc(var(--r) * 1.6);overflow:hidden;min-height:420px;background:#2a2f33}.mapw iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.minfo{position:absolute;left:14px;bottom:14px;background:#0e1316;color:#fff;border-radius:calc(var(--r) * 1.2);padding:16px 18px;max-width:340px;display:flex;flex-direction:column;gap:6px;box-shadow:0 18px 40px rgba(0,0,0,.4)}.minfo span{color:#c9c6bf;font-size:.88rem}.minfo .btn{align-self:flex-start;background:var(--p);color:var(--on-p);border-color:var(--p)}
+.reach{grid-column:span 4;min-height:420px;display:grid;grid-template-columns:1fr auto;gap:10px}.reach>div{align-self:end}.reach img{width:140px;align-self:end}
+.cartaz{display:grid;grid-template-columns:1fr 1.25fr .8fr;gap:14px;min-height:400px}.cartaz .bx.dk h2{margin:auto 0 12px}.cartaz .photo{padding:0;min-height:260px}.cartaz .yl .logo{width:46%;border-radius:12px}
+@media(max-width:860px){.bento{grid-template-columns:1fr 1fr;grid-auto-rows:auto;gap:10px}.bx{min-height:200px}.x1,.x2,.x3,.x6{grid-column:span 2}.x1{min-height:320px}.x4{grid-column:span 1;min-height:230px}.x4 p{display:none}
+.mapw,.reach{grid-column:1/-1}.mapw{min-height:360px}.reach{min-height:280px}.cartaz{grid-template-columns:1fr}.pick{grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:78%;overflow-x:auto}}
+${t.style === 'moderno' ? MODERN : ''}
 `
 }
+
+/** Estilo moderno: fundo claro quente, blocos bem arredondados, letra Space Grotesk nos títulos e Inter no texto. */
+const MODERN = `
+:root{--bg:#ECE6E1;--card:#FBF9F7;--fg:#0E1316;--muted:#6B6763;--bd:transparent}
+body{font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}
+h1,h2,h3{font-family:'Space Grotesk',Inter,system-ui,sans-serif;font-weight:600;letter-spacing:-.035em;line-height:1}
+h1{font-size:clamp(2.8rem,6vw,5.4rem)}h2{font-size:clamp(2.1rem,4.4vw,3.6rem)}h3{font-size:1.45rem;letter-spacing:-.02em}
+.hl{background:var(--p);color:var(--on-p);border-radius:14px;padding:0 .14em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.s{padding:56px 0}.btn{border-radius:999px;min-height:54px;padding:0 26px}
+.top{position:sticky;top:12px;z-index:20;background:transparent;border:0}.top .bar{background:rgba(255,255,255,.86);backdrop-filter:blur(12px);border-radius:999px;padding:8px 8px 8px 22px;box-shadow:0 8px 30px rgba(0,0,0,.06)}
+.hbox{background:var(--card);border-radius:32px;padding:56px 56px 0;display:grid;grid-template-columns:1fr 1.05fr;gap:40px;overflow:hidden}.hbox .hero-text{padding-bottom:48px}
+.hbox .eyebrow{display:inline-flex;align-items:center;gap:8px;background:var(--bg);border-radius:999px;padding:7px 14px;font-size:.82rem;font-weight:600}.hbox .eyebrow::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--p)}
+.stage{position:relative;border-radius:24px 24px 0 0;min-height:480px;background:radial-gradient(120% 90% at 70% 100%,var(--p) 0,var(--p) 26%,#3a3220 58%,#0e1316 100%);overflow:hidden;display:flex;align-items:flex-end}.stage img{position:relative;width:100%;filter:drop-shadow(0 30px 40px rgba(0,0,0,.45))}
+.chip-f{position:absolute;top:24px;left:22px;background:rgba(255,255,255,.92);border-radius:16px;padding:12px 14px;font-size:.85rem;color:#2a2f33;box-shadow:0 18px 40px rgba(0,0,0,.18)}.chip-f strong{display:block;font:600 1.4rem 'Space Grotesk',Inter,sans-serif;color:#0e1316}
+.card,.form-card,.offer,.faq details{border:0;border-radius:24px}.faq details{background:var(--card);padding:4px 22px;margin-bottom:10px}
+input,select,textarea{border:0;background:#ECE6E1;border-radius:12px}input:focus,select:focus,textarea:focus{outline:2px solid #0e1316}
+.bg-escuro{background:#0e1316}.brands .logo{background:var(--card);border-radius:16px;height:70px;width:150px;display:grid;place-items:center;padding:12px 18px}.brands .logo img{max-height:34px;width:auto}
+.foot{background:#0e1316;color:#b9b6ae;border:0;border-radius:32px 32px 0 0;margin-top:40px}.foot strong{color:#fff}
+@media(max-width:860px){.hbox{grid-template-columns:1fr;padding:30px 20px 0;border-radius:24px}.stage{min-height:300px;margin:0 -20px}.top{top:8px}}
+`

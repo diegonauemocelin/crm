@@ -29,3 +29,14 @@ export function batchSize(ratePerMinute: number, smtpMaxPerMinute: number, level
   const rate = Math.max(1, smtpMaxPerMinute > 0 ? Math.min(ratePerMinute || 60, smtpMaxPerMinute) : ratePerMinute || 60)
   return Math.max(1, Math.floor(Math.ceil(rate / ticksPerMinute) / 2 ** Math.min(level, 6)))
 }
+
+/** A partir de quanto da base (leads que podem receber) a campanha conta como "base inteira". */
+export const WHOLE_BASE_SHARE = 0.5
+
+/**
+ * Envio para a base de leads inteira (ou quase: metade ou mais de quem pode receber) é só do Administrador. Os demais
+ * perfis enviam para listas filtradas (região, marca, revenda...). Decisão do usuário de 23/12/2026.
+ */
+export function wholeBaseBlocked(isAdmin: boolean, recipients: number, base: number) {
+  return !isAdmin && base > 0 && recipients >= base * WHOLE_BASE_SHARE
+}

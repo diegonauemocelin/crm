@@ -33,6 +33,13 @@ class PostDto {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @ValidateIf((o: PostDto) => o.assigneeId !== null) @IsUUID() assigneeId?: string | null
 }
 
+class RepeatPostDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(60) @Matches(/^\d{4}-\d{2}-\d{2}$/, { each: true }) dates?: string[]
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(0, { each: true }) @Max(6, { each: true }) weekdays?: number[]
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) until?: string
+  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) time?: string
+}
+
 class IgAppDto {
   @Matches(/^\d{5,25}$/) appId!: string
   @IsOptional() @IsString() @MaxLength(200) secret?: string
@@ -372,6 +379,13 @@ export class PostagensController {
   @HttpCode(200)
   reject(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NoteDto, @ReqContext() ctx: RequestCtx) {
     return this.svc.reject(user, id, dto.nota ?? '', ctx)
+  }
+
+  @Post(':id/repetir')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  repeat(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RepeatPostDto, @ReqContext() ctx: RequestCtx) {
+    return this.svc.repeat(user, id, dto, ctx)
   }
 
   @Post(':id/publicar')

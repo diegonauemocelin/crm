@@ -110,7 +110,7 @@ export function SeoMarketplacePage() {
   const [issue, setIssue] = useState('todos')
   const [maxScore, setMaxScore] = useState('todas')
   const [order, setOrder] = useState('nota')
-  const [status, setStatus] = useState('ativos')
+  const [status, setStatus] = useState('active')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<string[]>([])
   const [open, setOpen] = useState<string | null>(null)
@@ -187,6 +187,7 @@ export function SeoMarketplacePage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="active">Só ativos</SelectItem>
                 <SelectItem value="ativos">Ativos e pausados</SelectItem>
                 <SelectItem value="paused">Só pausados</SelectItem>
                 <SelectItem value="closed">Finalizados</SelectItem>

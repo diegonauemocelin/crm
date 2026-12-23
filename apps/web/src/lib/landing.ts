@@ -37,6 +37,8 @@ export interface Theme {
   headerCta: string
   whatsapp: string
   whatsappMessage: string
+  /** padrao ou moderno (blocos arredondados, fundo quente, letra grande). */
+  style?: 'padrao' | 'moderno'
 }
 
 export interface Seo {

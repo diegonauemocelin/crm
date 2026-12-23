@@ -1346,6 +1346,16 @@ export class CotacaoService {
     return results
   }
 
+  /**
+   * Cotação completa sem gravar no histórico (tabelas, cotações online como Correios e J&T, campanhas e prazos
+   * aprendidos), como a tela de cotação: usada pelo Assistente ML para responder perguntas de frete.
+   */
+  async fullResults(tenantId: string, d: { unitId: string; destZip: string; cargoValue: number; weight: number; dims?: { length: number; width: number; height: number } | null }) {
+    const volumes = d.dims ? [{ quantity: 1, weight: d.weight, ...d.dims }] : undefined
+    const { results } = await this.compute({ tenantId }, { unitId: d.unitId, destZip: d.destZip, personType: 'PF', cargoValue: d.cargoValue, weight: d.weight, volumes, operation: 'VENDA' }, false)
+    return results
+  }
+
   private readonly learnedCache = new Map<string, { at: number; map: Promise<Map<string, { days: number; count: number }>> }>()
 
   /**

@@ -166,5 +166,21 @@ export const LP_RUNTIME = String.raw`(function () {
         .catch(function () { btn.disabled = false; msg.textContent = 'Sem conexão. Tente de novo.'; msg.className = 'msg bad'; });
     });
   });
+  // Lojas: trocar a unidade troca o mapa e o endereço.
+  Array.prototype.forEach.call(d.querySelectorAll('[data-lp-loja]'), function (b) {
+    b.addEventListener('click', function () {
+      var box = b.closest('.lojas'); if (!box) return;
+      Array.prototype.forEach.call(box.querySelectorAll('[data-lp-loja]'), function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      var lat = b.getAttribute('data-lat'), lng = b.getAttribute('data-lng'), fr = box.querySelector('[data-lp-mapa]'), info = box.querySelector('[data-lp-info]');
+      if (!info) return;
+      info.textContent = '';
+      var st = d.createElement('strong'); st.textContent = b.getAttribute('data-name') || ''; info.appendChild(st);
+      var sp = d.createElement('span'); sp.textContent = b.getAttribute('data-addr') || ''; info.appendChild(sp);
+      if (lat && lng) {
+        if (fr) fr.src = 'https://maps.google.com/maps?q=' + lat + ',' + lng + '&z=16&t=k&output=embed';
+        var a = d.createElement('a'); a.className = 'btn sm'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Como chegar'; a.href = 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng; info.appendChild(a);
+      }
+    });
+  });
 })();
 `

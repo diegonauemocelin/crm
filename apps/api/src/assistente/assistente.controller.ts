@@ -207,8 +207,11 @@ class AiSettingsDto {
   @IsString() @MaxLength(500) frete_outro!: string
   @IsBoolean() frete_ask_cep!: boolean
   @IsString() @MaxLength(800) frete_ask_cep_text!: string
-  @IsOptional() @IsIn(['correios', 'magazord']) frete_source?: 'correios' | 'magazord'
+  @IsOptional() @IsIn(['correios', 'magazord', 'crm']) frete_source?: 'correios' | 'magazord' | 'crm'
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'CEP de origem: 8 números ou vazio.' }) frete_origem_cep?: string
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) @MaxLength(60, { each: true }) frete_preferidas?: string[]
+  @IsOptional() @IsBoolean() posvenda_frete?: boolean
+  @IsOptional() @IsBoolean() posvenda_rastreio?: boolean
   @IsOptional() @IsBoolean() alert_pending?: boolean
   @IsOptional() @Type(() => Number) @IsInt() @Min(10) @Max(240) alert_repeat_minutes?: number
 }
@@ -275,7 +278,6 @@ export class AssistenteController {
 
   // ---------- Painel ----------
 
-  @Get('painel')
   /** Tempo de resposta das perguntas nas faixas do painel do Mercado Livre (onde está o atraso). */
   @Get('tempo-resposta')
   @RequirePermission('assist_atendimento', 'view')
@@ -284,6 +286,7 @@ export class AssistenteController {
     return this.alerts.report(user.tenantId, d)
   }
 
+  @Get('painel')
   @RequirePermission('assist_atendimento', 'view')
   dashboard(@CurrentUser() user: AuthUser, @Query() q: DashboardDto) {
     return this.queries.dashboard(user.tenantId, q)

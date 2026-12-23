@@ -303,7 +303,7 @@ function IntegrationsCards({ initial, sync }: { initial: Integrations; sync: Syn
         k="metaAds"
         sync={sync.metaAds ?? null}
         title="Meta Ads (Facebook e Instagram)"
-        description="Investimento, alcance, frequência, cliques, leads e conversas por campanha, conjunto, anúncio e criativo. Só leitura."
+        description="Investimento, alcance, frequência, cliques, leads e conversas por campanha, conjunto, anúncio e criativo. Só leitura, exceto a atualização do público da Meta (abaixo), quando ligada."
         enabled={i.metaAds.enabled}
         lastTest={i.metaAds.lastTest}
         onSaved={(v) => setI(v)}
@@ -314,9 +314,9 @@ function IntegrationsCards({ initial, sync }: { initial: Integrations; sync: Syn
         help={
           <ol className="list-decimal space-y-0.5 pl-5">
             <li>No Business Manager da Usaparts: Configurações do negócio › Usuários do sistema › Adicionar (função Administrador ou Funcionário).</li>
-            <li>Atribua as contas de anúncio ao usuário do sistema (permissão “Ver desempenho”).</li>
-            <li>No app da empresa (developers.facebook.com › Casos de uso › API de Marketing › Personalizar), adicione a permissão ads_read.</li>
-            <li>Gerar token no usuário do sistema: escolha o app, validade “Nunca” e marque ads_read. Cole o token aqui com o número de cada conta (Gerenciador de Anúncios, no topo: act_…).</li>
+            <li>Atribua as contas de anúncio ao usuário do sistema (“Ver desempenho”; para o público da Meta atualizado pelo CRM, “Controle total”).</li>
+            <li>No app da empresa (developers.facebook.com › Casos de uso › API de Marketing › Personalizar), adicione as permissões ads_read e ads_management (esta só para o público da Meta atualizado pelo CRM).</li>
+            <li>Gerar token no usuário do sistema: escolha o app, validade “Nunca” e marque ads_read e ads_management (e as do Instagram/Facebook orgânicos, se usar). Cole o token aqui com o número de cada conta (Gerenciador de Anúncios, no topo: act_…).</li>
           </ol>
         }
       />

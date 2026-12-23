@@ -1,3 +1,4 @@
+import { AssistPostSaleService } from './posvenda.service'
 import { BadRequestException, ConflictException, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import { decrypt, encrypt } from '../common/crypto'
 import { env } from '../config/env'
@@ -52,6 +53,7 @@ export class AssistIntegrationService implements OnApplicationBootstrap, OnModul
     private readonly knowledge: AssistKnowledgeService,
     private readonly pipeline: AssistPipelineService,
     private readonly sales: AssistSalesService,
+    private readonly postSale: AssistPostSaleService,
   ) {}
 
   onApplicationBootstrap() {
@@ -288,7 +290,7 @@ export class AssistIntegrationService implements OnApplicationBootstrap, OnModul
 
   // ---------- Webhook ----------
 
-  /** Notificação do Mercado Livre (tópicos questions e orders_v2). Só a empresa dona do vendedor e do aplicativo. */
+  /** Notificação do Mercado Livre (tópicos questions, orders_v2 e messages). Só a empresa dona do vendedor e do aplicativo. */
   async webhook(body: { topic?: string; resource?: string; user_id?: number | string; application_id?: number | string }) {
     const userId = String(body.user_id ?? '')
     if (!/^\d{1,30}$/.test(userId)) return
@@ -306,6 +308,12 @@ export class AssistIntegrationService implements OnApplicationBootstrap, OnModul
       if (!(await this.assist.integration(tenantId)).sales_enabled) return
       const order = await this.ml.getOrder(tenantId, resource.split('/').pop()!).catch((e: Error) => void this.assist.log(tenantId, 'warn', `Webhook: falha ao obter o pedido ${resource}: ${e.message}`))
       if (order) await this.sales.processOrder(tenantId, order as never)
+      return
+    }
+    // Mensagem do comprador no pós-venda (frete a combinar ou quando chega): resposta automática, se ligada.
+    if (body.topic === 'messages') {
+      const mid = resource.split('/').pop() ?? ''
+      if (/^[0-9A-Za-z-]{10,64}$/.test(mid)) await this.postSale.handle(tenantId, mid).catch((e: Error) => void this.assist.log(tenantId, 'warn', `Pós-venda: falha na mensagem ${mid}: ${e.message}`))
       return
     }
     if (body.topic !== 'questions' || !/^\/questions\/\d+$/.test(resource)) return

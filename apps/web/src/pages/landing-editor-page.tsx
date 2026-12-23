@@ -454,6 +454,10 @@ function ThemePanel({ theme, fonts, disabled, onChange }: { theme: Theme; fonts:
         <ColorInput id="t-accent" label="Cor dos botões" value={theme.accent} onChange={(v) => set({ accent: v })} disabled={disabled} />
       </div>
       <div className="grid grid-cols-2 gap-2">
+        {pick('style', 'Estilo', [
+          ['padrao', 'Padrão'],
+          ['moderno', 'Moderno (blocos e fotos grandes)'],
+        ])}
         {pick('mode', 'Fundo da página', [
           ['claro', 'Claro'],
           ['escuro', 'Escuro'],

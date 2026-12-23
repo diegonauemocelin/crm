@@ -85,6 +85,8 @@ export const BLOCKS: BlockDef[] = [
       { key: 'image', label: 'Imagem', type: 'image' },
       ...cta(),
       { key: 'note', label: 'Texto pequeno abaixo do botão', type: 'text', max: 80, placeholder: 'Ex.: Atendemos todo o Brasil' },
+      { key: 'chipValue', label: 'Destaque sobre a imagem (número)', type: 'text', max: 20, placeholder: 'Ex.: 20 mil+', hint: 'Estilo moderno: cartão flutuando sobre a imagem.' },
+      { key: 'chipLabel', label: 'Destaque sobre a imagem (texto)', type: 'text', max: 60, placeholder: 'Ex.: itens a pronta entrega' },
     ],
   },
   {
@@ -243,6 +245,43 @@ export const BLOCKS: BlockDef[] = [
     fields: [{ key: 'title', label: 'Título', type: 'text', max: 120 }, { key: 'text', label: 'Texto', type: 'textarea', max: 300 }, ...cta()],
   },
   {
+    type: 'linhas',
+    label: 'Linhas com fotos grandes',
+    description: 'Blocos de tamanhos diferentes com foto de ponta a ponta (o primeiro é o maior), mais um número e um destaque.',
+    fields: [
+      { key: 'title', label: 'Título', type: 'text', max: 120 },
+      { key: 'subtitle', label: 'Subtítulo', type: 'textarea', max: 300 },
+      { key: 'statValue', label: 'Número em destaque', type: 'text', max: 20, placeholder: 'Ex.: 20 mil+' },
+      { key: 'statLabel', label: 'Texto do número', type: 'text', max: 80, placeholder: 'Ex.: itens a pronta entrega' },
+      { key: 'highlight', label: 'Frase em destaque (bloco na cor principal)', type: 'text', max: 80 },
+      { key: 'items', label: 'Linhas', type: 'list', maxItems: 8, item: [{ key: 'image', label: 'Foto', type: 'image' }, { key: 'tag', label: 'Selo (opcional)', type: 'text', max: 30 }, { key: 'title', label: 'Nome', type: 'text', max: 60 }, { key: 'text', label: 'Descrição curta', type: 'text', max: 120 }] },
+    ],
+  },
+  {
+    type: 'lojas',
+    label: 'Lojas e mapa',
+    description: 'Unidades para escolher, mapa de satélite com o endereço e o "Como chegar", e um cartão de alcance (ex.: América Latina).',
+    fields: [
+      { key: 'title', label: 'Título', type: 'text', max: 120 },
+      { key: 'subtitle', label: 'Subtítulo', type: 'textarea', max: 300 },
+      { key: 'items', label: 'Unidades', type: 'list', maxItems: 8, item: [{ key: 'kind', label: 'Tipo (ex.: Matriz, Filial)', type: 'text', max: 30 }, { key: 'name', label: 'Cidade/UF', type: 'text', max: 60 }, { key: 'address', label: 'Endereço com CEP', type: 'text', max: 160 }, { key: 'lat', label: 'Latitude', type: 'text', max: 20, placeholder: 'Ex.: -26.7752695' }, { key: 'lng', label: 'Longitude', type: 'text', max: 20, placeholder: 'Ex.: -53.2031727' }] },
+      { key: 'reachTitle', label: 'Cartão de alcance: título', type: 'text', max: 60, placeholder: 'Ex.: Toda a América Latina' },
+      { key: 'reachText', label: 'Cartão de alcance: texto', type: 'text', max: 200 },
+      { key: 'reachImage', label: 'Cartão de alcance: imagem', type: 'image' },
+    ],
+  },
+  {
+    type: 'cartaz',
+    label: 'Faixa-cartaz',
+    description: 'Três painéis lado a lado: frase forte, foto e o logo na cor principal.',
+    fields: [
+      { key: 'title', label: 'Frase forte', type: 'text', max: 100 },
+      { key: 'text', label: 'Texto', type: 'text', max: 160 },
+      { key: 'image', label: 'Foto', type: 'image' },
+      { key: 'closing', label: 'Texto do painel do logo', type: 'text', max: 80 },
+    ],
+  },
+  {
     type: 'texto',
     label: 'Texto',
     description: 'Texto corrido (condições, sobre a empresa).',
@@ -270,6 +309,8 @@ export interface Theme {
   /** Telefone do WhatsApp para os botões "Abrir o WhatsApp" (só dígitos com DDI). */
   whatsapp: string
   whatsappMessage: string
+  /** padrao: o visual de sempre. moderno: blocos arredondados de tamanhos diferentes, fundo claro quente e letra grande. */
+  style: 'padrao' | 'moderno'
 }
 
 export const FONTS = ['Sistema', 'Inter', 'Poppins', 'Montserrat', 'Roboto', 'Open Sans', 'Lato'] as const
@@ -286,6 +327,7 @@ export const DEFAULT_THEME: Theme = {
   headerCta: 'Fale conosco',
   whatsapp: '',
   whatsappMessage: 'Olá! Vim pela página {pagina} e gostaria de um orçamento.',
+  style: 'padrao',
 }
 
 export interface Seo {
@@ -331,6 +373,7 @@ export function cleanTheme(raw: unknown, base: Theme = DEFAULT_THEME): Theme {
     headerCta: t.headerCta === undefined ? base.headerCta : str(t.headerCta, 30),
     whatsapp: t.whatsapp === undefined ? base.whatsapp : String(t.whatsapp).replace(/\D/g, '').slice(0, 15),
     whatsappMessage: t.whatsappMessage === undefined ? base.whatsappMessage : str(t.whatsappMessage, 300),
+    style: pick(t.style, ['padrao', 'moderno'], base.style ?? 'padrao'),
   }
 }
 

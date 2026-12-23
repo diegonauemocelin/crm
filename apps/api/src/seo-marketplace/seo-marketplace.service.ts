@@ -145,7 +145,7 @@ export class SeoMarketplaceService {
     const T = user.tenantId
     const seller = await this.seller(T)
     const rows = await this.prisma.assistItem.findMany({
-      where: { tenantId: T, sellerId: seller, ...(q.status === 'todos' ? {} : { status: q.status === 'paused' ? 'paused' : q.status === 'closed' ? 'closed' : { in: ['active', 'paused'] } }) },
+      where: { tenantId: T, sellerId: seller, ...(q.status === 'todos' ? {} : { status: q.status === 'active' ? 'active' : q.status === 'paused' ? 'paused' : q.status === 'closed' ? 'closed' : { in: ['active', 'paused'] } }) },
       select: { id: true, title: true, description: true, attributes: true, brand: true, partNumber: true, sellerSku: true, status: true, permalink: true, price: true, availableQuantity: true, syncedAt: true },
     })
     const scored = rows.map((r) => {

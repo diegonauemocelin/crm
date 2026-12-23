@@ -147,6 +147,60 @@ export function packageFromDimensions(dims: unknown): { weightKg: number; height
   return { weightKg: Math.round(g) / 1000, heightCm: Math.max(2, Math.round(h)), widthCm: Math.max(11, Math.round(w)), lengthCm: Math.max(16, Math.round(l)) }
 }
 
+/** Quantas opções da cotação do CRM vão na resposta. */
+export const CRM_OPTIONS = 3
+/** Transportadoras preferidas na resposta, na ordem (a 3ª opção é a mais rápida entre as outras). */
+export const DEFAULT_PREFERRED = ['Correios', 'J&T Express']
+
+const carrierKey = (v: string) =>
+  v
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+
+type CrmResult = { status: string; total: number | null; deadlineDays: number | null; carrierName: string; quoteName?: string; online?: string | null; campaign?: { customerPrice: number } | null }
+
+/**
+ * Opções da cotação do CRM para a resposta, com o valor cobrado do cliente (campanha de frete, quando há, senão o
+ * frete). Uma por transportadora preferida, na ordem (a mais barata de cada uma, ex.: Correios e J&T Express); o resto
+ * das vagas vai para as mais rápidas entre as outras transportadoras (empate: a mais barata).
+ */
+export function crmFreightOptions(results: CrmResult[], preferred: string[] = DEFAULT_PREFERRED, limit = CRM_OPTIONS): FreightOption[] {
+  const opts = results
+    .filter((r) => r.status === 'OK' && r.total !== null)
+    .map((r) => {
+      const price = Math.round((r.campaign ? r.campaign.customerPrice : r.total!) * 100) / 100
+      // Cotação online (Correios, J&T...): o nome com o serviço (ex.: "Correios SEDEX"); tabela: a transportadora.
+      const name = (r.online && r.quoteName ? r.quoteName.replace(/\s*·\s*/g, ' ') : r.carrierName || 'Transportadora').trim().slice(0, 80)
+      return { name, carrier: carrierKey(r.carrierName || name), price, days: r.deadlineDays === null ? null : Math.max(0, Math.round(r.deadlineDays)) }
+    })
+    .filter((o) => o.price >= 0)
+  const cheaper = (a: (typeof opts)[number], b: (typeof opts)[number]) => a.price - b.price || (a.days ?? 99) - (b.days ?? 99)
+  const faster = (a: (typeof opts)[number], b: (typeof opts)[number]) => (a.days ?? 99) - (b.days ?? 99) || a.price - b.price
+  const out: (typeof opts)[number][] = []
+  const used = new Set<string>()
+  for (const p of preferred.map(carrierKey).filter(Boolean)) {
+    if (out.length >= limit) break
+    const hit = opts.filter((o) => (o.carrier.includes(p) || carrierKey(o.name).includes(p)) && !used.has(o.carrier)).sort(cheaper)[0]
+    if (hit) {
+      out.push(hit)
+      used.add(hit.carrier)
+    }
+  }
+  for (const o of [...opts].sort(faster)) {
+    if (out.length >= limit) break
+    if (used.has(o.carrier)) continue
+    out.push(o)
+    used.add(o.carrier)
+  }
+  return out.map(({ name, price, days }) => ({ name, price, days }))
+}
+
+/** Nome da fonte do frete (para as notas) e o modelo registrado na resposta. */
+export const freightSourceLabel = (_s?: string) => 'cotação do CRM'
+export const freightModel = (_s?: string) => 'frete-crm'
+
 /** Nome da opção dos Correios para a resposta: "Correios PAC", "Correios SEDEX". */
 export const correiosOptionName = (service: string) => `Correios ${service.replace(/\s*\(sem valor declarado\)/i, '').trim()}`
 

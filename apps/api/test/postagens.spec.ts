@@ -171,5 +171,10 @@ describe('postagens: publicação na Meta', () => {
 
   it('erro de permissão vira mensagem com a dica', () => {
     expect(metaMessage(403, { error: { message: '(#10) Application does not have permission', code: 10 } })).toMatch(/instagram_content_publish/)
+    // A Meta cita "limitações" no texto de mídia que não baixou: não é limite de publicações.
+    const m = metaMessage(400, { error: { code: 9004, error_user_msg: 'Não foi possível obter a mídia deste URI: https://x/y.Verifique a seção de limitações no nosso documento de desenvolvimento' } })
+    expect(m).toMatch(/não conseguiu baixar a mídia/)
+    expect(m).not.toMatch(/Limite de publicações/)
+    expect(metaMessage(400, { error: { code: 4, message: 'Application request limit reached' } })).toMatch(/Limite de publicações/)
   })
 })

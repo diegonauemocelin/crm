@@ -18,7 +18,7 @@ import { MagazordService } from '../integracoes/magazord.service'
 import { MailService } from '../settings/mail.service'
 import { publicBranding, SettingsService } from '../settings/settings.service'
 import { type Block, type Brand, type CartContent, type CartVar, cleanBlocks, cleanImageName, collectLinks, renderEmail, cleanSocial, SOCIAL_LABEL, SOCIAL_NETWORKS, type SocialLinks, socialUrl, topColors } from './blocos'
-import { backoffMinutes, batchSize, isTemporary, isTemporaryText, MAX_TEMP_TRIES } from './limite'
+import { backoffMinutes, batchSize, isTemporary, isTemporaryText, MAX_TEMP_TRIES, wholeBaseBlocked } from './limite'
 
 export interface EmailSettings {
   /** Nome do remetente das campanhas (vazio = o do SMTP). */
@@ -418,6 +418,10 @@ export class EmailService implements OnApplicationBootstrap, OnModuleDestroy {
 
     const leads = await this.prisma.lead.findMany({ where: this.audienceWhere(user, seg.filters as LeadFilters), select: { id: true, email: true } })
     if (!leads.length) throw new BadRequestException('Nenhum lead do segmento pode receber e-mail (é preciso ter e-mail e consentimento).')
+    // Base inteira (ou quase) só o Administrador envia; os demais perfis usam listas filtradas.
+    if (!user.role.isSystem && wholeBaseBlocked(false, leads.length, await this.prisma.lead.count({ where: this.audienceWhere(user, {} as LeadFilters) }))) {
+      throw new ForbiddenException('Envio para a base de leads inteira (ou quase toda) só o Administrador pode fazer. Escolha um segmento filtrado (região, marca, revenda...).')
+    }
     await this.prisma.emailRecipient.deleteMany({ where: { campaignId: id } })
     for (let i = 0; i < leads.length; i += 1000) {
       await this.prisma.emailRecipient.createMany({ data: leads.slice(i, i + 1000).map((l) => ({ campaignId: id, leadId: l.id, email: l.email! })), skipDuplicates: true })
