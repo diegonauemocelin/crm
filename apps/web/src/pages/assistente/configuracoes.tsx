@@ -53,6 +53,8 @@ interface AiSettings {
   frete_ask_cep_text: string
   frete_source?: 'correios' | 'magazord' | 'crm'
   frete_preferidas?: string[]
+  posvenda_frete?: boolean
+  posvenda_rastreio?: boolean
   frete_origem_cep?: string
 }
 interface KeyStatus {
@@ -385,6 +387,18 @@ function SettingsForm({ part }: { part: 'respostas' | 'motor' }) {
           <Field label="Pedido do CEP">
             <Textarea rows={2} value={s.frete_ask_cep_text} onChange={(e) => set('frete_ask_cep_text', e.target.value)} disabled={!edit} />
           </Field>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Pós-venda automático</CardTitle>
+          <CardDescription>
+            Responde sozinho às mensagens do comprador depois da venda. O Mercado Livre não deixa o vendedor começar a conversa: a resposta sai quando o comprador escreve. Uma resposta automática por pedido e assunto a cada 12 horas; o resto fica para uma pessoa. No app do Mercado Livre (developers), o tópico de notificação Messages precisa estar marcado.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {toggle('posvenda_frete', 'Frete a combinar: com o CEP na mensagem, mandar as 3 opções da cotação do CRM (saindo da matriz); sem CEP, pedir o CEP')}
+          {toggle('posvenda_rastreio', 'Quando chega: achar o envio da venda nos fretes do CRM e mandar transportadora, código de rastreio e previsão')}
         </CardContent>
       </Card>
       <Card>

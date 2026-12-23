@@ -105,6 +105,10 @@ export interface AiSettings {
   frete_origem_cep: string
   /** Transportadoras preferidas na resposta de frete (cotação do CRM), na ordem; a última vaga é a mais rápida. */
   frete_preferidas: string[]
+  /** Pós-venda: responde sozinho, com as opções de frete do CRM, quando o comprador fala de frete/CEP (venda a combinar). */
+  posvenda_frete?: boolean
+  /** Pós-venda: responde sozinho com o rastreio quando o comprador pergunta quando chega. */
+  posvenda_rastreio?: boolean
   /** Avisa no celular/computador (notificação) quem pode aprovar respostas quando uma pergunta fica esperando uma pessoa. */
   alert_pending?: boolean
   /** Repete o aviso a cada X minutos enquanto a pergunta não for respondida (até 3 vezes). */
@@ -151,6 +155,8 @@ export const AI_DEFAULTS: AiSettings = {
   frete_source: 'crm',
   frete_origem_cep: '',
   frete_preferidas: ['Correios', 'J&T Express'],
+  posvenda_frete: false,
+  posvenda_rastreio: false,
   alert_pending: true,
   alert_repeat_minutes: 30,
   frete_ask_cep_text: 'Para calcular o frete, por favor nos informe o seu CEP aqui nas perguntas que respondemos com as opções de envio e os prazos. Obrigado!',

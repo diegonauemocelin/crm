@@ -210,6 +210,8 @@ class AiSettingsDto {
   @IsOptional() @IsIn(['correios', 'magazord', 'crm']) frete_source?: 'correios' | 'magazord' | 'crm'
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'CEP de origem: 8 números ou vazio.' }) frete_origem_cep?: string
   @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) @MaxLength(60, { each: true }) frete_preferidas?: string[]
+  @IsOptional() @IsBoolean() posvenda_frete?: boolean
+  @IsOptional() @IsBoolean() posvenda_rastreio?: boolean
   @IsOptional() @IsBoolean() alert_pending?: boolean
   @IsOptional() @Type(() => Number) @IsInt() @Min(10) @Max(240) alert_repeat_minutes?: number
 }
