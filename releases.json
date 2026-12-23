@@ -2,6 +2,57 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.65",
+      "date": "2026-12-23",
+      "title": "Landing pages modernas, modelos de e-mail, pós-venda automático e frete do CRM no Assistente ML",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Landing pages: novo estilo Moderno (Tema › Estilo), com blocos novos de linhas com fotos grandes, lojas com mapa de satélite e \"Como chegar\", e faixa-cartaz. Novo modelo pronto \"Moderno · Multimarcas\" com as fotos reais da Usaparts."
+        },
+        {
+          "type": "novo",
+          "text": "E-mail marketing: 10 modelos prontos nas cores e com o logo da empresa (destaque de produto, vitrine por marca e por linha, oferta, newsletter, dica técnica, reativação, pós-venda, aviso e carrinho abandonado). O modelo é escolhido logo ao criar a campanha."
+        },
+        {
+          "type": "novo",
+          "text": "Assistente ML: pós-venda automático (ligar em Configurações). Quando o comprador fala de frete com o CEP, recebe as 3 opções da cotação do CRM saindo da matriz; sem CEP, o pedido do CEP. Quando pergunta quando chega, recebe a transportadora, o código de rastreio e a previsão do envio no CRM."
+        },
+        {
+          "type": "melhoria",
+          "text": "Assistente ML: perguntas de frete respondidas só pela cotação do CRM, saindo da matriz, com as transportadoras preferidas (Correios e J&T Express) e a mais rápida, com o valor cobrado do cliente e o peso e as medidas da Magazord."
+        },
+        {
+          "type": "novo",
+          "text": "Postagens: repetir a postagem em outros dias, escolhendo os dias ou toda semana (ex.: Stories recorrentes). Se já aprovada, as cópias saem agendadas."
+        },
+        {
+          "type": "seguranca",
+          "text": "E-mail marketing: envio para a base de leads inteira (ou quase toda) só pelo Administrador; os demais perfis enviam para segmentos filtrados."
+        },
+        {
+          "type": "seguranca",
+          "text": "Atualização de um componente interno (es-toolkit) por um alerta de segurança publicado hoje."
+        },
+        {
+          "type": "correcao",
+          "text": "Painel do Assistente ML voltou a abrir (perguntas que viraram venda, produtos mais perguntados e tempos de resposta)."
+        },
+        {
+          "type": "correcao",
+          "text": "Postagens: salvar uma postagem com erro não tira mais a aprovação (o \"Tentar de novo\" continua disponível) e o erro mostra a causa real (mídia que a Meta não baixou) em vez de \"limite de publicações\"."
+        },
+        {
+          "type": "melhoria",
+          "text": "SEO Marketplace: filtro \"Só ativos\", já escolhido ao abrir."
+        },
+        {
+          "type": "melhoria",
+          "text": "Público da Meta: número de pessoas com separador de milhar e ajuda da Meta Ads com a permissão ads_management."
+        }
+      ]
+    },
+    {
       "version": "3.1.64",
       "date": "2026-12-22",
       "title": "Margem alvo na precificação, público da Meta automático e importação de tabelas no Compras",
