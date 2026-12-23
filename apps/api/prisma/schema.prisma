@@ -2855,6 +2855,10 @@ model SocialPost {
   approvedByName String?
   approvedAt     DateTime?
   publishedAt    DateTime?
+  /// Também enviar pelo WhatsApp na hora da postagem: { numberId, groups: [{ jid, name }] }.
+  whatsapp       Json?
+  /// Envio do WhatsApp já criado (WhatsappBroadcast), para não mandar duas vezes.
+  whatsappSendId String?   @db.Uuid
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -5181,4 +5185,60 @@ model CorreiosLabel {
   @@index([tenantId, nfeKey])
   @@index([tenantId, createdAt])
   @@map("correios_labels")
+}
+
+// ───────────────────────────── Envio programado para grupos do WhatsApp ─────────────────────────────
+
+/// Material programado para grupos do WhatsApp de um número (Marketing › Grupos do WhatsApp, ou a partir de uma postagem).
+model WhatsappBroadcast {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  numberId      String    @db.Uuid
+  name          String
+  text          String    @default("")
+  /// Arquivos (FileAsset) na ordem de envio; o texto vai na legenda do primeiro (ou sozinho, sem arquivo).
+  files         Json      @default("[]")
+  /// Grupos escolhidos [{ jid, name }].
+  groups        Json      @default("[]")
+  /// Dias e horas de envio (um ou vários, quando repete).
+  runs          DateTime[] @default([])
+  /// Próximo envio (null = nenhum pela frente).
+  nextRunAt     DateTime?
+  /// Intervalo aleatório entre um grupo e outro, em minutos.
+  gapMin        Int       @default(2)
+  gapMax        Int       @default(10)
+  /// ATIVO, PAUSADO, CONCLUIDO ou CANCELADO
+  status        String    @default("ATIVO")
+  postId        String?   @db.Uuid
+  createdById   String?   @db.Uuid
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sends WhatsappBroadcastSend[]
+
+  @@index([tenantId, createdAt])
+  @@index([status, nextRunAt])
+  @@map("whatsapp_broadcasts")
+}
+
+/// Um envio para um grupo (por data do programado): aguardando, enviado ou com falha.
+model WhatsappBroadcastSend {
+  id          String            @id @default(uuid()) @db.Uuid
+  tenantId    String            @db.Uuid
+  broadcastId String            @db.Uuid
+  broadcast   WhatsappBroadcast @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+  runAt       DateTime
+  jid         String
+  name        String?
+  /// AGUARDANDO, ENVIADO, FALHOU ou CANCELADO
+  status      String            @default("AGUARDANDO")
+  dueAt       DateTime
+  sentAt      DateTime?
+  error       String?
+  attempts    Int               @default(0)
+
+  @@index([status, dueAt])
+  @@index([broadcastId, runAt])
+  @@map("whatsapp_broadcast_sends")
 }

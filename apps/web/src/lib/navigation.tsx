@@ -168,6 +168,7 @@ export const NAVIGATION: NavGroup[] = [
       { title: 'Landing pages', to: '/landing-pages', icon: LayoutTemplateIcon, module: 'email_marketing' },
       { title: 'Fidelidade', to: '/fidelidade', icon: AwardIcon, module: 'fidelidade' },
       { title: 'Postagens', to: '/postagens', icon: CalendarClockIcon, module: 'postagens' },
+      { title: 'Grupos do WhatsApp', to: '/marketing/grupos-whatsapp', icon: UsersRoundIcon, module: 'whatsapp_grupos' },
       { title: 'Web Push', to: '/web-push', icon: BellRingIcon, module: 'web_push' },
       { title: 'App da loja', to: '/marketing/app-da-loja', icon: SmartphoneIcon, module: 'app_loja' },
       { title: 'Automações', to: '/automacoes', icon: BotIcon, module: 'automacoes' },

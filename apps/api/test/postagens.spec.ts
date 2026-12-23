@@ -21,7 +21,9 @@ describe('postagens: regras', () => {
     expect(c.mediaIds).toEqual([U1])
     expect(c.title).toBe('Filtros Komatsu em estoque #filtros')
     expect(missingForApproval(c, [img(U1)])).toEqual([])
-    expect(missingForApproval({ ...c, accountIds: [], networks: [] }, [])).toEqual(expect.arrayContaining(['Escolha em quais contas publicar.', 'Escolha a imagem ou o vídeo.']))
+    expect(missingForApproval({ ...c, accountIds: [], networks: [] }, [])).toEqual(expect.arrayContaining(['Escolha em quais contas publicar (ou os grupos do WhatsApp).', 'Escolha a imagem ou o vídeo.']))
+    // Só para grupos do WhatsApp: não pede conta da Meta.
+    expect(missingForApproval({ ...c, accountIds: [], networks: [], whatsappGroups: 2 }, [])).not.toContain('Escolha em quais contas publicar (ou os grupos do WhatsApp).')
   })
 
   it('formatos: Reels só com vídeo, Stories com uma mídia, feed do Instagram entre 4:5 e 1,91:1', () => {

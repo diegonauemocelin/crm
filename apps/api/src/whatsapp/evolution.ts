@@ -328,6 +328,24 @@ export class EvolutionClient {
     return typeof r?.subject === 'string' && r.subject.trim() ? r.subject.trim().slice(0, 120) : null
   }
 
+  /**
+   * Grupos de que o número participa (rota fetchAllGroups da Evolution, sem os participantes). Só o identificador
+   * (@g.us), o nome, o tamanho e se só administradores mandam mensagem (announce).
+   */
+  async groups(instanceName: string) {
+    const r = await this.call<unknown>('GET', `/group/fetchAllGroups/${encodeURIComponent(instanceName)}?getParticipants=false`, undefined, 60_000)
+    return (Array.isArray(r) ? (r as Record<string, unknown>[]) : [])
+      .map((g) => {
+        const jid = typeof g.id === 'string' && /^[\d-]{5,40}@g\.us$/.test(g.id) ? g.id : null
+        if (!jid) return null
+        const name = typeof g.subject === 'string' && g.subject.trim() ? g.subject.trim().slice(0, 120) : null
+        const size = typeof g.size === 'number' && Number.isFinite(g.size) ? g.size : null
+        return { jid, name, size, adminsOnly: g.announce === true, community: g.isCommunity === true }
+      })
+      .filter((x): x is NonNullable<typeof x> => !!x && !x.community)
+      .slice(0, 2000)
+  }
+
   /** Participantes do grupo: identificador (telefone ou @lid) e o telefone, quando o WhatsApp informa. */
   async groupParticipants(instanceName: string, groupJid: string) {
     const r = await this.call<{ participants?: unknown }>('GET', `/group/participants/${encodeURIComponent(instanceName)}?groupJid=${encodeURIComponent(groupJid)}`, undefined, 10_000)
