@@ -99,9 +99,12 @@ export interface AiSettings {
   frete_ask_cep: boolean
   frete_ask_cep_text: string
   /** De onde vem o frete: contrato dos Correios (peso e medidas do anúncio) ou simulação da Magazord. */
-  frete_source: 'correios' | 'magazord'
+  /** correios (contrato), magazord (simulação da loja) ou crm (tabelas das transportadoras em Logística e Fretes, saindo da matriz). */
+  frete_source: 'correios' | 'magazord' | 'crm'
   /** CEP de onde sai o envio (vazio: o da matriz). */
   frete_origem_cep: string
+  /** Transportadoras preferidas na resposta de frete (cotação do CRM), na ordem; a última vaga é a mais rápida. */
+  frete_preferidas: string[]
   /** Avisa no celular/computador (notificação) quem pode aprovar respostas quando uma pergunta fica esperando uma pessoa. */
   alert_pending?: boolean
   /** Repete o aviso a cada X minutos enquanto a pergunta não for respondida (até 3 vezes). */
@@ -145,8 +148,9 @@ export const AI_DEFAULTS: AiSettings = {
   frete_intro: 'Para o CEP {cep}, as opções de envio são:',
   frete_outro: 'Valores para 1 unidade, sujeitos a confirmação no fechamento da compra. Qualquer dúvida, estamos à disposição!',
   frete_ask_cep: true,
-  frete_source: 'correios',
+  frete_source: 'crm',
   frete_origem_cep: '',
+  frete_preferidas: ['Correios', 'J&T Express'],
   alert_pending: true,
   alert_repeat_minutes: 30,
   frete_ask_cep_text: 'Para calcular o frete, por favor nos informe o seu CEP aqui nas perguntas que respondemos com as opções de envio e os prazos. Obrigado!',

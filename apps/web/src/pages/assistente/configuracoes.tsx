@@ -51,7 +51,8 @@ interface AiSettings {
   frete_outro: string
   frete_ask_cep: boolean
   frete_ask_cep_text: string
-  frete_source?: 'correios' | 'magazord'
+  frete_source?: 'correios' | 'magazord' | 'crm'
+  frete_preferidas?: string[]
   frete_origem_cep?: string
 }
 interface KeyStatus {
@@ -365,27 +366,15 @@ function SettingsForm({ part }: { part: 'respostas' | 'motor' }) {
         <CardHeader>
           <CardTitle className="text-base">Frete nas perguntas</CardTitle>
           <CardDescription>
-            Pergunta de frete com CEP é respondida com as opções de envio e os prazos. Pelos Correios: contrato da empresa (ligado em Logística e Fretes › Filiais › Cotação online), com o peso e as medidas da embalagem do
-            anúncio e o preço como valor declarado (PAC, SEDEX...). Pela Magazord: a simulação de frete da loja (o SKU do anúncio precisa ser o mesmo da Magazord).
+            Pergunta de frete com CEP é respondida com até 3 opções da cotação do CRM (Logística e Fretes), saindo da matriz: tabelas das transportadoras e cotações online (Correios, J&amp;T...). O peso e as medidas
+            vêm do cadastro da Magazord pelo SKU do anúncio (sem eles, a embalagem do anúncio), o preço do anúncio é o valor da nota e o valor respondido é o cobrado do cliente (campanhas de frete).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {toggle('frete_enabled', 'Calcular o frete e responder')}
-          <Field label="Calcular por">
-            <div className="flex flex-wrap gap-4 text-sm">
-              <label className="flex items-center gap-2">
-                <input type="radio" name="frete-source" checked={(s.frete_source ?? 'correios') === 'correios'} onChange={() => set('frete_source', 'correios')} disabled={!edit} /> Correios (contrato)
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="radio" name="frete-source" checked={s.frete_source === 'magazord'} onChange={() => set('frete_source', 'magazord')} disabled={!edit} /> Magazord
-              </label>
-            </div>
+          <Field label="Transportadoras preferidas (na ordem)" hint="Separe por vírgula. Cada uma entra com a opção mais barata dela; as vagas que sobram (até 3) vão para as mais rápidas entre as outras.">
+            <Input key={(s.frete_preferidas ?? []).join('|')} defaultValue={(s.frete_preferidas ?? ['Correios', 'J&T Express']).join(', ')} onBlur={(e) => set('frete_preferidas', e.target.value.split(',').map((x) => x.trim().slice(0, 60)).filter(Boolean).slice(0, 5))} disabled={!edit} />
           </Field>
-          {(s.frete_source ?? 'correios') === 'correios' && (
-            <Field label="CEP de origem do envio" hint="Vazio: o CEP da matriz (Cadastros › Unidades).">
-              <Input inputMode="numeric" maxLength={9} placeholder="Ex.: 89874-000" value={s.frete_origem_cep ? s.frete_origem_cep.replace(/^(\d{5})(\d)/, '$1-$2') : ''} onChange={(e) => set('frete_origem_cep', e.target.value.replace(/\D/g, '').slice(0, 8))} disabled={!edit} />
-            </Field>
-          )}
           <Field label="Começo da resposta" hint="{cep} vira o CEP do cliente.">
             <Input value={s.frete_intro} onChange={(e) => set('frete_intro', e.target.value)} disabled={!edit} />
           </Field>

@@ -4,13 +4,14 @@
  */
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import type { AssistAttempt, AssistItem, AssistQuestion, Prisma } from '../generated/prisma/client'
+import { CotacaoService } from '../fretes/cotacao.service'
 import { IntegracoesService } from '../fretes/integracoes.service'
 import { MagazordService } from '../integracoes/magazord.service'
 import { type Actor, AssistService, SYSTEM } from './assist.service'
 import { AssistMlService, type MlQuestionApi } from './assist-ml.service'
 import { AssistKnowledgeService } from './conhecimento.service'
 import { type AiSettings, FINAL_STATUSES, ML_ANSWER_LIMIT, REASONS } from './constantes'
-import { buildAnswer, classifyQuestion, correiosOptionName, type FreightOption, packageFromAttributes, packageFromDimensions, parseFreightOptions } from './frete'
+import { buildAnswer, classifyQuestion, correiosOptionName, crmFreightOptions, DEFAULT_PREFERRED, type FreightOption, freightModel, freightSourceLabel, packageFromAttributes, packageFromDimensions, parseFreightOptions } from './frete'
 import { AiError, type AiResult, type AssistContext, type CtxIds, generateAnswer } from './ia'
 import { type Complement, titleComplements } from './venda-adicional'
 import { codeKey, extractCodes, greetingFor, itemCodes, norm, normCode, questionSimilarity, searchTokens } from './texto'
@@ -32,6 +33,7 @@ export class AssistPipelineService {
     private readonly magazord: MagazordService,
     private readonly fretes: IntegracoesService,
     private readonly alerts?: AssistAlertService,
+    private readonly cotacao?: CotacaoService,
   ) {}
 
   private get prisma() {
@@ -204,28 +206,42 @@ export class AssistPipelineService {
     return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
   }
 
-  // ---------- Frete (Correios ou Magazord) ----------
+  // ---------- Frete (cotação do CRM) ----------
 
   /**
    * Cotação para o anúncio e o CEP. Correios: contrato da empresa (Logística e Fretes › Filiais), com o peso e as medidas da
    * embalagem do anúncio e o preço como valor declarado; PAC, SEDEX... Magazord: SKU do anúncio → simulação de frete.
    */
   async quoteFreight(tenantId: string, item: AssistItem | null, cep: string, settings: AiSettings): Promise<{ options: FreightOption[]; raw: unknown; source: string }> {
-    if (settings.frete_source === 'correios') {
-      if (!item) throw new Error('Pergunta sem anúncio: não dá para pegar o peso e as medidas.')
+    return this.quoteFreightCrm(tenantId, item, cep, settings.frete_preferidas ?? DEFAULT_PREFERRED)
+  }
+
+  /**
+   * Cotação do CRM (Logística e Fretes): tabelas das transportadoras saindo da matriz para o CEP, 1 unidade do anúncio
+   * (peso e medidas do cadastro da Magazord pelo SKU; sem eles, a embalagem do anúncio) e o preço como valor da nota.
+   * Entram as tabelas e as cotações online (Correios, J&T...). O valor da resposta é o cobrado do cliente (campanhas de
+   * frete). Até 3 opções: as transportadoras preferidas, na ordem, e a mais rápida entre as outras.
+   */
+  private async quoteFreightCrm(tenantId: string, item: AssistItem | null, cep: string, preferred: string[]): Promise<{ options: FreightOption[]; raw: unknown; source: string }> {
+    if (!this.cotacao) throw new Error('Cotação do CRM indisponível.')
+    if (!item) throw new Error('Pergunta sem anúncio: não dá para pegar o peso e as medidas.')
+    const unit = await this.prisma.unit.findFirst({ where: { tenantId, zip: { not: null } }, orderBy: [{ isHeadquarters: 'desc' }, { createdAt: 'asc' }], select: { id: true } })
+    if (!unit) throw new Error('Cadastre a matriz com CEP (Cadastros › Unidades).')
+    const sku = item.sellerSku?.trim()
+    const prod = sku ? await this.prisma.storeProduct.findFirst({ where: { tenantId, active: true, code: { equals: sku, mode: 'insensitive' } }, select: { weightKg: true, heightCm: true, widthCm: true, lengthCm: true } }) : null
+    const n = (v: unknown) => (v === null || v === undefined ? null : Number(v) > 0 ? Number(v) : null)
+    let weight = n(prod?.weightKg)
+    let dims = weight !== null && n(prod?.lengthCm) && n(prod?.widthCm) && n(prod?.heightCm) ? { length: n(prod?.lengthCm)!, width: n(prod?.widthCm)!, height: n(prod?.heightCm)! } : null
+    if (weight === null) {
       const pkg =
         packageFromAttributes(item.attributes) ??
         packageFromDimensions((await this.ml.get<{ shipping?: { dimensions?: string | null } }>(tenantId, `/items/${item.id}`, { attributes: 'shipping' }).catch(() => null))?.shipping?.dimensions)
-      if (!pkg) throw new Error('O anúncio não tem o peso da embalagem (atributo de peso do pacote no Mercado Livre).')
-      const from = settings.frete_origem_cep || (await this.prisma.unit.findFirst({ where: { tenantId, zip: { not: null } }, orderBy: [{ isHeadquarters: 'desc' }, { createdAt: 'asc' }], select: { zip: true } }))?.zip
-      if (!from) throw new Error('Informe o CEP de origem do envio nas configurações do assistente (ou o CEP da matriz em Cadastros).')
-      const quotes = await this.fretes.correiosQuote(tenantId, from, cep, { ...pkg, value: num(item.price) ?? 0 })
-      const options = quotes.filter((q) => q.price !== null && !q.error).map((q) => ({ name: correiosOptionName(q.service), price: q.price!, days: q.deadlineDays })).sort((a, b) => a.price - b.price)
-      return { options, raw: quotes, source: 'Correios' }
+      if (!pkg) throw new Error('Produto sem peso no cadastro da Magazord (pelo SKU do anúncio) e no anúncio do Mercado Livre.')
+      weight = pkg.weightKg
+      dims = { length: pkg.lengthCm, width: pkg.widthCm, height: pkg.heightCm }
     }
-    if (!item?.sellerSku) throw new Error('O anúncio não tem SKU do vendedor para achar o produto na Magazord.')
-    const raw = await this.magazord.simulateFreight(tenantId, cep, [{ sku: item.sellerSku, quantity: 1, price: num(item.price) ?? 0 }])
-    return { options: parseFreightOptions(raw), raw, source: 'Magazord' }
+    const results = await this.cotacao.fullResults(tenantId, { unitId: unit.id, destZip: cep, cargoValue: num(item.price) ?? 0, weight, dims })
+    return { options: crmFreightOptions(results, preferred), raw: results.map((r) => ({ carrier: r.carrierName, status: r.status, total: r.total, cliente: r.campaign?.customerPrice ?? null, prazo: r.deadlineDays })), source: 'Cotação do CRM' }
   }
 
   // ---------- Entrada de perguntas (webhook e leitura periódica) ----------
@@ -387,8 +403,8 @@ export class AssistPipelineService {
         }
         if (freight.kind === 'frete') {
           freightResult = freightCtx
-            ? baseResult({ decision: 'responder', confidence: 0.95, answer: `${greeting}\n${buildAnswer({ intro: settings.frete_intro, outro: settings.frete_outro }, freight.cep, freightOptions!)}`, reason_explanation: `Frete calculado (${settings.frete_source === 'correios' ? 'Correios' : 'Magazord'}) para o CEP ${freight.cep}.`, found_info: freightOptions!.map((o) => `${o.name}: R$ ${o.price}`) })
-            : baseResult({ decision: 'encaminhar', pending_reason: 'G', reason_explanation: `Pergunta de frete, mas ${settings.frete_source === 'correios' ? 'os Correios não calcularam' : 'a Magazord não calculou'} o frete para este CEP e produto.`, missing_info: ['Frete para o CEP'], suggested_routing: 'Atendente informar o frete.' })
+            ? baseResult({ decision: 'responder', confidence: 0.95, answer: `${greeting}\n${buildAnswer({ intro: settings.frete_intro, outro: settings.frete_outro }, freight.cep, freightOptions!)}`, reason_explanation: `Frete calculado (${freightSourceLabel(settings.frete_source)}) para o CEP ${freight.cep}.`, found_info: freightOptions!.map((o) => `${o.name}: R$ ${o.price}`) })
+            : baseResult({ decision: 'encaminhar', pending_reason: 'G', reason_explanation: `Pergunta de frete, mas a ${freightSourceLabel(settings.frete_source)} não calculou o frete para este CEP e produto.`, missing_info: ['Frete para o CEP'], suggested_routing: 'Atendente informar o frete.' })
         }
       } else if (freight?.kind === 'frete_sem_cep' && settings.frete_ask_cep) {
         freightResult = baseResult({ decision: 'solicitar_info', pending_reason: 'B', confidence: 0.95, answer: `${greeting}\n${settings.frete_ask_cep_text}`, reason_explanation: 'Pergunta de frete sem CEP: pedido o CEP ao cliente.', missing_info: ['CEP de entrega'] })
@@ -398,7 +414,7 @@ export class AssistPipelineService {
       await this.assist.addEvent(tenantId, q.id, 'analise_ia', { actor, note: `Consulta: ${knowledge.length} conhecimento(s), ${context.aplicacoes.length} aplicação(ões), ${context.anuncios_complementares.length} complementar(es).` })
 
       let gen: { result: AiResult; model: string }
-      if (freightResult) gen = { result: freightResult, model: settings.frete_source === 'correios' ? 'frete-correios' : 'frete-magazord' }
+      if (freightResult) gen = { result: freightResult, model: freightModel(settings.frete_source) }
       else {
         try {
           gen = await generateAnswer({ settings, context, question: q.text, greeting, ctxIds, keys: { claude: await this.assist.apiKey(tenantId, 'claude'), gemini: await this.assist.apiKey(tenantId, 'gemini') } })
@@ -443,7 +459,7 @@ export class AssistPipelineService {
         where: { id: q.id },
         data: { brand: r.detected_brand || q.brand, model: r.detected_model || q.model, partCode: r.detected_part_code || q.partCode, purchaseIntent: r.purchase_intent, confidence: r.confidence },
       })
-      await this.assist.addEvent(tenantId, q.id, 'resposta_preparada', { actor, note: `${gen.model === 'frete-magazord' ? 'Frete' : 'IA'}: ${r.decision} (confiança ${Math.round(r.confidence * 100)}%). ${r.reason_explanation}`, data: { attempt_id: attempt.id } })
+      await this.assist.addEvent(tenantId, q.id, 'resposta_preparada', { actor, note: `${gen.model.startsWith('frete-') ? 'Frete' : 'IA'}: ${r.decision} (confiança ${Math.round(r.confidence * 100)}%). ${r.reason_explanation}`, data: { attempt_id: attempt.id } })
 
       const active = await this.ml.active(tenantId)
       const autoOn = settings.auto_reply && active
@@ -544,7 +560,7 @@ export class AssistPipelineService {
     if (a.kind !== 'solicitar_info' && humanValidated) {
       const who = actor ?? { id: a.authorId ?? a.reviewedById, name: a.authorName ?? a.reviewedByName }
       await this.safeLearn(tenantId, q.id, a.text, a.origin === 'atendente' ? 'manual' : 'aprovada', who)
-    } else if (a.kind !== 'solicitar_info' && a.origin === 'ia' && !model.startsWith('sem-ia') && model !== 'frete-magazord') {
+    } else if (a.kind !== 'solicitar_info' && a.origin === 'ia' && !model.startsWith('sem-ia') && !model.startsWith('frete-')) {
       await this.safeLearn(tenantId, q.id, a.text, 'ia')
     }
   }
@@ -662,7 +678,7 @@ export class AssistPipelineService {
     const { context, knowledge, ctxIds } = await this.buildContext(tenantId, question, item, settings, freightCtx)
     let gen: { result: AiResult; model: string }
     if (freight?.kind === 'frete' && freightCtx) {
-      gen = { result: baseResult({ decision: 'responder', confidence: 0.95, answer: `${greeting}\n${buildAnswer({ intro: settings.frete_intro, outro: settings.frete_outro }, freight.cep!, freightCtx.opcoes.map((o) => ({ name: o.nome, price: o.valor, days: o.prazo_dias_uteis })))}`, reason_explanation: `Frete calculado (${settings.frete_source === 'correios' ? 'Correios' : 'Magazord'}).` }), model: settings.frete_source === 'correios' ? 'frete-correios' : 'frete-magazord' }
+      gen = { result: baseResult({ decision: 'responder', confidence: 0.95, answer: `${greeting}\n${buildAnswer({ intro: settings.frete_intro, outro: settings.frete_outro }, freight.cep!, freightCtx.opcoes.map((o) => ({ name: o.nome, price: o.valor, days: o.prazo_dias_uteis })))}`, reason_explanation: `Frete calculado (${freightSourceLabel(settings.frete_source)}).` }), model: freightModel(settings.frete_source) }
     } else if (freight?.kind === 'frete_sem_cep' && settings.frete_ask_cep) {
       gen = { result: baseResult({ decision: 'solicitar_info', pending_reason: 'B', confidence: 0.95, answer: `${greeting}\n${settings.frete_ask_cep_text}`, reason_explanation: 'Pergunta de frete sem CEP: pedido o CEP ao cliente.' }), model: 'frete-magazord' }
     } else {
