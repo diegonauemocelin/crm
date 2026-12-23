@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircleIcon, CalendarDaysIcon, CalendarRangeIcon, CheckIcon, ClapperboardIcon, PencilIcon, ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PlusIcon, PlugZapIcon, PrinterIcon, SendIcon, SparklesIcon, Trash2Icon, UndoIcon } from 'lucide-react'
+import { AlertCircleIcon, CalendarDaysIcon, CalendarRangeIcon, CheckIcon, ClapperboardIcon, PencilIcon, ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PlusIcon, PlugZapIcon, PrinterIcon, Repeat2Icon, SendIcon, SparklesIcon, Trash2Icon, UndoIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -401,6 +401,7 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
   })
   const [note, setNote] = useState('')
   const [rejecting, setRejecting] = useState(false)
+  const [repeating, setRepeating] = useState(false)
   const [topic, setTopic] = useState('')
   const [keywords, setKeywords] = useState('')
   const [reels, setReels] = useState(false)
@@ -607,6 +608,11 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
                   <UndoIcon /> {status === 'APROVADO' ? 'Cancelar agendamento' : 'Devolver'}
                 </Button>
               )}
+              {postId && can('postagens', 'create') && (
+                <Button variant="outline" onClick={() => setRepeating(true)} disabled={busy} title="Cria cópias desta postagem em outros dias (ex.: Stories que se repetem)">
+                  <Repeat2Icon /> Repetir em outros dias
+                </Button>
+              )}
               {postId && can('postagens', 'delete') && status !== 'PUBLICANDO' && (
                 <Button variant="ghost" className="ml-auto text-destructive" onClick={async () => (await confirm({ title: 'Apagar esta postagem?', description: status === 'PUBLICADO' ? 'Sai do CRM; a publicação continua no Instagram/Facebook.' : 'Não dá para desfazer.', confirmLabel: 'Apagar' })) && remove.mutate()} disabled={busy}>
                   <Trash2Icon /> Apagar
@@ -615,8 +621,100 @@ function PostSheet({ id, date, config, onClose, onChanged }: { id: string | null
             </div>
           </div>
         )}
+        {postId && <RepeatDialog open={repeating} postId={postId} time={f.scheduledAt.slice(11, 16)} approved={!!post?.approvedAt && !post.preApproved && status !== 'EM_APROVACAO' && status !== 'RASCUNHO'} onClose={() => setRepeating(false)} onDone={onChanged} />}
       </SheetContent>
     </Sheet>
+  )
+}
+
+const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+
+/** Repetir a postagem em dias escolhidos ou toda semana (dias da semana) até uma data: uma cópia por dia. */
+function RepeatDialog({ open, postId, time, approved, onClose, onDone }: { open: boolean; postId: string; time: string; approved: boolean; onClose: () => void; onDone: () => void }) {
+  const { can } = useAuth()
+  const [mode, setMode] = useState<'dias' | 'semana'>('semana')
+  const [dates, setDates] = useState<string[]>([])
+  const [pick, setPick] = useState('')
+  const [weekdays, setWeekdays] = useState<number[]>([])
+  const [until, setUntil] = useState('')
+  const [hour, setHour] = useState(time || '09:00')
+  useEffect(() => {
+    if (open) setHour(time || '09:00')
+  }, [open, time])
+  const run = useMutation({
+    mutationFn: () => api.post<{ message: string }>(`/postagens/${postId}/repetir`, mode === 'dias' ? { dates, time: hour } : { weekdays, until, time: hour }),
+    onSuccess: (r) => {
+      toast.success(r.message)
+      onDone()
+      onClose()
+      setDates([])
+      setWeekdays([])
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const ready = mode === 'dias' ? dates.length > 0 : weekdays.length > 0 && !!until
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Repetir em outros dias</DialogTitle>
+          <DialogDescription>
+            Cria uma cópia desta postagem para cada dia, com o mesmo texto, mídias e contas.{' '}
+            {approved ? (can('postagens', 'edit') ? 'Como ela já está aprovada, as cópias saem agendadas.' : 'As cópias vão para aprovação.') : 'As cópias ficam em rascunho, como esta.'}
+          </DialogDescription>
+        </DialogHeader>
+        <Tabs value={mode} onValueChange={(v) => setMode(v as typeof mode)}>
+          <TabsList>
+            <TabsTrigger value="semana">Toda semana</TabsTrigger>
+            <TabsTrigger value="dias">Escolher dias</TabsTrigger>
+          </TabsList>
+          <TabsContent value="semana" className="space-y-3 pt-2">
+            <div className="flex flex-wrap gap-2">
+              {WEEKDAYS.map((w, i) => (
+                <label key={w} className={cn('flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm', weekdays.includes(i) && 'border-primary bg-primary/10')}>
+                  <Checkbox checked={weekdays.includes(i)} onCheckedChange={(c) => setWeekdays(c ? [...weekdays, i].sort() : weekdays.filter((x) => x !== i))} /> {w}
+                </label>
+              ))}
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="rep-until">Até</Label>
+              <Input id="rep-until" type="date" value={until} onChange={(e) => setUntil(e.target.value)} className="w-44" />
+            </div>
+          </TabsContent>
+          <TabsContent value="dias" className="space-y-3 pt-2">
+            <div className="flex gap-2">
+              <Input type="date" aria-label="Dia" value={pick} onChange={(e) => setPick(e.target.value)} className="w-44" />
+              <Button type="button" variant="outline" onClick={() => (pick && !dates.includes(pick) && setDates([...dates, pick].sort()), setPick(''))} disabled={!pick}>
+                <PlusIcon /> Adicionar
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {dates.map((d) => (
+                <Badge key={d} variant="secondary" className="gap-1">
+                  {d.slice(8, 10)}/{d.slice(5, 7)}/{d.slice(0, 4)}
+                  <button type="button" aria-label={`Tirar ${d}`} onClick={() => setDates(dates.filter((x) => x !== d))}>
+                    ×
+                  </button>
+                </Badge>
+              ))}
+              {!dates.length && <p className="text-xs text-muted-foreground">Nenhum dia escolhido.</p>}
+            </div>
+          </TabsContent>
+        </Tabs>
+        <div className="space-y-1">
+          <Label htmlFor="rep-hour">Horário</Label>
+          <Input id="rep-hour" type="time" value={hour} onChange={(e) => setHour(e.target.value)} className="w-32" />
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={() => run.mutate()} disabled={!ready || !hour || run.isPending}>
+            {run.isPending ? <Loader2Icon className="animate-spin" /> : <Repeat2Icon />} Criar cópias
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

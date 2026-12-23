@@ -432,3 +432,27 @@ export function groupTotals<T extends MetricRow & { group: string }>(rows: T[]) 
   }
   return [...out.values()].map((g) => ({ ...g, engagement: engagementRate(g) })).sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0))
 }
+
+// ---------- Repetir a postagem em outros dias ----------
+
+/** Máximo de cópias de uma vez. */
+export const REPEAT_MAX = 60
+
+/**
+ * Datas (AAAA-MM-DD) da repetição: os dias escolhidos e/ou os dias da semana (0 = domingo) de `from` até `until`,
+ * sem repetir e sem o dia da própria postagem; só hoje em diante. Até REPEAT_MAX.
+ */
+export function repeatDates(d: { dates?: string[]; weekdays?: number[]; until?: string | null; from: string; skip?: string | null; today: string }): string[] {
+  const ok = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T12:00:00Z`))
+  const out = new Set<string>()
+  for (const s of d.dates ?? []) if (ok(s)) out.add(s)
+  const wd = new Set((d.weekdays ?? []).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))
+  if (wd.size && ok(d.until) && ok(d.from)) {
+    const end = Date.parse(`${d.until}T12:00:00Z`)
+    for (let t = Date.parse(`${d.from}T12:00:00Z`), i = 0; t <= end && i < 400; t += 86_400_000, i++) {
+      const day = new Date(t)
+      if (wd.has(day.getUTCDay())) out.add(day.toISOString().slice(0, 10))
+    }
+  }
+  return [...out].filter((s) => s >= d.today && s !== d.skip).sort().slice(0, REPEAT_MAX)
+}

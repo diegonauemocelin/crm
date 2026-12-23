@@ -35,6 +35,7 @@ import {
   IMAGE_MAX_BYTES,
   imagePrompt,
   jpegSize,
+  repeatDates,
   type MediaInfo,
   missingForApproval,
   networksOf,
@@ -649,6 +650,52 @@ export class PostagensService implements OnApplicationBootstrap, OnModuleDestroy
     await this.prisma.socialPost.update({ where: { id }, data: { status: 'RASCUNHO', reviewNote: note.trim().slice(0, 500) || null, approvedById: null, approvedByName: null, approvedAt: null } })
     await this.audit.byUser(user, ctx, 'postagens.devolvida', 'social_post', id, { titulo: p.title, motivo: note.slice(0, 200) })
     return { ok: true, message: p.status === 'APROVADO' ? 'Agendamento cancelado: a postagem voltou para rascunho.' : 'Devolvida para ajustes.' }
+  }
+
+  /**
+   * Repete a postagem em outros dias (Stories recorrentes, por exemplo): uma cópia por data, no mesmo horário (ou no
+   * informado), com o mesmo texto, mídias e contas. Aprovada (e quem repete pode aprovar): as cópias já saem
+   * agendadas; aprovada por outra pessoa, as cópias vão para aprovação; sem aprovação, viram rascunho.
+   */
+  async repeat(user: AuthUser, id: string, d: { dates?: string[]; weekdays?: number[]; until?: string | null; time?: string | null }, ctx: RequestCtx) {
+    this.assertCan(user, 'create')
+    const p = await this.load(user, id)
+    const sp = (dt: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(dt).replace(', ', 'T')
+    const now = sp(new Date())
+    const own = p.scheduledAt ? sp(p.scheduledAt) : null
+    const time = typeof d.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(d.time) ? d.time : (own?.slice(11, 16) ?? '09:00')
+    const dates = repeatDates({ dates: d.dates, weekdays: d.weekdays, until: d.until, from: now.slice(0, 10), skip: own?.slice(0, 10) ?? null, today: now.slice(0, 10) }).filter((day) => `${day}T${time}` > now)
+    if (!dates.length) throw new BadRequestException('Escolha pelo menos um dia (de hoje em diante, num horário que ainda não passou).')
+    const approved = !!p.approvedAt && !p.preApproved && ['APROVADO', 'PUBLICANDO', 'PUBLICADO', 'ERRO'].includes(p.status)
+    const approver = can(user.permissions, user.role.isSystem, 'postagens', 'edit')
+    const status = approved ? (approver ? 'APROVADO' : 'EM_APROVACAO') : 'RASCUNHO'
+    const at = new Date().toISOString()
+    await this.prisma.socialPost.createMany({
+      data: dates.map((day) => ({
+        tenantId: user.tenantId,
+        title: p.title,
+        caption: p.caption,
+        accountIds: p.accountIds,
+        networks: p.networks,
+        format: p.format,
+        mediaIds: p.mediaIds,
+        briefing: p.briefing,
+        assigneeId: p.assigneeId,
+        assigneeName: p.assigneeName,
+        preApproved: p.preApproved,
+        // Horário de Brasília (sem horário de verão).
+        scheduledAt: new Date(`${day}T${time}:00-03:00`),
+        status,
+        publicToken: randomBytes(24).toString('base64url'),
+        history: pushHistory([], { at, by: user.name, what: `repetiu a postagem de ${own ? `${own.slice(8, 10)}/${own.slice(5, 7)}` : 'outro dia'}` }) as unknown as Prisma.InputJsonValue,
+        createdById: user.id,
+        createdByName: user.name.slice(0, 120),
+        ...(status === 'APROVADO' ? { approvedById: user.id, approvedByName: user.name.slice(0, 120), approvedAt: new Date(), submittedAt: new Date() } : status === 'EM_APROVACAO' ? { submittedAt: new Date() } : p.preApproved ? { approvedById: p.approvedById, approvedByName: p.approvedByName, approvedAt: p.approvedAt } : {}),
+      })),
+    })
+    await this.audit.byUser(user, ctx, 'postagens.repetida', 'social_post', id, { titulo: p.title, dias: dates, horario: time, situacao: status })
+    const list = dates.map((x) => `${x.slice(8, 10)}/${x.slice(5, 7)}`).join(', ')
+    return { ok: true, count: dates.length, message: `${dates.length} cópia(s) às ${time} (${list}): ${status === 'APROVADO' ? 'já agendadas' : status === 'EM_APROVACAO' ? 'enviadas para aprovação' : 'em rascunho'}.` }
   }
 
   /** Publicar agora (aprovada ou com erro: tenta de novo só as redes que faltaram). */
