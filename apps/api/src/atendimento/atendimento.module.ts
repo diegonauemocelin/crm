@@ -10,6 +10,6 @@ import { PerdasController, PerdasService } from './perdas.service'
   imports: [LeadsModule],
   controllers: [PerdasController, AtendimentoController, CadastrosController],
   providers: [ServiceRecordsService, CadastrosService, ImportService, PerdasService],
-  exports: [PerdasService],
+  exports: [PerdasService, ServiceRecordsService],
 })
 export class AtendimentoModule {}
