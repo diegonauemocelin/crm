@@ -5249,3 +5249,27 @@ model WhatsappBroadcastSend {
   @@index([broadcastId, runAt])
   @@map("whatsapp_broadcast_sends")
 }
+
+/// Recompra pela loja: aviso de troca para um cliente, pela última compra de uma linha (filtros, FPS...) na Magazord.
+model RepurchaseNotice {
+  id       String    @id @default(uuid()) @db.Uuid
+  tenantId String    @db.Uuid
+  leadId   String    @db.Uuid
+  /// Linha de reposição (chave da configuração).
+  line     String
+  /// Pedido da última compra da linha (um aviso por compra).
+  orderId  String    @db.Uuid
+  lastAt   DateTime
+  item     String
+  dueAt    DateTime
+  /// PENDENTE, ENVIADO, FALHOU ou IGNORADO
+  status   String    @default("PENDENTE")
+  sentAt   DateTime?
+  numberId String?   @db.Uuid
+  error    String?
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, leadId, line, orderId])
+  @@index([tenantId, status, dueAt])
+  @@map("repurchase_notices")
+}
