@@ -22,6 +22,7 @@ import { type AgendaCategory, answersClient, applyVariables, cleanRules, contact
 import { parseCsv } from '../atendimento/planilha'
 import { answersNote, type BotOutcome, botStateOf, chooseFlow, continueFlow, flowOf, startFlow } from './fluxo'
 import { chunks, HISTORY_BATCH, HISTORY_NAME, historyConvKey, historyConvWhere, historyFloors, historyFrom, addHistoryStats, historyShape, phoneUnread, historyHours, historyIsLast, historyKnownWhere, historyName, historyNote, historyPatch, type HistoryPick, historyStale, importDays, isOldHistory, lidOwners, matchHistoryConversation, pickHistory } from './historico'
+import { addressKind, missingSecretHint, parseSecretEditEvent, PendingEdits, pendingKey, pickOriginal, secretEditSenders, secretEditStep, secretFills } from './edicao-cripto'
 import { extOf, INLINE_MEDIA_MAX_BYTES, INLINE_MIME, MEDIA_MAX_BYTES, openSecretEdit, parseCalls, parseMessage, parseReaction, parseRevision, parseSecretEdit, type ParsedSecretEdit, parseRevisionEvent, type ParsedMessage, UNKNOWN_TEXT, UNREADABLE_TEXT, unknownKeys, type ParsedRevision, phoneFromDigits, phoneLabel, forwardedText, phoneVariants, previewOf, QUICK_REPLY_MAX_FILES, replyFiles, whatsappOf, withReaction } from './mensagens'
 import { cleanFiliais, DEFAULT_FILIAIS, FILIAIS_KEY, FILIAL_COLORS } from './filiais'
 
@@ -58,6 +59,8 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger('WhatsAppChat')
   /** Uma mensagem por vez em cada conversa (duas chegando juntas não criam dois leads). */
   private readonly queues = new Map<string, Promise<unknown>>()
+  /** Edições criptografadas que chegaram antes da mensagem original (ou da chave dela): abrem quando ela chegar. */
+  private readonly pendingEdits = new PendingEdits<{ n: WhatsappNumber; e: ParsedSecretEdit }>()
   private readonly rate = new SendRate()
   /** O WhatsappService informa o cliente da Evolution (evita dependência circular entre os dois). */
   clientOf: () => EvolutionClient | null = () => null
@@ -179,7 +182,7 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     if (p.type === 'outro' && p.text === UNKNOWN_TEXT) this.logger.warn(`Mensagem de tipo desconhecido (${n.name}): ${unknownKeys(data)}`)
     if (p.text === UNREADABLE_TEXT) this.logger.warn(`Mensagem que não abriu (chaves do WhatsApp dessincronizadas) no número ${n.name}: reconectar pelo QR Code resolve.`)
     // Mesma fila para as duas formas do celular (com e sem o 9).
-    return this.enqueue(`${n.id}:${phoneFromDigits(p.phoneDigits) ?? p.jid}`, () => this.store(n, p, client), `Mensagem não gravada (${n.name})`)
+    return this.enqueue(`${n.id}:${phoneFromDigits(p.phoneDigits) ?? p.jid}`, () => this.store(n, p, client), `Mensagem não gravada (${n.name})`).then(() => this.retryPendingEdit(n.id, p.waId))
   }
 
   /** Uma mensagem por vez em cada conversa: a que chega ao vivo e a que vem do histórico entram na mesma fila. */
@@ -210,6 +213,8 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
   /** Edição e "apagar para todos" nos eventos próprios da Evolution 2.3 (messages.edited, messages.delete, messages.update). */
   async ingestRevisions(n: WhatsappNumber, event: string, data: unknown) {
     for (const v of parseRevisionEvent(event, data)) await this.applyRevision(n, v)
+    // A edição criptografada também pode vir nestes eventos (e não só no messages.upsert).
+    for (const e of parseSecretEditEvent(event, data)) await this.applySecretEdit(n, e)
   }
 
   /** Mensagem apagada para todos ou editada no WhatsApp (pelo cliente, pelo celular da empresa ou a volta do envio do CRM). */
@@ -234,19 +239,71 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
-   * Edição criptografada (WhatsApp novo): abre com a chave guardada da mensagem original. Mensagem de antes de o CRM
-   * guardar as chaves fica só marcada como editada.
+   * Edição criptografada (WhatsApp novo): abre com a chave guardada da mensagem original. Se a original (ou a chave
+   * dela) ainda não chegou, a edição espera até 10 minutos e abre quando ela for gravada ou ganhar a chave. Sem a
+   * chave, a mensagem fica marcada como editada, com o texto que tinha. O registro diz a etapa que falhou (sem chave
+   * e sem texto). `since`: a edição voltou da espera (hora em que começou a esperar).
    */
-  private async applySecretEdit(n: WhatsappNumber, e: ParsedSecretEdit) {
-    const m = await this.prisma.whatsappMessage.findFirst({ where: { tenantId: n.tenantId, waId: e.targetWaId, conversation: { numberId: n.id } }, select: { secret: true, conversation: { select: { jid: true, phone: true } } } })
-    if (!m) return
-    const own = n.phone ? `${n.phone.replace(/\D/g, '')}@s.whatsapp.net` : null
-    const contactPhone = m.conversation.phone ? `${m.conversation.phone.replace(/\D/g, '')}@s.whatsapp.net` : null
-    // Quem escreveu a original e quem editou: as formas do contato (telefone e @lid) e, por garantia, o próprio número.
-    const senders = (e.fromMe ? [own, ...e.senders] : [...e.senders, m.conversation.jid, contactPhone]).filter((x): x is string => !!x)
-    const r = m.secret ? openSecretEdit(m.secret, e.targetWaId, senders, e.encPayload, e.encIv) : null
-    if (!r?.text) this.logger.warn(`Edição criptografada não aberta (${n.name}): ${r ? r.reason : 'mensagem original sem a chave'}`)
-    await this.applyRevision(n, { targetWaId: e.targetWaId, kind: 'editada', text: r?.text ?? null })
+  private async applySecretEdit(n: WhatsappNumber, e: ParsedSecretEdit, since?: number) {
+    const key = pendingKey(n.id, e.targetWaId)
+    const retry = since !== undefined
+    // Entra na espera ANTES de procurar a original: se ela for gravada no meio da busca, quem chegar por último a abre.
+    const item = { n, e }
+    if (!retry) this.waitForOriginal(key, item, Date.now())
+    const list = await this.prisma.whatsappMessage.findMany({
+      where: { tenantId: n.tenantId, waId: e.targetWaId, conversation: { numberId: n.id } },
+      select: { secret: true, fromMe: true, sentById: true, status: true, senders: true, conversation: { select: { jid: true, phone: true, lid: true } } },
+      take: 5,
+    })
+    const m = pickOriginal(list)
+    const where = `número ${n.name}, original ${e.targetWaId}, ${e.fromMe ? 'editada pela empresa' : 'editada pelo contato'}`
+    const step = secretEditStep(m)
+    if (step === 'original' || !m) {
+      // A edição chegou antes da original (eventos em paralelo, a original ainda na fila ou só no histórico).
+      if (retry) this.waitForOriginal(key, item, since)
+      else this.logger.warn(`Edição criptografada aguardando [etapa: original] (${where}): abre quando a original chegar.`)
+      return
+    }
+    if (step === 'chave') {
+      if (!retry) this.logger.warn(`Edição criptografada não aberta [etapa: chave] (${where}, conversa ${addressKind(m.conversation.jid)}): mensagem original sem a chave, ${missingSecretHint(m)}; aguardando a chave.`)
+      // A chave pode chegar depois (eco do envio, histórico): a edição segue esperando; enquanto isso, fica marcada como editada.
+      if (retry) this.waitForOriginal(key, item, since)
+      await this.applyRevision(n, { targetWaId: e.targetWaId, kind: 'editada', text: null })
+      return
+    }
+    // Original com a chave: sai da espera. Se outro caminho (a original gravada agora) já tirou, ele abre.
+    if (!retry && !this.pendingEdits.remove(key, item)) return
+    const senders = secretEditSenders(e, { ownPhone: n.phone, conversation: m.conversation, messageSenders: m.senders })
+    const r = openSecretEdit(m.secret!, e.targetWaId, senders, e.encPayload, e.encIv)
+    if (!r.text) {
+      const failed = r.opened ? 'texto' : 'abrir'
+      const lidHint = !m.conversation.lid && !senders.some((x) => x.endsWith('@lid')) ? '; nenhum @lid conhecido do contato' : ''
+      const ownHint = e.fromMe ? '; edição da empresa: o @lid do próprio número não é conhecido' : ''
+      this.logger.warn(`Edição criptografada não aberta [etapa: ${failed}] (${where}, conversa ${addressKind(m.conversation.jid)}): ${r.reason}${r.opened ? '' : lidHint + ownHint}`)
+    }
+    await this.applyRevision(n, { targetWaId: e.targetWaId, kind: 'editada', text: r.text })
+  }
+
+  /** Guarda a edição à espera da original (ou da chave dela); as que vencem sem ela chegar vão para o registro. */
+  private waitForOriginal(key: string, item: { n: WhatsappNumber; e: ParsedSecretEdit }, since: number) {
+    for (const x of this.pendingEdits.add(key, item, Date.now(), since)) {
+      this.logger.warn(`Edição criptografada descartada [etapa: original] (número ${x.n.name}, original ${x.e.targetWaId}): a mensagem original ou a chave dela não chegou em 10 minutos.`)
+    }
+  }
+
+  /** Mensagem gravada (ou que ganhou a chave): abre a edição que estava esperando por ela. */
+  private async retryPendingEdit(numberId: string, waId: string) {
+    if (!this.pendingEdits.size) return
+    const x = this.pendingEdits.takeEntry(pendingKey(numberId, waId), Date.now())
+    if (!x) return
+    await this.applySecretEdit(x.item.n, x.item.e, x.at).catch((err: unknown) => this.logger.warn(`Edição de mensagem não gravada (${x.item.n.name}): ${(err as Error).message}`))
+  }
+
+  /** Envio do CRM cuja mensagem já existia (o eco chegou antes da resposta): guarda a chave da resposta, se faltava. */
+  private async keepSentSecret(numberId: string, row: { id: string; waId: string; secret: string | null }, secret: string | null | undefined) {
+    if (!secret || row.secret) return
+    const c = await this.prisma.whatsappMessage.updateMany({ where: { id: row.id, secret: null }, data: { secret } })
+    if (c.count) await this.retryPendingEdit(numberId, row.waId)
   }
 
   /**
@@ -326,7 +383,11 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
       ],
       skipDuplicates: true,
     })
-    if (!saved.length) return
+    // Repetida ou já gravada pelo envio do CRM: só traz a chave (abre as edições criptografadas).
+    if (!saved.length) {
+      if (p.secret) await this.prisma.whatsappMessage.updateMany({ where: { conversationId: conv.id, waId: p.waId, secret: null }, data: { secret: p.secret } })
+      return
+    }
     const later = !conv.lastMessageAt || p.at >= conv.lastMessageAt
     const preview = previewOf(p)
     await this.prisma.whatsappConversation.update({
@@ -594,6 +655,15 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
       const rows = await this.prisma.whatsappMessage.findMany({ where: historyKnownWhere(n.tenantId, n.id, part.map((p) => p.waId)), select: { waId: true } })
       for (const r of rows) known.add(r.waId)
     }
+    // Já gravadas sem a chave (ex.: a volta do envio sem messageContextInfo): o histórico traz a chave, que abre as edições.
+    // Uma busca por pedaço só das que estão sem a chave; atualiza essas em uma transação por pedaço.
+    for (const part of chunks(wanted.filter((p) => p.secret && known.has(p.waId)), 500)) {
+      const missing = await this.prisma.whatsappMessage.findMany({ where: { ...historyKnownWhere(n.tenantId, n.id, part.map((p) => p.waId)), secret: null }, select: { id: true, waId: true } })
+      const fills = secretFills(part, missing)
+      if (!fills.length) continue
+      await this.prisma.$transaction(fills.map((f) => this.prisma.whatsappMessage.updateMany({ where: { id: f.id, secret: null }, data: { secret: f.secret } })))
+      for (const waId of new Set(fills.map((f) => f.waId))) await this.retryPendingEdit(n.id, waId)
+    }
     const rules = await this.rules(n.tenantId)
     const perConv = new Map<string, number>()
     const media: { id: string; p: ParsedMessage }[] = []
@@ -606,6 +676,7 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
       for (const p of part) {
         const r = await this.enqueue(historyConvKey(n.id, p), () => this.storeHistory(n, p, rules, isOldHistory(p.at, now)), `Mensagem do histórico não gravada (${n.name})`)
         if (!r) continue
+        await this.retryPendingEdit(n.id, p.waId)
         gravadasLote++
         perConv.set(r.conversationId, (perConv.get(r.conversationId) ?? 0) + 1)
         if (r.created) conversasNovas++
@@ -780,11 +851,12 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
       if (this.rate.check(n.id)) break
       const r = await client.sendText(n.instanceName, target, text)
       const data = { sentByName: BOT_NAME, status: 'ENVIADA' }
-      await this.prisma.whatsappMessage.upsert({
+      const sentRow = await this.prisma.whatsappMessage.upsert({
         where: { conversationId_waId: { conversationId: conv.id, waId: r.waId } },
-        create: { tenantId: n.tenantId, conversationId: conv.id, waId: r.waId, waRemoteJid: r.remoteJid, fromMe: true, type: 'texto', text, sentAt: r.at, ...data },
+        create: { tenantId: n.tenantId, conversationId: conv.id, waId: r.waId, waRemoteJid: r.remoteJid, fromMe: true, type: 'texto', text, sentAt: r.at, secret: r.secret ?? null, ...data },
         update: data,
       })
+      await this.keepSentSecret(n.id, sentRow, r.secret)
       await this.prisma.whatsappConversation.update({ where: { id: conv.id }, data: { lastMessageAt: r.at, lastPreview: previewOf({ type: 'texto', text }), lastFromMe: true } })
     }
     if (out.state) {
@@ -1723,16 +1795,17 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
   private async recordSent(
     user: AuthUser,
     c: { conv: { id: string; jid: string; numberId: string; tenantId: string; assignedUserId?: string | null }; number: WhatsappNumber },
-    r: { waId: string; remoteJid: string | null; at: Date },
+    r: { waId: string; remoteJid: string | null; at: Date; secret?: string | null },
     m: { type: string; text: string | null; fileId?: string; fileName?: string; mime?: string; quotedWaId?: string; quotedText?: string | null; mentions?: { jid: string; name: string | null }[] },
   ) {
     const data = { sentById: user.id, sentByName: user.name.slice(0, 120), status: 'ENVIADA', ...(m.mentions?.length ? { mentions: m.mentions } : {}), ...(m.fileId ? { fileId: m.fileId, fileName: m.fileName ?? null, mime: m.mime ?? null, mediaStatus: 'OK' } : {}), ...(m.quotedWaId ? { quotedWaId: m.quotedWaId, quotedText: m.quotedText ?? null } : {}) }
     // O evento da Evolution pode chegar antes desta resposta: aí a mensagem já existe e só ganha quem enviou.
     const msg = await this.prisma.whatsappMessage.upsert({
       where: { conversationId_waId: { conversationId: c.conv.id, waId: r.waId } },
-      create: { tenantId: c.conv.tenantId, conversationId: c.conv.id, waId: r.waId, waRemoteJid: r.remoteJid, fromMe: true, type: m.type, text: m.text, sentAt: r.at, ...data },
+      create: { tenantId: c.conv.tenantId, conversationId: c.conv.id, waId: r.waId, waRemoteJid: r.remoteJid, fromMe: true, type: m.type, text: m.text, sentAt: r.at, secret: r.secret ?? null, ...data },
       update: data,
     })
+    await this.keepSentSecret(c.conv.numberId, msg, r.secret)
     await this.prisma.whatsappConversation.update({
       where: { id: c.conv.id },
       data: { lastMessageAt: r.at, lastPreview: previewOf({ type: m.type as ParsedMessage['type'], text: m.text }), lastFromMe: true, unread: 0, status: 'ABERTA', ...(answersClient(m) ? { noReplyNeeded: true } : {}), ...(c.number.splitAttendance && !c.conv.assignedUserId ? { assignedUserId: user.id } : {}) },
@@ -1790,11 +1863,12 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     const type = media === 'image' ? 'imagem' : media === 'video' ? 'video' : media ? 'documento' : 'texto'
     const file = doc ? await this.files.saveBuffer(n.tenantId, 'whatsapp', doc.content, doc.mime, extOf(doc.mime)) : null
     const data = { sentByName: label, status: 'ENVIADA', ...(file && doc ? { fileId: file.id, fileName: doc.fileName, mime: doc.mime, mediaStatus: 'OK' } : {}) }
-    await this.prisma.whatsappMessage.upsert({
+    const sentRow = await this.prisma.whatsappMessage.upsert({
       where: { conversationId_waId: { conversationId: conv.id, waId: r.waId } },
-      create: { tenantId: n.tenantId, conversationId: conv.id, waId: r.waId, waRemoteJid: r.remoteJid, fromMe: true, type, text, sentAt: r.at, ...data },
+      create: { tenantId: n.tenantId, conversationId: conv.id, waId: r.waId, waRemoteJid: r.remoteJid, fromMe: true, type, text, sentAt: r.at, secret: r.secret ?? null, ...data },
       update: data,
     })
+    await this.keepSentSecret(n.id, sentRow, r.secret)
     await this.prisma.whatsappConversation.update({
       where: { id: conv.id },
       data: { lastMessageAt: r.at, lastPreview: previewOf({ type, text }), lastFromMe: true, ...(link.recordId && !conv.recordId ? { recordId: link.recordId } : {}), ...(link.leadId && !conv.leadId ? { leadId: link.leadId } : {}) },
@@ -2204,7 +2278,7 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     let conv = await this.prisma.whatsappConversation.findUnique({ where: { numberId_jid: { numberId: n.id, jid: group.jid } } })
     conv ??= await this.prisma.whatsappConversation.create({ data: { tenantId: n.tenantId, numberId: n.id, jid: group.jid, name: group.name, category: 'GRUPO' } })
     for (const part of parts) {
-      let r: { waId: string; remoteJid: string | null; at: Date }
+      let r: { waId: string; remoteJid: string | null; at: Date; secret?: string | null }
       let type = 'texto'
       let saved: { fileId: string; fileName: string; mime: string } | null = null
       const text = part.text?.trim() || null
@@ -2223,11 +2297,12 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
       } else continue
       const msgText = type === 'audio' ? null : text
       const data = { sentByName: label.slice(0, 120), status: 'ENVIADA', ...(saved ? { ...saved, mediaStatus: 'OK' } : {}) }
-      await this.prisma.whatsappMessage.upsert({
+      const sentRow = await this.prisma.whatsappMessage.upsert({
         where: { conversationId_waId: { conversationId: conv.id, waId: r.waId } },
-        create: { tenantId: n.tenantId, conversationId: conv.id, waId: r.waId, waRemoteJid: r.remoteJid, fromMe: true, type, text: msgText, sentAt: r.at, ...data },
+        create: { tenantId: n.tenantId, conversationId: conv.id, waId: r.waId, waRemoteJid: r.remoteJid, fromMe: true, type, text: msgText, sentAt: r.at, secret: r.secret ?? null, ...data },
         update: data,
       })
+      await this.keepSentSecret(n.id, sentRow, r.secret)
       await this.prisma.whatsappConversation.update({ where: { id: conv.id }, data: { lastMessageAt: r.at, lastPreview: previewOf({ type: type as ParsedMessage['type'], text: msgText }), lastFromMe: true, unread: 0 } })
     }
     return { conversationId: conv.id }
