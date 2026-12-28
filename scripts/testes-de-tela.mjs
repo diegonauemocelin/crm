@@ -7,6 +7,7 @@
 // Variáveis: E2E_WEB (padrão http://localhost:5173), E2E_EMAIL, E2E_PASSWORD, E2E_OUT (capturas das telas que
 // falharam; padrão ./testes-de-tela-falhas), E2E_TELAS (opcional: "chat,compras" abre só essas).
 
+import { execSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -23,14 +24,28 @@ if (!EMAIL || !SENHA) {
   process.exit(2)
 }
 
-// O Playwright não é dependência do projeto: usa o instalado na máquina (npm i -g playwright).
-let chromium
-try {
-  ;({ chromium } = createRequire(import.meta.url)('playwright'))
-} catch {
-  console.error('Playwright não encontrado. Instale com "npm i -g playwright" e "npx playwright install chromium".')
+// O Playwright não é dependência do projeto: procura perto do script (node_modules do projeto e NODE_PATH) e, se não
+// achar, no node_modules global do npm (npm i -g playwright).
+function carregarPlaywright() {
+  try {
+    return createRequire(import.meta.url)('playwright')
+  } catch {
+    /* tenta o global */
+  }
+  try {
+    const global = execSync('npm root -g', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    if (global) return createRequire(path.join(global, 'noop.js'))(path.join(global, 'playwright'))
+  } catch {
+    /* não achou */
+  }
+  return null
+}
+const playwright = carregarPlaywright()
+if (!playwright) {
+  console.error('Playwright não encontrado (nem no projeto nem no npm global). Instale com "npm i -g playwright" e "npx playwright install chromium".')
   process.exit(2)
 }
+const { chromium } = playwright
 
 const browser = await chromium.launch()
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })

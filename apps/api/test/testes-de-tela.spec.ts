@@ -37,6 +37,9 @@ describe('testes de tela: regras', () => {
     expect(textoDeErro('Não foi possível carregar\nFalha de rede')).toBe('Não foi possível carregar')
     expect(textoDeErro('Acesso não liberado')).toBe('Acesso não liberado')
     expect(textoDeErro('Página não encontrada')).toBe('Página não encontrada')
+    expect(textoDeErro('Não encontrado\nO registro pode ter sido excluído por outra pessoa ou o endereço mudou.')).toBe(
+      'O registro pode ter sido excluído por outra pessoa',
+    )
     expect(textoDeErro('Minha fila\nConversas esperando você')).toBeNull()
   })
 

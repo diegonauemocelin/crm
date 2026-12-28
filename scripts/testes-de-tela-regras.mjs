@@ -39,6 +39,8 @@ export const TEXTOS_DE_ERRO = [
   'Não foi possível carregar',
   'O sistema está fora do ar por alguns instantes',
   'Sem permissão para ver isto',
+  // ErrorState em 404 (título "Não encontrado" é genérico demais; a dica só aparece nessa tela de erro).
+  'O registro pode ter sido excluído por outra pessoa',
   'Acesso não liberado',
   'Página não encontrada',
 ]
