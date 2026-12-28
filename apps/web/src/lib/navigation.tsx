@@ -71,7 +71,7 @@ import {
   RefreshCcwDotIcon,
   BellIcon,
   PieChartIcon,
-  TicketPercentIcon, SparklesIcon, StethoscopeIcon, ScaleIcon } from 'lucide-react'
+  TicketPercentIcon, SparklesIcon, StethoscopeIcon, ScaleIcon, TrendingDownIcon } from 'lucide-react'
 import type { Action } from './types'
 
 export interface NavItem {
@@ -123,6 +123,7 @@ export const NAVIGATION: NavGroup[] = [
     title: 'Atendimento e Vendas',
     items: [
       { title: 'Pré-Vendas', to: '/pre-vendas', icon: HeadsetIcon, module: 'pre_vendas' },
+      { title: 'Perdas do mês', to: '/pre-vendas/perdas', icon: TrendingDownIcon, module: 'pre_vendas' },
       { title: 'Pós-Vendas', to: '/pos-vendas', icon: ClipboardListIcon, module: 'pos_vendas' },
       { title: 'Recompra (frota)', to: '/pos-vendas/recompra', icon: TractorIcon, module: 'pos_vendas' },
       { title: 'Garantia e devoluções', to: '/pos-vendas/garantia', icon: ShieldAlertIcon, module: 'garantia' },
