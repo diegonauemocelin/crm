@@ -2,6 +2,61 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.68",
+      "date": "2026-12-28",
+      "title": "Planejamento do Mercado Livre Ads com IA, recompra pela loja, perdas e ruptura para Compras e painel do gestor no celular",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Mercado Livre Ads › Planejamento com IA: o Gemini sugere como dividir o investimento diário de hoje em campanhas com objetivos diferentes (escalar, testar, rentabilizar, rever), com os produtos, o orçamento diário, o ROAS e o ACOS alvo de cada uma e a receita estimada pelo histórico. Exporta em CSV. O CRM não cria nem altera campanhas: você cria no Mercado Livre."
+        },
+        {
+          "type": "novo",
+          "text": "Pós-vendas › Recompra (loja): o CRM aprende de quanto em quanto tempo cada cliente volta a comprar filtros, FPS e vedações na loja (Magazord, sem marketplaces) e avisa pelo WhatsApp perto da data, com intervalo entre as mensagens."
+        },
+        {
+          "type": "novo",
+          "text": "Pré-Vendas › Perdas do mês: motivos de perda do mês por categoria, com o que é de estoque, preço e prazo indo para Compras."
+        },
+        {
+          "type": "novo",
+          "text": "Compras › Avisos: ruptura (produtos que vendem e estão acabando, com a quantidade sugerida) e perdas por estoque, preço e prazo."
+        },
+        {
+          "type": "novo",
+          "text": "Marketing › Funil: funil de ponta a ponta por canal, do investimento à venda e à recompra, com custo por venda e retorno."
+        },
+        {
+          "type": "novo",
+          "text": "Chat: resumo da conversa pela IA no painel do cliente e como nota ao repassar a conversa; a sugestão de resposta mostra as peças do catálogo que combinam com o pedido."
+        },
+        {
+          "type": "novo",
+          "text": "Captura: pop-up da loja internacional para cliente final, com campo País, telefone com o código do país e textos em português, espanhol ou inglês; o lead entra na região Internacional."
+        },
+        {
+          "type": "novo",
+          "text": "App no celular › Painéis › Painel do gestor: vendas de hoje, pré-vendas sem atendimento, clientes esperando resposta e vendedores sem retorno, atualizando a cada minuto, com aviso no celular opcional."
+        },
+        {
+          "type": "melhoria",
+          "text": "Assistente ML: o pós-venda também responde nota fiscal, instalação e defeito/troca (abrindo chamado em Garantia). Cada um se liga nas Configurações do Assistente."
+        },
+        {
+          "type": "melhoria",
+          "text": "Avisos de pré-venda e de cliente a chamar: cada usuário escolhe se quer o aviso na tela ou só a marca no sino (no sino ou em Meu perfil)."
+        },
+        {
+          "type": "correcao",
+          "text": "Chat: a edição de mensagem criptografada do WhatsApp abre também quando chega antes da mensagem original, pelo endereço oculto do contato ou nos eventos de edição."
+        },
+        {
+          "type": "infra",
+          "text": "Testes automáticos das telas principais antes de cada versão (npm run testes:tela)."
+        }
+      ]
+    },
+    {
       "version": "3.1.67",
       "date": "2026-12-23",
       "title": "Selo do WhatsApp nas postagens e postagem só para o WhatsApp sem legenda",
