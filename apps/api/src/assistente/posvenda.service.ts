@@ -4,7 +4,8 @@ import { MercadoLivreService } from '../marketplaces/mercadolivre.service'
 import { AssistService } from './assist.service'
 import { AssistMlService } from './assist-ml.service'
 import { crmFreightOptions, DEFAULT_PREFERRED, extractCep } from './frete'
-import { askCepMessage, classifyPostSale, freightMessage, ML_AGENT_MLB, type TrackingInfo, trackingMessage } from './posvenda'
+import { claimCode } from '../garantia/garantia'
+import { askCepMessage, classifyPostSale, freightMessage, installMessage, ML_AGENT_MLB, POSVENDA_TEXTS, postSaleText, type PostSaleKind, type TrackingInfo, trackingMessage, warrantyReason } from './posvenda'
 
 const STATE_KEY = 'assist_posvenda'
 /** Uma resposta automática por pedido e assunto a cada 12 horas (o resto fica para uma pessoa). */
@@ -26,7 +27,8 @@ interface MlOrderLite {
   pack_id?: number | string | null
   shipping?: { id?: number | string | null } | null
   total_amount?: number
-  order_items?: { item?: { seller_sku?: string | null; seller_custom_field?: string | null }; quantity?: number; unit_price?: number }[]
+  order_items?: { item?: { id?: string; title?: string; seller_sku?: string | null; seller_custom_field?: string | null }; quantity?: number; unit_price?: number }[]
+  buyer?: { nickname?: string; first_name?: string; last_name?: string }
 }
 
 /**
@@ -52,7 +54,8 @@ export class AssistPostSaleService {
 
   async handle(tenantId: string, messageId: string) {
     const ai = await this.assist.ai(tenantId)
-    if (!ai.posvenda_frete && !ai.posvenda_rastreio) return
+    const on: Record<Exclude<PostSaleKind, null>, boolean> = { frete: !!ai.posvenda_frete, rastreio: !!ai.posvenda_rastreio, nf: !!ai.posvenda_nf, instalacao: !!ai.posvenda_instalacao, garantia: !!ai.posvenda_garantia }
+    if (!Object.values(on).some(Boolean)) return
     const st = await this.assist.prisma.tenantSetting.findUnique({ where: { tenantId_key: { tenantId, key: STATE_KEY } } })
     const state = (st?.value as PostSaleState | null) ?? {}
     if (state.handled?.includes(messageId)) return
@@ -67,14 +70,23 @@ export class AssistPostSaleService {
     // Mensagem do próprio vendedor (ou sem pedido): nada a responder.
     if (!from || from === sellerId || msg.resource !== 'orders' || !msg.resource_id) return remember()
     const kind = classifyPostSale(text)
-    if (!kind || (kind === 'frete' && !ai.posvenda_frete) || (kind === 'rastreio' && !ai.posvenda_rastreio)) return remember()
+    if (!kind || !on[kind]) return remember()
     const orderId = String(msg.resource_id)
     const key = `${orderId}:${kind}`
     if (state.sent?.[key] && Date.now() - Date.parse(state.sent[key]!) < COOLDOWN_MS) return remember()
     const order = await this.ml.getOrder(tenantId, orderId) as MlOrderLite
-    const reply = kind === 'rastreio' ? await this.trackingReply(tenantId, order) : await this.freightReply(tenantId, order, text, ai.frete_preferidas ?? DEFAULT_PREFERRED)
+    const reply =
+      kind === 'rastreio'
+        ? await this.trackingReply(tenantId, order)
+        : kind === 'frete'
+          ? await this.freightReply(tenantId, order, text, ai.frete_preferidas ?? DEFAULT_PREFERRED)
+          : kind === 'nf'
+            ? postSaleText(POSVENDA_TEXTS.nf)
+            : kind === 'instalacao'
+              ? await this.installReply(tenantId, order)
+              : await this.warrantyReply(tenantId, order, text)
     if (!reply) {
-      await this.assist.log(tenantId, 'info', `Pós-venda ${orderId}: ${kind === 'rastreio' ? 'pergunta de entrega sem envio com rastreio no CRM' : 'frete não calculado'}; fica para uma pessoa.`)
+      await this.assist.log(tenantId, 'info', `Pós-venda ${orderId}: ${kind === 'rastreio' ? 'pergunta de entrega sem envio com rastreio no CRM' : kind === 'frete' ? 'frete não calculado' : `${kind} sem resposta automática`}; fica para uma pessoa.`)
       return remember()
     }
     const pack = String(order.pack_id ?? orderId)
@@ -82,6 +94,67 @@ export class AssistPostSaleService {
     await this.assist.log(tenantId, 'info', `Pós-venda ${orderId}: resposta automática de ${kind} enviada.`)
     this.logger.log(`Pós-venda: ${kind} respondido no pedido ${orderId}.`)
     return remember({ sent: { [key]: new Date().toISOString() } })
+  }
+
+  /** Como instalar: artigo da base de conhecimento do produto (pelo título ou SKU) ou o pedido do modelo da máquina. */
+  private async installReply(tenantId: string, order: MlOrderLite): Promise<string> {
+    const it = order.order_items?.[0]?.item
+    const sku = it?.seller_sku || it?.seller_custom_field || null
+    const words = (it?.title ?? '').split(/\s+/).filter((w) => w.length >= 4).slice(0, 4)
+    const k = await this.prisma.assistKnowledge.findFirst({
+      where: {
+        tenantId,
+        status: 'ativo',
+        AND: [
+          { OR: [{ title: { contains: 'instala', mode: 'insensitive' } }, { question: { contains: 'instala', mode: 'insensitive' } }, { answer: { contains: 'instala', mode: 'insensitive' } }] },
+          { OR: [...(sku ? [{ partCode: { equals: sku, mode: 'insensitive' as const } }] : []), ...words.map((w) => ({ product: { contains: w, mode: 'insensitive' as const } })), ...words.map((w) => ({ title: { contains: w, mode: 'insensitive' as const } }))] },
+        ],
+      },
+      select: { answer: true },
+    })
+    return installMessage(k?.answer ?? null, POSVENDA_TEXTS.instalacao)
+  }
+
+  /**
+   * Defeito, peça errada, avaria ou troca: abre um chamado em Garantia e devoluções (um por pedido) com a peça do pedido
+   * e o relato do comprador, e responde com o número do chamado.
+   */
+  private async warrantyReply(tenantId: string, order: MlOrderLite, text: string): Promise<string> {
+    const orderCode = String(order.pack_id ?? order.id ?? '')
+    const open = orderCode ? await this.prisma.warrantyClaim.findFirst({ where: { tenantId, orderCode, closedAt: null }, select: { number: true } }) : null
+    if (open) return postSaleText(POSVENDA_TEXTS.garantia, { chamado: claimCode(open.number) })
+    const it = order.order_items?.[0]
+    const { kind, reason } = warrantyReason(text)
+    const buyer = [order.buyer?.first_name, order.buyer?.last_name].filter(Boolean).join(' ') || order.buyer?.nickname || null
+    for (let attempt = 0; ; attempt++) {
+      const last = await this.prisma.warrantyClaim.findFirst({ where: { tenantId }, orderBy: { number: 'desc' }, select: { number: true } })
+      const number = (last?.number ?? 0) + 1
+      try {
+        const claim = await this.prisma.warrantyClaim.create({
+          data: {
+            tenantId,
+            number,
+            kind,
+            reason,
+            orderCode: orderCode || null,
+            sku: (it?.item?.seller_sku || it?.item?.seller_custom_field || null)?.toUpperCase() ?? null,
+            partName: (it?.item?.title ?? 'Peça do pedido do Mercado Livre').slice(0, 160),
+            quantity: Math.max(1, it?.quantity ?? 1),
+            defect: `Mensagem do comprador no Mercado Livre: ${text}`.slice(0, 3000),
+            customerName: buyer?.slice(0, 160) ?? null,
+            notes: `Aberto automaticamente pelo Assistente ML (pós-venda do pedido ${orderCode}).`,
+            notify: false,
+            createdByName: 'Assistente ML',
+          },
+        })
+        await this.prisma.warrantyEvent.create({ data: { claimId: claim.id, stage: 'ANALISE', text: 'Chamado aberto pelo Assistente ML a partir da mensagem do comprador no Mercado Livre.', userName: 'Assistente ML' } })
+        await this.assist.log(tenantId, 'info', `Pós-venda ${orderCode}: chamado ${claimCode(number)} aberto em Garantia e devoluções.`)
+        return postSaleText(POSVENDA_TEXTS.garantia, { chamado: claimCode(number) })
+      } catch (e) {
+        if ((e as { code?: string }).code === 'P2002' && attempt < 4) continue
+        throw e
+      }
+    }
   }
 
   /** Envio da venda nos fretes do CRM: pelo envio do Mercado Livre ou pelo número do pedido. */

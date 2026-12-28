@@ -533,11 +533,95 @@ export function FunilPage() {
   )
 }
 
+interface ChannelFunnel {
+  platform: string
+  label: string
+  invest: number
+  leads: number
+  preVendas: number
+  negociacao: number
+  vendasPre: number
+  receitaPre: number
+  pedidosLoja: number
+  receitaLoja: number
+  recompras: number
+  receitaRecompra: number
+  custoLead: number | null
+  custoVenda: number | null
+  roas: number | null
+}
+
+/** Do anúncio à recompra, por canal: quanto cada real de anúncio virou de venda (pré-venda + loja). */
+function EndToEnd({ from, to }: { from: string; to: string }) {
+  const q = useQuery({ queryKey: ['mkt-ponta-a-ponta', from, to], queryFn: () => api.get<{ channels: ChannelFunnel[] }>(`/marketing/ponta-a-ponta?de=${from}&ate=${to}`) })
+  const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Do anúncio à recompra, por canal</CardTitle>
+        <p className="text-sm text-muted-foreground">Investimento, leads, pré-vendas, negociação, vendas da pré-venda, pedidos da loja (Magazord: site e marketplaces) dos leads de cada canal e recompra (cliente que já tinha comprado). Retorno = receita da pré-venda + loja ÷ investimento.</p>
+      </CardHeader>
+      <CardContent className="overflow-x-auto p-0">
+        {q.isLoading ? (
+          <p className="p-4 text-sm text-muted-foreground">Carregando…</p>
+        ) : q.isError || !q.data ? (
+          <p className="p-4 text-sm text-destructive">Não foi possível montar o funil por canal.</p>
+        ) : (
+          <table className="w-full min-w-[960px] text-sm">
+            <thead className="border-b text-xs text-muted-foreground uppercase">
+              <tr>
+                <th className="px-3 py-2 text-left font-medium">Canal</th>
+                <th className="px-3 py-2 text-right font-medium">Investimento</th>
+                <th className="px-3 py-2 text-right font-medium">Leads</th>
+                <th className="px-3 py-2 text-right font-medium">Pré-vendas</th>
+                <th className="px-3 py-2 text-right font-medium">Negociação</th>
+                <th className="px-3 py-2 text-right font-medium">Vendas (pré-venda)</th>
+                <th className="px-3 py-2 text-right font-medium">Pedidos na loja</th>
+                <th className="px-3 py-2 text-right font-medium">Recompra</th>
+                <th className="px-3 py-2 text-right font-medium">Custo por lead</th>
+                <th className="px-3 py-2 text-right font-medium">Custo por venda</th>
+                <th className="px-3 py-2 text-right font-medium">Retorno</th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.data.channels.map((c) => (
+                <tr key={c.platform} className={cn('border-b last:border-0', c.platform === 'total' && 'bg-muted/40 font-semibold')}>
+                  <td className="px-3 py-2">{c.label}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{c.invest ? money(c.invest) : '—'}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{c.leads.toLocaleString('pt-BR')}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{c.preVendas.toLocaleString('pt-BR')}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{c.negociacao.toLocaleString('pt-BR')}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {c.vendasPre.toLocaleString('pt-BR')}
+                    <span className="block text-xs font-normal text-muted-foreground">{money(c.receitaPre)}</span>
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {c.pedidosLoja.toLocaleString('pt-BR')}
+                    <span className="block text-xs font-normal text-muted-foreground">{money(c.receitaLoja)}</span>
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {c.recompras.toLocaleString('pt-BR')}
+                    <span className="block text-xs font-normal text-muted-foreground">{money(c.receitaRecompra)}</span>
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{c.custoLead != null ? money(c.custoLead) : '—'}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{c.custoVenda != null ? money(c.custoVenda) : '—'}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{c.roas != null ? `${c.roas.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}×` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 function Funil({ d }: { d: Analysis }) {
   const [dim, setDim] = useState<(typeof FUNNEL_DIMS)[number]['key']>('byPlatform')
   const t = d.funnel.times
   return (
     <>
+      <EndToEnd from={d.period.from} to={d.period.to} />
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <FunnelView d={d} />
         <Card>

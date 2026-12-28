@@ -21,7 +21,8 @@
     "test": "npm run test -w @crm/api",
     "lint": "npm run lint -w @crm/web",
     "release:check": "node scripts/check-release.mjs",
-    "smoke": "node scripts/teste-fumaca.mjs"
+    "smoke": "node scripts/teste-fumaca.mjs",
+    "testes:tela": "node scripts/testes-de-tela.mjs"
   },
   "overrides": {
     "mysql2": "^3.27.0",

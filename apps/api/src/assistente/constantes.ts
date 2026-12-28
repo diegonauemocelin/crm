@@ -109,6 +109,12 @@ export interface AiSettings {
   posvenda_frete?: boolean
   /** Pós-venda: responde sozinho com o rastreio quando o comprador pergunta quando chega. */
   posvenda_rastreio?: boolean
+  /** Pós-venda: pergunta de nota fiscal (onde achar a NF no Mercado Livre). */
+  posvenda_nf?: boolean
+  /** Pós-venda: como instalar (artigo da base de conhecimento ou pedido do modelo da máquina). */
+  posvenda_instalacao?: boolean
+  /** Pós-venda: defeito, peça errada ou troca abre chamado em Garantia e devoluções e responde com o número. */
+  posvenda_garantia?: boolean
   /** Avisa no celular/computador (notificação) quem pode aprovar respostas quando uma pergunta fica esperando uma pessoa. */
   alert_pending?: boolean
   /** Repete o aviso a cada X minutos enquanto a pergunta não for respondida (até 3 vezes). */
@@ -157,6 +163,9 @@ export const AI_DEFAULTS: AiSettings = {
   frete_preferidas: ['Correios', 'J&T Express'],
   posvenda_frete: false,
   posvenda_rastreio: false,
+  posvenda_nf: false,
+  posvenda_instalacao: false,
+  posvenda_garantia: false,
   alert_pending: true,
   alert_repeat_minutes: 30,
   frete_ask_cep_text: 'Para calcular o frete, por favor nos informe o seu CEP aqui nas perguntas que respondemos com as opções de envio e os prazos. Obrigado!',

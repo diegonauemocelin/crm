@@ -31,6 +31,7 @@ import {
   CHANNEL_LABEL,
   consentText,
   DEVICE_RULE_LABEL,
+  INTERNATIONAL_FORM,
   type DeviceRule,
   type FieldCatalogItem,
   type FormField,
@@ -302,6 +303,7 @@ function FormEditor({ form, onClose }: { form: CaptureForm | null; onClose: () =
         fields: f.fields.map(({ key, label, required }) => ({ key, label, required })),
         submitLabel: f.submitLabel,
         successMessage: f.successMessage,
+        language: f.language ?? 'pt',
         afterSubmit: f.afterSubmit,
         redirectUrl: f.afterSubmit === 'redirect' ? f.redirectUrl : null,
         consentText: f.consentText?.trim() || null,
@@ -338,6 +340,23 @@ function FormEditor({ form, onClose }: { form: CaptureForm | null; onClose: () =
             save.mutate()
           }}
         >
+          {!form && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed p-3 text-sm">
+              <span className="text-muted-foreground">Pop-up da loja internacional (cliente final, em espanhol, com o país)?</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const t = INTERNATIONAL_FORM(company)
+                  setF((x) => ({ ...x, ...t, fields: t.fields }))
+                  setTags(t.tags.join(', '))
+                }}
+              >
+                Usar modelo internacional
+              </Button>
+            </div>
+          )}
           <Field label="Nome interno" htmlFor="cf-name" required>
             <Input id="cf-name" autoFocus required maxLength={80} placeholder="Ex.: Orçamento de peças" value={f.name} onChange={(e) => set('name', e.target.value)} />
           </Field>
@@ -396,6 +415,19 @@ function FormEditor({ form, onClose }: { form: CaptureForm | null; onClose: () =
                   <SelectItem value="redirect">Ir para outro endereço</SelectItem>
                 </SelectContent>
               </Select>
+            </Field>
+            <Field label="Idioma dos avisos" htmlFor="cf-lang">
+              <Select value={f.language ?? 'pt'} onValueChange={(v) => set('language', v as 'pt' | 'es' | 'en')}>
+                <SelectTrigger id="cf-lang" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="pt">Português</SelectItem>
+                  <SelectItem value="es">Espanhol (loja internacional)</SelectItem>
+                  <SelectItem value="en">Inglês</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Avisos de campo, "Selecione", lista de países e privacidade. As perguntas e o botão você escreve acima.</p>
             </Field>
             <Field label="Mensagem de agradecimento" htmlFor="cf-success" className="space-y-1.5 sm:col-span-2">
               <Input id="cf-success" maxLength={300} value={f.successMessage} onChange={(e) => set('successMessage', e.target.value)} />

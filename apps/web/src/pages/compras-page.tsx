@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { CheckCircle2Icon, DownloadIcon, ExternalLinkIcon, ImageOffIcon, Loader2Icon, PackageSearchIcon, PencilIcon, PlusIcon, SearchIcon, SendIcon, Trash2Icon, TruckIcon, UploadIcon, XIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { AvisosTab } from '@/components/compras/avisos'
 import { useCloseGuard, useConfirm, isDirty } from '@/components/confirm'
 import { EmptyState, ErrorState, formatDateTime, PageHeader, RequirePermission, TableSkeleton } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
@@ -161,6 +162,7 @@ function Compras() {
           <TabsTrigger value="fornecedores">Fornecedores</TabsTrigger>
           {can('compras', 'create') && <TabsTrigger value="importar">Importar tabela</TabsTrigger>}
           <TabsTrigger value="cotacoes">Cotações enviadas</TabsTrigger>
+          <TabsTrigger value="avisos">Avisos (ruptura e perdas)</TabsTrigger>
         </TabsList>
         <TabsContent value="cotar" className="mt-4">
           <SearchTab picked={picked} toggle={toggle} />
@@ -178,6 +180,9 @@ function Compras() {
         )}
         <TabsContent value="cotacoes" className="mt-4">
           <QuotesTab />
+        </TabsContent>
+        <TabsContent value="avisos" className="mt-4">
+          <AvisosTab />
         </TabsContent>
       </Tabs>
     </div>

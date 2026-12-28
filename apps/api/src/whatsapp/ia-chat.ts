@@ -31,7 +31,7 @@ export interface ChatLine {
 }
 
 /** Pedido de resposta sugerida: a conversa recente e o que a empresa sabe (base de conhecimento e aplicações). */
-export function suggestPrompt(d: { company: string; agent: string; client: string | null; lines: ChatLine[]; knowledge: string[]; products: string[] }) {
+export function suggestPrompt(d: { company: string; agent: string; client: string | null; lines: ChatLine[]; knowledge: string[]; products: string[]; catalog?: string[] }) {
   const convo = d.lines.map((l) => `${l.fromMe ? 'Atendente' : 'Cliente'}: ${l.text}`).join('\n')
   return `Você ajuda um atendente de ${d.company} a responder um cliente no WhatsApp. Escreva a PRÓXIMA mensagem do atendente (${d.agent}).
 
@@ -45,6 +45,9 @@ ${d.knowledge.length ? d.knowledge.map((k) => `- ${k}`).join('\n') : '- (nenhuma
 
 Produtos e aplicações relacionados à conversa:
 ${d.products.length ? d.products.map((p) => `- ${p}`).join('\n') : '- (nenhum encontrado)'}
+
+Produtos do catálogo da loja que combinam com a conversa (cite o código e o nome se for a peça certa; o link vai à parte):
+${d.catalog?.length ? d.catalog.map((p) => `- ${p}`).join('\n') : '- (nenhum encontrado)'}
 
 Conversa (mais antiga primeiro):
 ${convo}
@@ -69,4 +72,57 @@ export function searchTerms(lines: ChatLine[], max = 12) {
 /** Sugestão limpa (sem aspas e sem "Atendente:" na frente). */
 export function cleanSuggestion(text: string) {
   return text.trim().replace(/^(atendente|resposta)\s*:\s*/i, '').replace(/^["“]|["”]$/g, '').trim().slice(0, 1500)
+}
+
+export interface ChatSummary {
+  /** O que o cliente quer, em uma frase. */
+  quer: string
+  /** Peças, códigos, marcas e modelos citados. */
+  pecas: string[]
+  /** O que falta para fechar (dado da máquina, aprovação, pagamento...). */
+  falta: string[]
+  /** Próximo passo sugerido para o atendente. */
+  proximo: string
+}
+
+/** Pedido de resumo da conversa (para quem abre o chat ou recebe o repasse). Resposta em JSON. */
+export function summaryPrompt(d: { company: string; lines: ChatLine[] }) {
+  const convo = d.lines.map((l) => `${l.fromMe ? 'Atendente' : 'Cliente'}: ${l.text}`).join('\n')
+  return `Resuma esta conversa de WhatsApp entre um cliente e ${d.company} (peças) para outro atendente assumir sem ler tudo.
+
+Responda SOMENTE com um JSON neste formato, em português do Brasil:
+{"quer":"o que o cliente quer, em uma frase","pecas":["peça, código, marca ou modelo citado"],"falta":["o que falta para fechar"],"proximo":"o próximo passo do atendente, em uma frase"}
+
+Regras: só o que está na conversa; não invente preço, prazo, estoque nem compatibilidade; listas vazias quando não houver; no máximo 6 itens por lista.
+
+Conversa (mais antiga primeiro):
+${convo}`
+}
+
+/** Lê o JSON do resumo (aceita o texto com cerca de código ou texto em volta). */
+export function parseSummary(text: string): ChatSummary | null {
+  const m = /\{[\s\S]*\}/.exec(text)
+  if (!m) return null
+  try {
+    const j = JSON.parse(m[0]) as Record<string, unknown>
+    const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+    const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => str(x, 160)).filter(Boolean).slice(0, 6) : [])
+    const s = { quer: str(j.quer, 300), pecas: list(j.pecas), falta: list(j.falta), proximo: str(j.proximo, 300) }
+    return s.quer || s.pecas.length || s.falta.length || s.proximo ? s : null
+  } catch {
+    return null
+  }
+}
+
+/** Resumo em texto (nota interna do repasse). */
+export function summaryNote(s: ChatSummary) {
+  return [
+    'Resumo da conversa (IA):',
+    s.quer && `Quer: ${s.quer}`,
+    s.pecas.length && `Peças citadas: ${s.pecas.join('; ')}`,
+    s.falta.length && `Falta: ${s.falta.join('; ')}`,
+    s.proximo && `Próximo passo: ${s.proximo}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
 }

@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PasskeySection } from '@/components/passkey'
-import { ActivityIcon, BarChart3Icon, CalculatorIcon, TruckIcon, SunIcon, MoonIcon, CheckIcon, EyeIcon, BellIcon, BellOffIcon, CheckCheckIcon, ChevronRightIcon, DownloadIcon, LayoutGridIcon, Loader2Icon, LogOutIcon, MailIcon, MessageCircleIcon, MessageSquarePlusIcon, PresentationIcon, SearchIcon, ShareIcon, SquarePlusIcon, UserIcon, XIcon } from 'lucide-react'
+import { ActivityIcon, BarChart3Icon, GaugeIcon, CalculatorIcon, TruckIcon, SunIcon, MoonIcon, CheckIcon, EyeIcon, BellIcon, BellOffIcon, CheckCheckIcon, ChevronRightIcon, DownloadIcon, LayoutGridIcon, Loader2Icon, LogOutIcon, MailIcon, MessageCircleIcon, MessageSquarePlusIcon, PresentationIcon, SearchIcon, ShareIcon, SquarePlusIcon, UserIcon, XIcon } from 'lucide-react'
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -20,6 +20,7 @@ import { Avatar, type ListData, type NumberRef, StartDialog, ThreadView } from '
 import { ColetasHoje } from '@/components/fretes/coletas-hoje'
 import { FilialSwitch } from '@/components/fretes/filial-switch'
 import { ALL_UNITS, useActiveUnit } from '@/lib/fretes'
+import { useIsManager } from '@/lib/gestor'
 
 /**
  * App no celular: só o que a pessoa usa no dia a dia, com cara de WhatsApp. Conversas (lista e conversa em tela
@@ -38,10 +39,14 @@ export const APP_PANELS = [
 /** Monitoramento do WhatsApp: só para quem pode monitorar (permissão de monitoramento ou gestor de equipe). */
 const MONITOR_PANEL = { key: 'monitoramento', title: 'Conversas da equipe', description: 'Conversas por número e atendente, só para leitura', icon: EyeIcon, module: 'chat' } as const
 
+/** Painel do gestor: vendas de hoje, fila parada e vendedores sem retorno (quem vê todas as pré-vendas ou os relatórios). */
+const GESTOR_PANEL = { key: 'gestor', title: 'Painel do gestor', description: 'Vendas de hoje, fila parada e vendedores sem retorno', icon: GaugeIcon, module: 'relatorios' } as const
+
 function usePanels() {
   const { can } = useAuth()
+  const manager = useIsManager()
   const access = useQuery({ queryKey: ['chat-monitoramento'], queryFn: () => api.get<{ scope: 'TODOS' | 'NUMEROS' | 'PESSOAS' | 'EQUIPE' | null }>('/chat/monitoramento'), staleTime: 5 * 60_000, enabled: can('chat') || can('monitoramento') })
-  return [...APP_PANELS.filter((p) => can(p.module)), ...(access.data?.scope ? [MONITOR_PANEL] : [])]
+  return [...(manager ? [GESTOR_PANEL] : []), ...APP_PANELS.filter((p) => can(p.module)), ...(access.data?.scope ? [MONITOR_PANEL] : [])]
 }
 
 /** Moldura do app: conteúdo e a barra de baixo (some dentro de uma conversa, como no WhatsApp). */

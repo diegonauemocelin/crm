@@ -15,6 +15,8 @@ export interface CapturedContact {
   jobTitle?: string | null
   city?: string | null
   state?: string | null
+  /** País (ISO, ex.: AR): fora do Brasil não tem UF e o lead entra na região Internacional. */
+  country?: string | null
 }
 
 export interface Conversion {
@@ -71,7 +73,9 @@ export class LeadCaptureService {
     if (!email && !phone) return null
     const clean = (v: string | null | undefined, n: number) => v?.trim().slice(0, n) || null
     const stateRaw = c.state?.trim().toUpperCase() ?? null
-    const state = stateRaw && (UF_LIST as readonly string[]).includes(stateRaw) ? stateRaw : (phone ? ufFromPhone(phone) : null)
+    const country = c.country && /^[A-Z]{2}$/.test(c.country.toUpperCase()) ? c.country.toUpperCase() : null
+    const abroad = !!country && country !== 'BR'
+    const state = abroad ? null : stateRaw && (UF_LIST as readonly string[]).includes(stateRaw) ? stateRaw : phone ? ufFromPhone(phone) : null
     const at = conv.occurredAt ?? new Date()
     // Veio de anúncio do Google: marca o lead (tag "google-ads") e diz a campanha na linha do tempo.
     const ads = await this.googleAds(tenantId, conv.touch, at)
@@ -101,6 +105,7 @@ export class LeadCaptureService {
           jobTitle: clean(c.jobTitle, 120),
           city: clean(c.city, 80),
           state,
+          ...(country ? { country } : {}),
           ownerId: conv.ownerId ?? null,
           originId,
           tags,
@@ -134,6 +139,8 @@ export class LeadCaptureService {
     if (!existing.jobTitle && c.jobTitle) data.jobTitle = clean(c.jobTitle, 120)
     if (!existing.city && c.city) data.city = clean(c.city, 80)
     if (!existing.state && state) data.state = state
+    // País informado agora (pop-up internacional) num lead ainda sem estado: passa a ser do país informado.
+    if (country && country !== existing.country && !existing.state) data.country = country
     if (!existing.originId) data.originId = originId
     if (!existing.ownerId && conv.ownerId) data.ownerId = conv.ownerId
     if (conv.customFields && Object.keys(conv.customFields).length) {

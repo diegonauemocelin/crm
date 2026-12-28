@@ -3,6 +3,7 @@
  */
 import { normalizePhone, UF_LIST } from '../atendimento/br'
 import { normalizeEmail } from '../leads/mapeamento'
+import { countryOf, FORM_TEXTS, type FormLanguage, phoneWithCountry } from './paises'
 
 /** Campos básicos do lead que um formulário pode pedir. Personalizados usam "custom:<chave>". */
 export const BASE_FIELDS = {
@@ -13,6 +14,8 @@ export const BASE_FIELDS = {
   jobTitle: { label: 'Cargo', type: 'text' },
   city: { label: 'Cidade', type: 'text' },
   state: { label: 'Estado', type: 'uf' },
+  /** País (loja internacional): lista de países; com ele, o WhatsApp é lido com o código do país. */
+  country: { label: 'País', type: 'country' },
   message: { label: 'Mensagem', type: 'textarea' },
   /** Consumidor final, revenda, oficina...: as opções são as de Configurações › Listas do atendimento › Tipos de cliente (ativas). */
   customerType: { label: 'Tipo de cliente', type: 'select' },
@@ -56,7 +59,7 @@ export function cleanFields(raw: unknown, customs: CustomDef[]): { fields: FormF
 }
 
 export interface SubmittedData {
-  contact: { name: string | null; email: string | null; phone: string | null; company: string | null; jobTitle: string | null; city: string | null; state: string | null }
+  contact: { name: string | null; email: string | null; phone: string | null; company: string | null; jobTitle: string | null; city: string | null; state: string | null; country: string | null }
   custom: Record<string, string>
   message: string | null
   /** Tipo de cliente escolhido no formulário (nome do item de Cadastros). */
@@ -79,44 +82,53 @@ export function whatsappFields(w: { askEmail: boolean; requireName?: boolean; re
   ] as FormField[]
 }
 
-export function validateSubmission(fields: FormField[], input: Record<string, unknown>): { data: SubmittedData } | { errors: Record<string, string> } {
+export function validateSubmission(fields: FormField[], input: Record<string, unknown>, lang: FormLanguage = 'pt'): { data: SubmittedData } | { errors: Record<string, string> } {
+  const T = FORM_TEXTS[lang]
   const errors: Record<string, string> = {}
-  const data: SubmittedData = { contact: { name: null, email: null, phone: null, company: null, jobTitle: null, city: null, state: null }, custom: {}, message: null, customerType: null }
+  const data: SubmittedData = { contact: { name: null, email: null, phone: null, company: null, jobTitle: null, city: null, state: null, country: null }, custom: {}, message: null, customerType: null }
+  // País primeiro: o WhatsApp é lido com o código do país escolhido.
+  const countryField = fields.find((f) => f.key === 'country')
+  const countryRaw = countryField ? String(input.country ?? '').trim().toUpperCase() : ''
+  const country = countryOf(countryRaw)?.code ?? null
   for (const f of fields) {
     const raw = input[f.key]
     const value = (Array.isArray(raw) ? raw.join(', ') : typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '').trim()
     if (!value) {
-      if (f.required) errors[f.key] = 'Preencha este campo.'
+      if (f.required) errors[f.key] = T.required
       continue
     }
     if (value.length > (f.key === 'message' ? 2000 : 200)) {
-      errors[f.key] = 'Texto muito longo.'
+      errors[f.key] = T.tooLong
       continue
     }
     switch (f.key) {
       case 'email': {
         const e = normalizeEmail(value)
-        if (!e) errors[f.key] = 'E-mail inválido.'
+        if (!e) errors[f.key] = T.invalidEmail
         else data.contact.email = e
         break
       }
       case 'phone': {
-        const p = normalizePhone(value)
-        if (!p) errors[f.key] = 'Telefone inválido. Use DDD + número.'
+        const p = countryField ? phoneWithCountry(value, country) : normalizePhone(value)
+        if (!p) errors[f.key] = country && country !== 'BR' ? T.invalidPhoneIntl : T.invalidPhone
         else data.contact.phone = p
         break
       }
       case 'state': {
         const uf = value.toUpperCase()
-        if (!(UF_LIST as readonly string[]).includes(uf)) errors[f.key] = 'Estado inválido.'
+        if (!(UF_LIST as readonly string[]).includes(uf)) errors[f.key] = T.invalidState
         else data.contact.state = uf
         break
       }
+      case 'country':
+        if (!country) errors[f.key] = T.invalidCountry
+        else data.contact.country = country
+        break
       case 'message':
         data.message = value
         break
       case 'customerType':
-        if (f.options?.length && !f.options.includes(value)) errors[f.key] = 'Escolha uma das opções.'
+        if (f.options?.length && !f.options.includes(value)) errors[f.key] = T.pickOption
         else data.customerType = value
         break
       case 'name':
@@ -130,7 +142,9 @@ export function validateSubmission(fields: FormField[], input: Record<string, un
         else data.custom[f.key.slice(7)] = value
     }
   }
-  if (!Object.keys(errors).length && !data.contact.email && !data.contact.phone) errors[fields.find((f) => f.key === 'phone' || f.key === 'email')?.key ?? '_'] = 'Informe o e-mail ou o WhatsApp.'
+  // Estado (UF) só vale no Brasil.
+  if (data.contact.country && data.contact.country !== 'BR') data.contact.state = null
+  if (!Object.keys(errors).length && !data.contact.email && !data.contact.phone) errors[fields.find((f) => f.key === 'phone' || f.key === 'email')?.key ?? '_'] = T.needContact
   return Object.keys(errors).length ? { errors } : { data }
 }
 

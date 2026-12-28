@@ -212,6 +212,9 @@ class AiSettingsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) @MaxLength(60, { each: true }) frete_preferidas?: string[]
   @IsOptional() @IsBoolean() posvenda_frete?: boolean
   @IsOptional() @IsBoolean() posvenda_rastreio?: boolean
+  @IsOptional() @IsBoolean() posvenda_nf?: boolean
+  @IsOptional() @IsBoolean() posvenda_instalacao?: boolean
+  @IsOptional() @IsBoolean() posvenda_garantia?: boolean
   @IsOptional() @IsBoolean() alert_pending?: boolean
   @IsOptional() @Type(() => Number) @IsInt() @Min(10) @Max(240) alert_repeat_minutes?: number
 }

@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common'
+import { endToEnd, type StoreOrder } from './ponta-a-ponta'
 import { AuditService } from '../audit/audit.service'
 import { decrypt, encrypt } from '../common/crypto'
 import type { RequestCtx } from '../common/decorators'
@@ -379,6 +380,26 @@ export class MarketingService {
       impressions: r.impressions,
       conversions: Number(r.conversions),
     }))]
+  }
+
+  /**
+   * Funil de ponta a ponta por canal: investimento, leads, pré-vendas, negociação, vendas da pré-venda, pedidos da loja
+   * (Magazord, inclusive marketplaces) dos leads de cada canal no período e a recompra.
+   */
+  async endToEnd(user: AuthUser, q: { from?: string; to?: string }, now = Date.now()) {
+    const p = periods(q.from, q.to, now)
+    const [cfg, n] = await Promise.all([this.config(user.tenantId), this.names(user.tenantId)])
+    const [rows, costs] = await Promise.all([this.loadRecords(user.tenantId, p.start, p.end, cfg, n.campaigns), this.loadCosts(user.tenantId, p.from, p.to, n.campaigns)])
+    const leadIds = [...new Set(rows.map((r) => r.leadId).filter((x): x is string => !!x))]
+    const paid = leadIds.length
+      ? await this.prisma.ecommerceOrder.findMany({ where: { tenantId: user.tenantId, leadId: { in: leadIds }, statusGroup: 'pago', orderedAt: { lte: p.end } }, select: { leadId: true, total: true, channel: true, orderedAt: true }, orderBy: { orderedAt: 'asc' } })
+      : []
+    const firstPaid = new Map<string, number>()
+    for (const o of paid) if (!firstPaid.has(o.leadId!)) firstPaid.set(o.leadId!, o.orderedAt.getTime())
+    const orders: StoreOrder[] = paid
+      .filter((o) => o.orderedAt >= p.start)
+      .map((o) => ({ leadId: o.leadId!, total: Number(o.total), channel: o.channel, repeat: o.orderedAt.getTime() > (firstPaid.get(o.leadId!) ?? Infinity) }))
+    return { from: p.from, to: p.to, channels: endToEnd(rows, costs, orders, PLATFORMS.map((x) => x.key)).map((c) => ({ ...c, label: c.platform === 'total' ? 'Total' : (PLATFORMS.find((x) => x.key === c.platform)?.label ?? c.platform) })) }
   }
 
   /** Tudo o que as telas do módulo mostram, para o período e os filtros (e o período anterior, para comparar). */

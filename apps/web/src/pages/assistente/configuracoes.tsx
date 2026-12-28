@@ -55,6 +55,9 @@ interface AiSettings {
   frete_preferidas?: string[]
   posvenda_frete?: boolean
   posvenda_rastreio?: boolean
+  posvenda_nf?: boolean
+  posvenda_instalacao?: boolean
+  posvenda_garantia?: boolean
   frete_origem_cep?: string
 }
 interface KeyStatus {
@@ -399,6 +402,9 @@ function SettingsForm({ part }: { part: 'respostas' | 'motor' }) {
         <CardContent className="space-y-3">
           {toggle('posvenda_frete', 'Frete a combinar: com o CEP na mensagem, mandar as 3 opções da cotação do CRM (saindo da matriz); sem CEP, pedir o CEP')}
           {toggle('posvenda_rastreio', 'Quando chega: achar o envio da venda nos fretes do CRM e mandar transportadora, código de rastreio e previsão')}
+          {toggle('posvenda_nf', 'Nota fiscal: explicar onde a nota fica no Mercado Livre (Minhas compras › detalhe do pedido)')}
+          {toggle('posvenda_instalacao', 'Como instalar: mandar o artigo de instalação da base de conhecimento do produto; sem artigo, pedir marca, modelo e série da máquina')}
+          {toggle('posvenda_garantia', 'Defeito, peça errada, avaria ou troca: abrir chamado em Garantia e devoluções (um por pedido) e responder com o número do chamado')}
         </CardContent>
       </Card>
       <Card>

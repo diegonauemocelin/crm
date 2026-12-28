@@ -202,6 +202,8 @@ model User {
   screens          String?
   /// Avisos do chat em pop-up (mensagem nova e cliente sem resposta). Desligado: só o número no sino e na aba.
   chatPopups       Boolean     @default(true)
+  /// Avisos de pré-venda nova e de cliente a chamar em pop-up (false = só a marca no sino).
+  attendancePopups Boolean     @default(true)
   /// Visões salvas por tela (telas novas): { leads: [{ id, name, query }], "pre-vendas": [...] }.
   savedViews       Json?
   /// Última versão cujas novidades o usuário já viu (o aviso "Novidades" aparece uma vez por versão).
@@ -949,6 +951,8 @@ model CaptureForm {
   fields         Json
   submitLabel    String   @default("Enviar")
   successMessage String   @default("Recebemos seus dados. Em breve entraremos em contato.")
+  /// Idioma dos textos fixos do formulário (avisos, "Selecione", privacidade): pt, es ou en.
+  language       String   @default("pt")
   /// Depois de enviar: abre o WhatsApp central com a mensagem preenchida ou vai para um endereço.
   afterSubmit    String   @default("mensagem")
   redirectUrl    String?
@@ -1634,6 +1638,9 @@ model WhatsappConversation {
   qualityLevel     String?
   qualityReason    String?
   qualityAt        DateTime?
+  /// Resumo da conversa pela IA (Gemini): { quer, pecas, falta, proximo }, da conversa até aiSummaryFor.
+  aiSummary        Json?
+  aiSummaryFor     DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -5241,4 +5248,28 @@ model WhatsappBroadcastSend {
   @@index([status, dueAt])
   @@index([broadcastId, runAt])
   @@map("whatsapp_broadcast_sends")
+}
+
+/// Recompra pela loja: aviso de troca para um cliente, pela última compra de uma linha (filtros, FPS...) na Magazord.
+model RepurchaseNotice {
+  id       String    @id @default(uuid()) @db.Uuid
+  tenantId String    @db.Uuid
+  leadId   String    @db.Uuid
+  /// Linha de reposição (chave da configuração).
+  line     String
+  /// Pedido da última compra da linha (um aviso por compra).
+  orderId  String    @db.Uuid
+  lastAt   DateTime
+  item     String
+  dueAt    DateTime
+  /// PENDENTE, ENVIADO, FALHOU ou IGNORADO
+  status   String    @default("PENDENTE")
+  sentAt   DateTime?
+  numberId String?   @db.Uuid
+  error    String?
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, leadId, line, orderId])
+  @@index([tenantId, status, dueAt])
+  @@map("repurchase_notices")
 }

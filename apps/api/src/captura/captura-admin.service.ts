@@ -14,6 +14,7 @@ import { RastreamentoService } from '../rastreamento/rastreamento.service'
 import { SettingsService } from '../settings/settings.service'
 import { type AdsTag, type CaptureSettings, CapturaService, cleanAdsTag, DEFAULT_ADS_TAG } from './captura.service'
 import { cleanDesign } from './design'
+import { countryOptions, FORM_TEXTS, formLanguage } from './paises'
 import { BASE_FIELDS, cleanFields, type CustomDef, type FormField, safeRedirect, withCustomerTypes } from './regras'
 
 export interface FormInput {
@@ -21,6 +22,7 @@ export interface FormInput {
   fields: unknown
   submitLabel: string
   successMessage: string
+  language?: string
   afterSubmit: 'mensagem' | 'whatsapp' | 'redirect'
   redirectUrl?: string | null
   consentText?: string | null
@@ -159,6 +161,7 @@ export class CapturaAdminService {
       fields: checked.fields as unknown as Prisma.InputJsonValue,
       submitLabel: d.submitLabel.trim() || 'Enviar',
       successMessage: d.successMessage.trim() || 'Recebemos seus dados.',
+      language: formLanguage(d.language),
       afterSubmit: d.afterSubmit,
       redirectUrl,
       consentText: d.consentText?.trim() || null,
@@ -230,13 +233,17 @@ export class CapturaAdminService {
     this.assertCan(user, 'view')
     const s = await this.captura.settingsOf(user.tenantId)
     const types = await this.customerTypeNames(user.tenantId)
-    const formView = (f: { id: string; name: string; fields: unknown; submitLabel: string; successMessage: string; consentText: string | null }) => ({
+    const formView = (f: { id: string; name: string; fields: unknown; submitLabel: string; successMessage: string; consentText: string | null; language: string }) => ({
       id: f.id,
       name: f.name,
       fields: withCustomerTypes((f.fields ?? []) as FormField[], types),
       submitLabel: f.submitLabel,
       successMessage: f.successMessage,
       consentText: f.consentText,
+      language: formLanguage(f.language),
+      // Prévia: textos fixos e lista de países no idioma do formulário, como no site.
+      texts: FORM_TEXTS[formLanguage(f.language)],
+      ...(((f.fields ?? []) as FormField[]).some((x) => x.key === 'country') ? { countries: countryOptions(formLanguage(f.language)) } : {}),
     })
     if (kind === 'popup') {
       const p = await this.prisma.capturePopup.findFirst({ where: { id, tenantId: user.tenantId }, include: { form: true } })

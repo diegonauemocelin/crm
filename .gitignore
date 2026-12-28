@@ -18,5 +18,8 @@ apps/api/.devdb/
 # Gerado pelo Prisma no build
 apps/api/src/generated/
 
+# Capturas dos testes de tela que falharam (scripts/testes-de-tela.mjs)
+testes-de-tela-falhas/
+
 # Ferramentas locais
 .claude/settings.local.json

@@ -141,6 +141,14 @@ export class MarketingController {
     return this.mkt.analysis(user, { from: q.de, to: q.ate, visao: q.visao, filters: filtersOf(q) })
   }
 
+  /** Funil de ponta a ponta por canal (anúncio → lead → pré-venda → venda → loja → recompra). */
+  @Get('ponta-a-ponta')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  endToEnd(@CurrentUser() user: AuthUser, @Query() q: PeriodDto) {
+    this.assertAny(user, MarketingController.ANALYSIS_MODULES)
+    return this.mkt.endToEnd(user, { from: q.de, to: q.ate })
+  }
+
   @Get('ao-vivo')
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
   live(@CurrentUser() user: AuthUser, @Query() q: MapDto) {

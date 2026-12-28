@@ -633,11 +633,13 @@ export function parseSecretEdit(data: unknown): ParsedSecretEdit | null {
   if (!key || !sem) return null
   const type = sem.secretEncType
   if (type !== undefined && type !== 2 && type !== 'MESSAGE_EDIT') return null
-  const target = str(obj(sem.targetMessageKey)?.id, 120)
+  const tk = obj(sem.targetMessageKey)
+  const target = str(tk?.id, 120)
   const encPayload = bytesOf(sem.encPayload)
   const encIv = bytesOf(sem.encIv ?? sem.encIV)
   if (!target || !encPayload || !encIv || encPayload.length < 17) return null
-  const senders = [key.participant, key.participantAlt, key.remoteJid, key.remoteJidAlt, key.senderPn, key.senderLid].map((v) => str(v, 120)).filter((v): v is string => !!v && !v.endsWith('@g.us'))
+  // Também quem escreveu a original, como veio na chave dela (no grupo, o participant; na conversa, o contato).
+  const senders = [key.participant, key.participantAlt, key.remoteJid, key.remoteJidAlt, key.senderPn, key.senderLid, tk?.participant, tk?.remoteJid].map((v) => str(v, 120)).filter((v): v is string => !!v && !v.endsWith('@g.us'))
   return { targetWaId: target, fromMe: key.fromMe === true, encPayload, encIv, senders: [...new Set(senders)] }
 }
 

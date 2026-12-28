@@ -355,6 +355,20 @@ export class ChatController {
     return this.ia.suggest(user, id)
   }
 
+  /** Resumo da conversa pela IA (guardado até chegar mensagem nova). auto = pedido do painel ao abrir. */
+  @Get('conversas/:id/resumo')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  summary(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.ia.summary(user, id, { auto: true })
+  }
+
+  @Post('conversas/:id/resumo')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  refreshSummary(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.ia.summary(user, id, { force: true })
+  }
+
   /** Transcrição automática dos áudios (só quem cuida das configurações do WhatsApp liga ou desliga). */
   @Get('transcricao')
   transcribeConfig(@CurrentUser() user: AuthUser) {
@@ -740,8 +754,11 @@ export class ChatController {
   /** Atendimento dividido: assumir (userId = eu) ou transferir para atendente ou fila de setor. */
   @Post('conversas/:id/atendente')
   @HttpCode(200)
-  assign(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignDto, @ReqContext() ctx: RequestCtx) {
-    return this.chat.assign(user, id, dto, ctx)
+  async assign(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignDto, @ReqContext() ctx: RequestCtx) {
+    const r = await this.chat.assign(user, id, dto, ctx)
+    // Repasse para outra pessoa ou setor: o resumo da IA vai como nota interna (em segundo plano, sem atrasar a tela).
+    if (dto.userId || dto.sectorId) void this.ia.noteOnTransfer(user, id)
+    return r
   }
 
   /** Salvar o número da conversa como contato na agenda do número de WhatsApp. */

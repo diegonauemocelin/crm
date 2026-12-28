@@ -70,6 +70,7 @@ const pages = {
   appConversa: () => page(() => import('@/pages/app/app-celular'), 'AppConversa'),
   appPaineis: () => page(() => import('@/pages/app/app-celular'), 'AppPaineis'),
   appMonitor: () => page(() => import('@/pages/app/app-celular'), 'AppMonitor'),
+  appGestor: () => page(() => import('@/pages/app/app-gestor'), 'AppGestor'),
   appMonitorConversa: () => page(() => import('@/pages/app/app-celular'), 'AppMonitorConversa'),
   appPainelFrame: () => page(() => import('@/pages/app/app-celular'), 'AppPainelFrame'),
   appConta: () => page(() => import('@/pages/app/app-celular'), 'AppConta'),
@@ -99,6 +100,8 @@ const pages = {
   meusPontos: () => page(() => import('@/pages/meus-pontos-page'), 'MeusPontosPage'),
   webPush: () => page(() => import('@/pages/marketing/web-push'), 'WebPushPage'),
   gruposWhatsapp: () => page(() => import('@/pages/marketing/grupos-whatsapp'), 'GruposWhatsappPage'),
+  perdas: () => page(() => import('@/pages/perdas-page'), 'PerdasPage'),
+  recompraLoja: () => page(() => import('@/pages/recompra-loja-page'), 'RecompraLojaPage'),
   appDaLoja: () => page(() => import('@/pages/marketing/app-da-loja'), 'AppDaLojaPage'),
   garantia: () => page(() => import('@/pages/garantia-page'), 'GarantiaPage'),
   recompra: () => page(() => import('@/pages/recompra-page'), 'RecompraPage'),
@@ -367,6 +370,7 @@ const router = createBrowserRouter([
             children: [
               { index: true, element: <Lazy>{pages.appPaineis()}</Lazy> },
               { path: '/app/paineis/monitoramento', element: <Lazy>{pages.appMonitor()}</Lazy> },
+              { path: '/app/paineis/gestor', element: <Lazy>{pages.appGestor()}</Lazy> },
               {
                 element: <Lazy>{pages.appPainelFrame()}</Lazy>,
                 children: [
@@ -430,6 +434,8 @@ const router = createBrowserRouter([
           { path: 'fidelidade', element: <Lazy>{pages.fidelidade()}</Lazy> },
           { path: 'web-push', element: <Lazy>{pages.webPush()}</Lazy> },
           { path: 'marketing/grupos-whatsapp', element: <Lazy>{pages.gruposWhatsapp()}</Lazy> },
+          { path: 'pre-vendas/perdas', element: <Lazy>{pages.perdas()}</Lazy> },
+          { path: 'pos-vendas/recompra-loja', element: <Lazy>{pages.recompraLoja()}</Lazy> },
           { path: 'marketing/app-da-loja', element: <Lazy>{pages.appDaLoja()}</Lazy> },
           { path: 'meus-brindes', element: <Lazy>{pages.meusBrindes()}</Lazy> },
           { path: 'automacoes/:id', element: <Lazy>{pages.automacao()}</Lazy> },

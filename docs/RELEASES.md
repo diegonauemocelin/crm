@@ -34,6 +34,9 @@ A versão do sistema tem **uma única fonte**: o arquivo [`releases.json`](../re
    npm run release:check
    ```
 
+   Com a API e o web rodando, rode também os testes de tela das telas críticas
+   ([TESTES-DE-TELA.md](TESTES-DE-TELA.md)): `npm run testes:tela` com `E2E_EMAIL` e `E2E_PASSWORD` de um administrador.
+
 4. Faça o commit e crie a tag **no commit da versão** (no PowerShell, um comando por vez; `&&` não funciona):
 
    ```bash

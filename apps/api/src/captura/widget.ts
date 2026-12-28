@@ -8,6 +8,9 @@
 export const CAPTURE_JS = `
   // ---------- Captura: formulários, pop-ups e botão de WhatsApp ----------
   var BASE = C.e.replace(/\\/api\\/public\\/rastreamento\\/coleta$/, '');
+  // Textos fixos em português (formulário sem idioma escolhido); os de espanhol e inglês vêm com o formulário.
+  var TX = { required: 'Preencha este campo.', select: 'Selecione', fillRequired: 'Preencha os campos obrigatórios (*).', sendFail: 'Não foi possível enviar agora. Tente novamente.', sent: 'Enviado!', privacy: 'Seus dados são tratados conforme a nossa ', privacyLink: 'Política de Privacidade', phonePlaceholder: '(00) 00000-0000', phonePlaceholderIntl: 'Código de área + número', close: 'Fechar' };
+  function textsOf(formId) { var f = formId && CFG && CFG.forms[formId]; return (f && f.texts) || TX; }
   var UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
   var CSS = ':host{all:initial;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}*{box-sizing:border-box;font-family:inherit}'
     + '.ovd{position:fixed;inset:0;display:flex;z-index:2147483000;padding:16px}'
@@ -69,22 +72,23 @@ export const CAPTURE_JS = `
     payload.k = C.k; payload.u = location.href; var vid = get('_crm_vid'); if (vid) payload.v = vid;
     fetch(BASE + '/api/public/captura/enviar', { method: 'POST', body: JSON.stringify(payload), credentials: 'omit' })
       .then(function (r) { return r.json(); }).then(done)
-      .catch(function () { done({ ok: false, message: 'Não foi possível enviar agora. Tente novamente.' }); });
+      .catch(function () { done({ ok: false, message: textsOf(payload.formId).sendFail }); });
   }
   function go(url) {
     if (!url || !/^https?:\\/\\//.test(url)) return;
     if (/^https:\\/\\/wa\\.me\\//.test(url) && !isMobile()) { var win = w.open(url, '_blank', 'noopener'); if (win) return; }
     location.href = url;
   }
-  function field(f) {
+  function field(f, T, countries) {
     var lb = el('label'); lb.appendChild(d.createTextNode(f.label + (f.required ? ' *' : '')));
     var input;
     if (f.key === 'message') input = el('textarea');
-    else if (f.key === 'state' || f.type === 'uf') { input = el('select'); input.appendChild(el('option', null, 'Selecione')).value = ''; UFS.forEach(function (u) { input.appendChild(el('option', null, u)).value = u; }); }
-    else if ((f.type === 'select' || f.type === 'multiselect') && f.options) { input = el('select'); if (f.type === 'multiselect') input.multiple = true; else input.appendChild(el('option', null, 'Selecione')).value = ''; f.options.forEach(function (o) { input.appendChild(el('option', null, o)).value = o; }); }
-    else if (f.type === 'boolean') { input = el('select'); [['', 'Selecione'], ['Sim', 'Sim'], ['Não', 'Não']].forEach(function (o) { input.appendChild(el('option', null, o[1])).value = o[0]; }); }
+    else if (f.key === 'country' && countries) { input = el('select'); input.appendChild(el('option', null, T.select)).value = ''; countries.forEach(function (c) { input.appendChild(el('option', null, c.name)).value = c.code; }); input.autocomplete = 'country'; }
+    else if (f.key === 'state' || f.type === 'uf') { input = el('select'); input.appendChild(el('option', null, T.select)).value = ''; UFS.forEach(function (u) { input.appendChild(el('option', null, u)).value = u; }); }
+    else if ((f.type === 'select' || f.type === 'multiselect') && f.options) { input = el('select'); if (f.type === 'multiselect') input.multiple = true; else input.appendChild(el('option', null, T.select)).value = ''; f.options.forEach(function (o) { input.appendChild(el('option', null, o)).value = o; }); }
+    else if (f.type === 'boolean') { input = el('select'); [['', T.select], ['Sim', 'Sim'], ['Não', 'Não']].forEach(function (o) { input.appendChild(el('option', null, o[1])).value = o[0]; }); }
     else { input = el('input'); input.type = f.key === 'email' ? 'email' : f.key === 'phone' ? 'tel' : f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text';
-      if (f.key === 'phone') { input.placeholder = '(00) 00000-0000'; input.autocomplete = 'tel'; } if (f.key === 'email') input.autocomplete = 'email'; if (f.key === 'name') input.autocomplete = 'name'; }
+      if (f.key === 'phone') { input.placeholder = countries ? T.phonePlaceholderIntl : T.phonePlaceholder; input.autocomplete = 'tel'; } if (f.key === 'email') input.autocomplete = 'email'; if (f.key === 'name') input.autocomplete = 'name'; }
     input.name = f.key; if (f.required) input.required = true; input.maxLength = f.key === 'message' ? 2000 : 200;
     lb.appendChild(input); var er = el('span', 'err'); lb.appendChild(er);
     return { lb: lb, input: input, err: er, f: f };
@@ -191,7 +195,7 @@ export const CAPTURE_JS = `
     ov.style.alignItems = corner || pos === 'inferior' ? 'flex-end' : 'center';
     if (pos === 'inferior') { ov.style.padding = '0'; card.style.maxWidth = 'none'; card.style.borderRadius = px(box.radius, 14) + ' ' + px(box.radius, 14) + ' 0 0'; card.style.maxHeight = '88vh'; }
     if (pos === 'tela_cheia') { ov.style.padding = '0'; card.style.maxWidth = 'none'; card.style.height = '100%'; card.style.maxHeight = '100%'; card.style.borderRadius = '0'; }
-    var x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.onclick = close; x.style.color = col(box.closeColor, '#0f172a'); x.style.zIndex = '2';
+    var x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', (f.texts || TX).close); x.onclick = close; x.style.color = col(box.closeColor, '#0f172a'); x.style.zIndex = '2';
     card.insertBefore(x, card.firstChild);
     if (!corner) ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     ov.appendChild(card); hh.r.appendChild(ov);
@@ -199,12 +203,14 @@ export const CAPTURE_JS = `
   /** Monta um formulário. opts: { kind, formId, popupId, color, fields?, submitLabel?, consentText?, style?, scale?, onDone } */
   function renderForm(root, opts) {
     var started = Date.now();
+    var FF = (opts.formId && CFG && CFG.forms[opts.formId]) || null;
+    var T = (FF && FF.texts) || TX;
     var form = el('form', 'f'); form.noValidate = true;
-    var list = opts.fields.map(field); list.forEach(function (x) { form.appendChild(x.lb); });
+    var list = opts.fields.map(function (f) { return field(f, T, FF && FF.countries); }); list.forEach(function (x) { form.appendChild(x.lb); });
     var hp = el('input', 'hp'); hp.name = 'website'; hp.tabIndex = -1; hp.autocomplete = 'off'; form.appendChild(hp);
     var consent = null;
     if (opts.consentText) { var cl = el('label', 'chk'); consent = el('input'); consent.type = 'checkbox'; cl.appendChild(consent); cl.appendChild(d.createTextNode(opts.consentText)); form.appendChild(cl); }
-    if (CFG && CFG.privacyUrl) { var pv = el('span', 'priv', 'Seus dados são tratados conforme a nossa '); var a = el('a', null, 'Política de Privacidade'); a.href = CFG.privacyUrl; a.target = '_blank'; a.rel = 'noopener'; pv.appendChild(a); pv.appendChild(d.createTextNode('.')); form.appendChild(pv); }
+    if (CFG && CFG.privacyUrl) { var pv = el('span', 'priv', T.privacy); var a = el('a', null, T.privacyLink); a.href = CFG.privacyUrl; a.target = '_blank'; a.rel = 'noopener'; pv.appendChild(a); pv.appendChild(d.createTextNode('.')); form.appendChild(pv); }
     var msg = el('div', 'msg'); var btn = el('button', null, opts.submitLabel || 'Enviar'); btn.type = 'submit'; btn.style.background = opts.color || '#1d4ed8';
     form.appendChild(btn); form.appendChild(msg);
     if (opts.style) styleForm(form, list, btn, opts.style, opts.scale || 1);
@@ -215,18 +221,18 @@ export const CAPTURE_JS = `
       list.forEach(function (x) {
         x.err.textContent = ''; var v = x.input.multiple ? Array.prototype.filter.call(x.input.options, function (o) { return o.selected; }).map(function (o) { return o.value; }) : x.input.value; data[x.f.key] = v;
         // Obrigatório vazio: avisa no campo e não envia.
-        if (x.f.required && !(x.input.multiple ? v.length : String(v).trim())) { x.err.textContent = 'Preencha este campo.'; if (!missing) missing = x.input; }
+        if (x.f.required && !(x.input.multiple ? v.length : String(v).trim())) { x.err.textContent = T.required; if (!missing) missing = x.input; }
       });
-      if (missing) { msg.textContent = 'Preencha os campos obrigatórios (*).'; try { missing.focus(); } catch (e) {} return; }
+      if (missing) { msg.textContent = T.fillRequired; try { missing.focus(); } catch (e) {} return; }
       btn.disabled = true; msg.textContent = '';
       capSend({ kind: opts.kind, formId: opts.formId, popupId: opts.popupId, whatsappId: opts.whatsappId, d: data, consent: consent ? consent.checked : undefined, hp: hp.value, t: Date.now() - started }, function (res) {
         btn.disabled = false;
         if (!res || !res.ok) {
-          msg.textContent = (res && res.message) || 'Não foi possível enviar.';
+          msg.textContent = (res && res.message) || T.sendFail;
           if (res && res.errors) list.forEach(function (x) { if (res.errors[x.f.key]) x.err.textContent = res.errors[x.f.key]; });
           return;
         }
-        form.textContent = ''; form.appendChild(el('div', 'ok', res.message || 'Enviado!'));
+        form.textContent = ''; form.appendChild(el('div', 'ok', res.message || T.sent));
         // Antes de abrir o WhatsApp, espera as tags do Google Tag Manager terminarem (no máximo 1,5 s) para a
         // conversão sair antes de trocar de página. Sem GTM, uma pausa curta.
         var left = false;
@@ -262,7 +268,7 @@ export const CAPTURE_JS = `
       return;
     }
     var ov = el('div', 'ov'); var card = el('div', 'card'); ov.appendChild(card);
-    var x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.onclick = close; card.appendChild(x);
+    var x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', (f.texts || TX).close); x.onclick = close; card.appendChild(x);
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     if (p.imageUrl && /^https:\\/\\//.test(p.imageUrl)) { var img = el('img'); img.src = p.imageUrl; img.alt = ''; card.appendChild(img); }
     var inner = el('div', 'in'); card.appendChild(inner); inner.appendChild(el('h2', null, p.title)); if (p.text) inner.appendChild(el('p', 't', p.text));

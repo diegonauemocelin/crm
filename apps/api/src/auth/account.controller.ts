@@ -21,6 +21,7 @@ class PreferencesDto {
   @ApiProperty({ enum: ThemeMode, required: false }) @IsOptional() @IsEnum(ThemeMode) theme?: ThemeMode
   @ApiProperty({ enum: ['ATUAL', 'NOVO'], required: false }) @IsOptional() @IsIn(['ATUAL', 'NOVO']) screens?: 'ATUAL' | 'NOVO'
   @ApiPropertyOptional({ description: 'Avisos do chat em pop-up (false = só o número no sino)' }) @IsOptional() @IsBoolean() chatPopups?: boolean
+  @ApiPropertyOptional({ description: 'Avisos de pré-venda nova e de cliente a chamar em pop-up (false = só a marca no sino)' }) @IsOptional() @IsBoolean() attendancePopups?: boolean
 }
 
 class ViewsDto {

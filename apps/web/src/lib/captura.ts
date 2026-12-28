@@ -22,6 +22,8 @@ export interface CaptureForm {
   fields: FormField[]
   submitLabel: string
   successMessage: string
+  /** Idioma dos textos fixos (avisos, "Selecione", privacidade): pt, es ou en. */
+  language?: 'pt' | 'es' | 'en'
   afterSubmit: AfterSubmit
   redirectUrl: string | null
   consentText: string | null
@@ -126,6 +128,28 @@ export const TRIGGER_LABEL: Record<Trigger, string> = { delay: 'Depois de alguns
 export const DEVICE_RULE_LABEL: Record<DeviceRule, string> = { todos: 'Celular e computador', celular: 'Só celular', computador: 'Só computador' }
 
 /** Texto padrão do consentimento (LGPD); {empresa} vira o nome cadastrado em Identidade da empresa. */
+/**
+ * Modelo do formulário da loja internacional (cliente final da América Latina, em espanhol): pede o país, e o lead
+ * entra na região Internacional (segmentos, automações e pré-vendas de fora do Brasil).
+ */
+export const INTERNATIONAL_FORM = (company: string) => ({
+  name: 'Loja internacional · cliente final',
+  fields: [
+    { key: 'name', label: 'Nombre', required: true },
+    { key: 'country', label: 'País', required: true },
+    { key: 'phone', label: 'WhatsApp', required: true },
+    { key: 'email', label: 'Correo electrónico', required: false },
+    { key: 'message', label: '¿Qué pieza buscas? (marca, modelo y código)', required: false },
+  ],
+  submitLabel: 'Quiero mi cotización',
+  successMessage: '¡Gracias! Nuestro equipo te contactará por WhatsApp en breve.',
+  language: 'es' as const,
+  afterSubmit: 'mensagem' as AfterSubmit,
+  consentText: `Quiero recibir ofertas y novedades${company ? ` de ${company}` : ''} por correo electrónico. Puedo cancelar cuando quiera.`,
+  originName: 'Loja internacional',
+  tags: ['internacional'],
+})
+
 export const consentText = (company: string) => `Quero receber ofertas e novidades${company ? ` da ${company}` : ''} por e-mail. Posso cancelar quando quiser.`
 
 /** Uma linha por padrão de página (o painel guarda como lista). */

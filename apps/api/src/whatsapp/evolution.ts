@@ -4,6 +4,7 @@
  */
 
 import { profilePictureUrl } from './contato-wa'
+import { secretOfSent } from './edicao-cripto'
 
 export type EvolutionState = 'open' | 'connecting' | 'close'
 export type NumberStatus = 'CONECTADO' | 'CONECTANDO' | 'DESCONECTADO'
@@ -368,11 +369,12 @@ export class EvolutionClient {
   }
 
   /** Resposta dos envios: id da mensagem no WhatsApp e o contato como o WhatsApp registrou. */
-  private sent(r: { key?: { id?: unknown; remoteJid?: unknown }; messageTimestamp?: unknown } | null) {
+  private sent(r: { key?: { id?: unknown; remoteJid?: unknown }; messageTimestamp?: unknown; message?: unknown } | null) {
     const id = typeof r?.key?.id === 'string' ? r.key.id : null
     if (!id) throw new EvolutionError('O serviço de WhatsApp não confirmou o envio.', null)
     const ts = Number(r?.messageTimestamp)
-    return { waId: id, remoteJid: typeof r?.key?.remoteJid === 'string' ? r.key.remoteJid : null, at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000) : new Date() }
+    // A chave da mensagem (messageSecret) abre as edições que o celular da empresa fizer nela depois.
+    return { waId: id, remoteJid: typeof r?.key?.remoteJid === 'string' ? r.key.remoteJid : null, at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000) : new Date(), secret: secretOfSent(r) }
   }
 
   /** Contatos que o WhatsApp do número conhece (agenda sincronizada e quem já conversou). */
