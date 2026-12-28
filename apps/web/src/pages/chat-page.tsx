@@ -1645,6 +1645,8 @@ const MAX_FILES = 10
 
 function Composer({ thread, replyTo, onClearReply, dropped, onDroppedUsed, compact = false }: { thread: Thread; replyTo?: Message | null; onClearReply?: () => void; dropped?: File[] | null; onDroppedUsed?: () => void; compact?: boolean }) {
   const [suggesting, setSuggesting] = useState(false)
+  /** Produtos do catálogo que a IA achou na conversa (o link entra na mensagem com um clique). */
+  const [catalog, setCatalog] = useState<{ code: string; name: string; url: string | null; image: string | null; inStock: boolean | null }[]>([])
   const { can } = useAuth()
   const qc = useQueryClient()
   const [text, setText] = useState('')
@@ -1652,6 +1654,8 @@ function Composer({ thread, replyTo, onClearReply, dropped, onDroppedUsed, compa
   const file = files[0] ?? null
   const input = useRef<HTMLInputElement>(null)
   const id = thread.conversation.id
+  // Outra conversa: as peças sugeridas da anterior saem.
+  useEffect(() => setCatalog([]), [id])
   // Prévia das fotos anexadas ou coladas (some ao trocar ou tirar o arquivo).
   const previews = useMemo(() => files.map((f) => (f.type.startsWith('image/') ? URL.createObjectURL(f) : null)), [files])
   useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews])
@@ -1897,8 +1901,9 @@ function Composer({ thread, replyTo, onClearReply, dropped, onDroppedUsed, compa
   const suggest = async () => {
     setSuggesting(true)
     try {
-      const r = await api.post<{ text: string }>(`/chat/conversas/${id}/sugerir`)
+      const r = await api.post<{ text: string; catalog?: { code: string; name: string; url: string | null; image: string | null; inStock: boolean | null }[] }>(`/chat/conversas/${id}/sugerir`)
       setText(r.text)
+      setCatalog(r.catalog ?? [])
       toast.success('Sugestão da IA na caixa de mensagem: revise antes de enviar.')
     } catch (e) {
       toast.error(errorMessage(e))
@@ -2050,6 +2055,30 @@ function Composer({ thread, replyTo, onClearReply, dropped, onDroppedUsed, compa
           </Button>
         </div>
       ))}
+      {catalog.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs" aria-label="Produtos do catálogo sugeridos pela IA">
+          <span className="text-muted-foreground">Peças do catálogo:</span>
+          {catalog.map((p) => (
+            <button
+              key={p.code}
+              type="button"
+              className="flex max-w-64 items-center gap-1.5 rounded-full border bg-card px-2 py-1 hover:bg-muted"
+              title={`${p.code} · ${p.name}${p.inStock === false ? ' · sem estoque' : ''}${p.url ? ' · clique para pôr o link na mensagem' : ''}`}
+              onClick={() => {
+                setText((t) => `${t.trim()}${t.trim() ? '\n\n' : ''}${p.name} (cód. ${p.code})${p.url ? `\n${p.url}` : ''}`)
+                setCatalog((c) => c.filter((x) => x.code !== p.code))
+              }}
+            >
+              {p.image && <img src={p.image} alt="" className="size-5 shrink-0 rounded object-cover" />}
+              <span className="truncate">{p.name}</span>
+              {p.inStock === false && <span className="shrink-0 text-amber-700">sem estoque</span>}
+            </button>
+          ))}
+          <button type="button" className="text-muted-foreground hover:underline" onClick={() => setCatalog([])}>
+            Fechar
+          </button>
+        </div>
+      )}
       <div className="flex items-end gap-1.5">
         <input
           ref={input}

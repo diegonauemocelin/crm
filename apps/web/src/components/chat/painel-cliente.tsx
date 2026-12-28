@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ClipboardListIcon, HeadsetIcon, Loader2Icon, MegaphoneIcon, SparklesIcon, UserCheckIcon, UserIcon } from 'lucide-react'
+import { ClipboardListIcon, HeadsetIcon, Loader2Icon, MegaphoneIcon, RefreshCwIcon, SparklesIcon, UserCheckIcon, UserIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -41,6 +41,75 @@ function Box({ title, children, tone }: { title: string; children: React.ReactNo
     <section className={cn('space-y-1.5 rounded-lg border bg-card p-3', tone === 'brand' && 'border-[color:var(--brand)]/40 bg-[color:var(--brand)]/5')}>
       <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
       {children}
+    </section>
+  )
+}
+
+interface ChatSummary {
+  quer: string
+  pecas: string[]
+  falta: string[]
+  proximo: string
+}
+
+/**
+ * Resumo da conversa pela IA (Gemini): pedido sozinho ao abrir quando a conversa já tem mensagens o bastante; fica
+ * guardado até chegar mensagem nova (abrir de novo não gasta outra chamada).
+ */
+function SummaryBox({ id }: { id: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['chat-resumo', id], queryFn: () => api.get<{ summary: ChatSummary | null; at: string | null; reason?: string }>(`/chat/conversas/${id}/resumo`), staleTime: 60_000, retry: false })
+  const [busy, setBusy] = useState(false)
+  const refresh = async () => {
+    setBusy(true)
+    try {
+      const r = await api.post<{ summary: ChatSummary | null; at: string | null; reason?: string }>(`/chat/conversas/${id}/resumo`)
+      qc.setQueryData(['chat-resumo', id], r)
+      if (r.reason && !r.summary) toast.error(r.reason)
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const s = q.data?.summary
+  return (
+    <section className="space-y-1.5 rounded-lg border bg-card p-3" aria-busy={q.isLoading || busy}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <SparklesIcon className="size-3.5 text-[color:var(--brand)]" aria-hidden /> Resumo da IA
+        </h3>
+        <Button type="button" size="icon" variant="ghost" className="size-6" disabled={busy || q.isLoading} onClick={() => void refresh()} aria-label={s ? 'Refazer o resumo' : 'Resumir a conversa'} title={s ? 'Refazer o resumo' : 'Resumir a conversa'}>
+          {busy || q.isLoading ? <Loader2Icon className="size-3.5 animate-spin" /> : <RefreshCwIcon className="size-3.5" />}
+        </Button>
+      </div>
+      {q.isLoading ? (
+        <p className="text-xs text-muted-foreground">Resumindo a conversa…</p>
+      ) : s ? (
+        <div className="space-y-1.5 text-sm">
+          {s.quer && <p>{s.quer}</p>}
+          {s.pecas.length > 0 && (
+            <p className="text-xs">
+              <span className="font-medium">Peças: </span>
+              {s.pecas.join(' · ')}
+            </p>
+          )}
+          {s.falta.length > 0 && (
+            <p className="text-xs">
+              <span className="font-medium">Falta: </span>
+              {s.falta.join(' · ')}
+            </p>
+          )}
+          {s.proximo && (
+            <p className="text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">Próximo passo: </span>
+              {s.proximo}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">{q.data?.reason ?? 'Clique em atualizar para resumir a conversa.'}</p>
+      )}
     </section>
   )
 }
@@ -103,6 +172,8 @@ export function ClientPanel({ id, monitor }: { id: string; monitor: boolean }) {
           </div>
         )}
       </div>
+
+      {!monitor && d.conversation.category !== 'GRUPO' && <SummaryBox id={id} />}
 
       <Box title="Como chegou">
         {d.record?.adsVia ? (

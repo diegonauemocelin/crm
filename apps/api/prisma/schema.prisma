@@ -1638,6 +1638,9 @@ model WhatsappConversation {
   qualityLevel     String?
   qualityReason    String?
   qualityAt        DateTime?
+  /// Resumo da conversa pela IA (Gemini): { quer, pecas, falta, proximo }, da conversa até aiSummaryFor.
+  aiSummary        Json?
+  aiSummaryFor     DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
