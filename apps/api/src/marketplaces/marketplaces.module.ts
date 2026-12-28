@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import { AdsPlanoService } from './ads-plano.service'
 import { MarketplacesController } from './marketplaces.controller'
 import { MarketplacesService } from './marketplaces.service'
 import { MercadoLivreService } from './mercadolivre.service'
@@ -7,6 +8,6 @@ import { MercadoLivreService } from './mercadolivre.service'
 @Module({
   exports: [MercadoLivreService, MarketplacesService],
   controllers: [MarketplacesController],
-  providers: [MercadoLivreService, MarketplacesService],
+  providers: [MercadoLivreService, MarketplacesService, AdsPlanoService],
 })
 export class MarketplacesModule {}

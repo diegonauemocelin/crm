@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/confirm'
 import { CopyField } from '@/components/copy-field'
+import { MlAdsPlanning } from '@/components/marketplaces/planejamento-ads'
 import { SalesResultCard } from '@/components/marketplaces/resultado-vendas'
 import { type Col, SimpleTable } from '@/components/marketing/tabela'
 import { DeltaTag, Kpi, MktFilters, TrendChart } from '@/components/marketing/ui'
@@ -335,7 +336,11 @@ function MercadoLivre() {
                 <TabsTrigger value="campanhas">Campanhas Product Ads ({d.campaigns.length})</TabsTrigger>
                 <TabsTrigger value="anuncios">Anúncios ({d.ads.length})</TabsTrigger>
                 <TabsTrigger value="display">Display Ads ({d.display.length})</TabsTrigger>
+                <TabsTrigger value="planejamento">Planejamento com IA</TabsTrigger>
               </TabsList>
+              <TabsContent value="planejamento">
+                <MlAdsPlanning />
+              </TabsContent>
               <TabsContent value="campanhas">
                 <SimpleTable title="Campanhas de Product Ads" rows={d.campaigns} cols={campaignCols(true)} rowKey={(r) => r.id} exportName={`ml-campanhas-${f.from}-${f.to}`} exportModule="marketplaces" />
               </TabsContent>

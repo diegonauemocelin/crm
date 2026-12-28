@@ -1,10 +1,13 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Post, Put, Query } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { IsOptional, IsString, Matches, MaxLength } from 'class-validator'
+import { Type } from 'class-transformer'
+import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator'
 import { AuditService } from '../audit/audit.service'
 import { CurrentUser, ReqContext, type RequestCtx, RequirePermission } from '../common/decorators'
 import type { AuthUser } from '../common/types'
+import { PLAN_PERIODS, type PlanPeriod } from './ads-plano'
+import { AdsPlanoService } from './ads-plano.service'
 import { MarketplacesService } from './marketplaces.service'
 import { MlError, mlView, todayBr } from './mercadolivre'
 import { MercadoLivreService } from './mercadolivre.service'
@@ -28,6 +31,11 @@ class CredentialsDto {
 class CallbackDto {
   @IsString() @MaxLength(500) code!: string
   @IsString() @MaxLength(200) state!: string
+}
+
+class AdsPlanDto {
+  @IsOptional() @Type(() => Number) @IsIn([...PLAN_PERIODS]) dias?: PlanPeriod
+  @IsOptional() @IsBoolean() ia?: boolean
 }
 
 class AdvertiserDto {
@@ -56,6 +64,7 @@ export class MarketplacesController {
     private readonly panels: MarketplacesService,
     private readonly ml: MercadoLivreService,
     private readonly audit: AuditService,
+    private readonly adsPlan: AdsPlanoService,
   ) {}
 
   @Get('visao-geral')
@@ -70,6 +79,15 @@ export class MarketplacesController {
   mercadoLivre(@CurrentUser() user: AuthUser, @Query() q: MlPanelDto) {
     const p = period(q)
     return this.panels.mercadoLivre(user.tenantId, p.from, p.to, q.campanha)
+  }
+
+  /** Planejamento de campanhas com IA (Gemini): só sugestão; o CRM não cria nem altera campanhas no Mercado Livre. */
+  @Post('mercado-livre/planejamento')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RequirePermission('marketplaces', 'view')
+  adsPlanning(@CurrentUser() user: AuthUser, @Body() dto: AdsPlanDto) {
+    return this.adsPlan.plan(user.tenantId, dto.dias ?? 30, dto.ia !== false)
   }
 
   // ---------- Conexão com o Mercado Livre ----------
