@@ -757,7 +757,7 @@ export class ChatController {
   async assign(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignDto, @ReqContext() ctx: RequestCtx) {
     const r = await this.chat.assign(user, id, dto, ctx)
     // Repasse para outra pessoa ou setor: o resumo da IA vai como nota interna (em segundo plano, sem atrasar a tela).
-    if (dto.userId || dto.sectorId) void this.ia.noteOnTransfer(user, id)
+    if (dto.userId || dto.sectorId) void this.ia.noteOnTransfer(user, id).catch(() => undefined)
     return r
   }
 

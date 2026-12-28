@@ -212,8 +212,12 @@ export class IaChatService implements OnApplicationBootstrap, OnModuleDestroy {
    * até chegar mensagem nova: abrir de novo não gasta outra chamada do Gemini. auto = só quando já tem conversa o
    * bastante (o painel pede sozinho ao abrir).
    */
-  async summary(user: AuthUser, conversationId: string, opts: { force?: boolean; auto?: boolean } = {}): Promise<{ summary: ChatSummary | null; at: Date | null; reason?: string }> {
-    const conv = await this.chat.conversationFor(user, conversationId)
+  async summary(user: AuthUser, conversationId: string, opts: { force?: boolean; auto?: boolean; byTenant?: boolean } = {}): Promise<{ summary: ChatSummary | null; at: Date | null; reason?: string }> {
+    // byTenant: ação do servidor depois de um repasse já autorizado (quem repassou pode não ver mais a conversa).
+    const conv = opts.byTenant
+      ? await this.prisma.whatsappConversation.findFirst({ where: { id: conversationId, tenantId: user.tenantId }, select: { id: true } })
+      : await this.chat.conversationFor(user, conversationId)
+    if (!conv) return { summary: null, at: null, reason: 'Conversa não encontrada.' }
     const row = await this.prisma.whatsappConversation.findUnique({ where: { id: conv.id }, select: { aiSummary: true, aiSummaryFor: true, lastMessageAt: true, category: true } })
     const fresh = row?.aiSummary && row.aiSummaryFor && row.lastMessageAt && row.aiSummaryFor.getTime() >= row.lastMessageAt.getTime()
     if (fresh && !opts.force) return { summary: row!.aiSummary as unknown as ChatSummary, at: row!.aiSummaryFor }
@@ -239,12 +243,14 @@ export class IaChatService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Repasse para outra pessoa: o resumo entra como nota interna na conversa (quem recebe lê sem rolar tudo). */
   async noteOnTransfer(user: AuthUser, conversationId: string) {
-    const r = await this.summary(user, conversationId, { auto: true })
-    if (!r.summary) return
-    // Nota da IA (não da pessoa): entra direto, sem a permissão de escrever nota interna.
-    await this.prisma.whatsappMessage
-      .create({ data: { tenantId: user.tenantId, conversationId, waId: `nota:ia:${Date.now()}:${conversationId.slice(0, 8)}`, fromMe: true, type: 'nota', text: summaryNote(r.summary), internal: true, sentByName: 'Resumo da IA', status: 'NOTA', sentAt: new Date() } })
-      .then(() => this.prisma.whatsappConversation.update({ where: { id: conversationId }, data: { noteUnread: true } }))
-      .catch((e: Error) => this.logger.warn(`Resumo no repasse: ${e.message}`))
+    try {
+      const r = await this.summary(user, conversationId, { auto: true, byTenant: true })
+      if (!r.summary) return
+      // Nota da IA (não da pessoa): entra direto, sem a permissão de escrever nota interna.
+      await this.prisma.whatsappMessage.create({ data: { tenantId: user.tenantId, conversationId, waId: `nota:ia:${Date.now()}:${conversationId.slice(0, 8)}`, fromMe: true, type: 'nota', text: summaryNote(r.summary), internal: true, sentByName: 'Resumo da IA', status: 'NOTA', sentAt: new Date() } })
+      await this.prisma.whatsappConversation.update({ where: { id: conversationId }, data: { noteUnread: true } })
+    } catch (e) {
+      this.logger.warn(`Resumo no repasse: ${(e as Error).message}`)
+    }
   }
 }
