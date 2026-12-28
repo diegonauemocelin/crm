@@ -2,6 +2,17 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.69",
+      "date": "2026-12-28",
+      "title": "Correção no resumo da IA ao repassar conversa",
+      "changes": [
+        {
+          "type": "correcao",
+          "text": "Chat: ao repassar uma conversa para outra pessoa ou setor, o resumo da IA não trava mais o sistema quando quem repassou deixa de ver a conversa; se o resumo falhar, o repasse segue normalmente."
+        }
+      ]
+    },
+    {
       "version": "3.1.68",
       "date": "2026-12-28",
       "title": "Planejamento do Mercado Livre Ads com IA, recompra pela loja, perdas e ruptura para Compras e painel do gestor no celular",
