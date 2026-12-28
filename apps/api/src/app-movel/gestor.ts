@@ -12,6 +12,26 @@ export function isManager(perms: PermissionSet, isSystem: boolean) {
   return (pre?.view === true && pre.scope === 'ALL') || perms.relatorios?.view === true
 }
 
+/** Módulos que já mostram os pedidos pagos da loja (ao vivo dos relatórios, dashboard executivo e marketplaces). */
+export const STORE_SALES_MODULES = ['relatorios', 'mi_executivo', 'marketplaces'] as const
+
+/** Pedidos pagos da loja (quantidade e R$) só para quem já vê as vendas da loja em outro lugar do CRM. */
+export function canSeeStoreSales(perms: PermissionSet, isSystem: boolean) {
+  if (isSystem) return true
+  return STORE_SALES_MODULES.some((m) => perms[m]?.view === true)
+}
+
+/**
+ * Aviso no celular: os números são da empresa toda (pré-vendas novas paradas e clientes esperando no WhatsApp), então
+ * só vai para quem vê todas as pré-vendas e todas as conversas (escopo "Todos" nos dois). Administrador sempre.
+ */
+export function canReceiveAviso(perms: PermissionSet, isSystem: boolean) {
+  if (isSystem) return true
+  const pre = perms.pre_vendas
+  const chat = perms.chat
+  return pre?.view === true && pre.scope === 'ALL' && chat?.view === true && chat.scope === 'ALL'
+}
+
 /** Dia em Brasília (UTC-3): hoje até agora, ontem inteiro e ontem até a mesma hora (comparação justa). */
 export function dayRanges(now = new Date()) {
   const day = new Date(now.getTime() - 3 * 3_600_000).toISOString().slice(0, 10)

@@ -35,7 +35,8 @@ interface Panel {
     chat: { closed: boolean; yellowMinutes: number; redMinutes: number; count: number; red: number; items: { conversationId: string; name: string; preview: string | null; since: string }[] } | null
   }
   sellers: { alertHours: number; total: number; items: { sellerId: string | null; name: string; phone: string | null; count: number; oldest: string | null; items: { id: string; name: string; forwardedAt: string | null }[] }[] } | null
-  aviso: { enabled: boolean; threshold: number }
+  /** Só para quem vê todas as pré-vendas e todas as conversas (os números do aviso são da empresa toda). */
+  aviso: { enabled: boolean; threshold: number } | null
 }
 
 const minutesSince = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60_000))
@@ -66,11 +67,11 @@ function Section({ title, icon: Icon, count, alert, children }: { title: string;
 function SalesCard({ label, icon: Icon, s }: { label: string; icon: typeof ClockIcon; s: Sales }) {
   const up = s.change !== null && s.change >= 0
   return (
-    <div className="rounded-xl border bg-card p-3">
+    <div className="min-w-0 rounded-xl border bg-card p-3">
       <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <Icon className="size-3.5" /> {label}
+        <Icon className="size-3.5 shrink-0" /> <span className="min-w-0 truncate">{label}</span>
       </span>
-      <span className="mt-1 block text-xl font-bold tabular-nums">{money(s.value)}</span>
+      <span className="mt-1 block text-lg font-bold break-words tabular-nums sm:text-xl">{money(s.value)}</span>
       <span className="block text-sm text-muted-foreground tabular-nums">{s.count} venda(s)</span>
       <span className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
         {s.change !== null && (
@@ -80,11 +81,11 @@ function SalesCard({ label, icon: Icon, s }: { label: string; icon: typeof Clock
             {s.change}%
           </span>
         )}
-        <span>
+        <span className="min-w-0 break-words tabular-nums">
           ontem até agora: {money(s.yesterdayUntilNow.value)} ({s.yesterdayUntilNow.count})
         </span>
       </span>
-      <span className="block text-xs text-muted-foreground">
+      <span className="block text-xs break-words text-muted-foreground tabular-nums">
         ontem no dia: {money(s.yesterday.value)} ({s.yesterday.count})
       </span>
     </div>
@@ -115,7 +116,7 @@ export function AppGestor() {
   const [opening, setOpening] = useState<string | null>(null)
   const q = useQuery({ queryKey: ['app-gestor'], queryFn: () => api.get<Panel>('/app/gestor'), refetchInterval: 60_000, enabled: isManager })
   const aviso = useMutation({
-    mutationFn: (d: { enabled: boolean; threshold?: number }) => api.put<Panel['aviso']>('/app/gestor/aviso', d),
+    mutationFn: (d: { enabled: boolean; threshold?: number }) => api.put<NonNullable<Panel['aviso']>>('/app/gestor/aviso', d),
     onSuccess: (a) => {
       qc.setQueryData<Panel>(['app-gestor'], (p) => (p ? { ...p, aviso: a } : p))
       toast.success(a.enabled ? 'Aviso ligado. Ative as notificações em Conta, se ainda não ativou.' : 'Aviso desligado.')
@@ -136,6 +137,7 @@ export function AppGestor() {
   const d = q.data
   const pre = d?.queue.preVendas
   const chat = d?.queue.chat
+  const av = d?.aviso
   return (
     <div className="min-h-full pb-6">
       <header className="sticky top-0 z-10 bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
@@ -160,7 +162,7 @@ export function AppGestor() {
       {d && (
         <>
           <Section title="Vendas de hoje" icon={TrendingUpIcon}>
-            <div className="grid grid-cols-2 gap-2">
+            <div className={cn('grid gap-2', d.sales.preVendas && d.sales.loja ? 'grid-cols-2' : 'grid-cols-1')}>
               {d.sales.preVendas && <SalesCard label="Pré-vendas ganhas" icon={TrendingUpIcon} s={d.sales.preVendas} />}
               {d.sales.loja && <SalesCard label="Pedidos pagos da loja" icon={ShoppingBagIcon} s={d.sales.loja} />}
             </div>
@@ -234,11 +236,12 @@ export function AppGestor() {
             </Section>
           )}
 
-          <Section title="Aviso no celular" icon={BellIcon}>
+          {av && (
+            <Section title="Aviso no celular" icon={BellIcon}>
             <div className="space-y-3 rounded-xl border bg-card p-3">
               <label className="flex min-h-11 items-center gap-3">
                 <span className="min-w-0 flex-1 text-sm">Avisar quando a fila parar (no máximo uma vez por hora, no horário comercial)</span>
-                <Switch checked={d.aviso.enabled} disabled={aviso.isPending} onCheckedChange={(on) => aviso.mutate({ enabled: on })} aria-label="Avisar quando a fila parar" />
+                <Switch checked={av.enabled} disabled={aviso.isPending} onCheckedChange={(on) => aviso.mutate({ enabled: on })} aria-label="Avisar quando a fila parar" />
               </label>
               <label className="flex items-center gap-3 text-sm">
                 <span className="min-w-0 flex-1">A partir de quantos parados (pré-vendas novas + clientes sem resposta, empresa toda)</span>
@@ -248,18 +251,19 @@ export function AppGestor() {
                   min={1}
                   max={500}
                   className="h-11 w-20 text-center"
-                  value={threshold ?? String(d.aviso.threshold)}
+                  value={threshold ?? String(av.threshold)}
                   onChange={(e) => setThreshold(e.target.value)}
                   onBlur={() => {
                     const n = Number(threshold)
-                    if (threshold !== null && Number.isInteger(n) && n >= 1 && n <= 500 && n !== d.aviso.threshold) aviso.mutate({ enabled: d.aviso.enabled, threshold: n })
+                    if (threshold !== null && Number.isInteger(n) && n >= 1 && n <= 500 && n !== av.threshold) aviso.mutate({ enabled: av.enabled, threshold: n })
                     setThreshold(null)
                   }}
                   aria-label="Limite do aviso"
                 />
               </label>
             </div>
-          </Section>
+            </Section>
+          )}
         </>
       )}
       {open && (

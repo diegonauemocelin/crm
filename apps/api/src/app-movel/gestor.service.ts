@@ -7,9 +7,11 @@ import { SettingsService } from '../settings/settings.service'
 import { ChatService } from '../whatsapp/chat.service'
 import { isOpen } from '../whatsapp/envio'
 import { PushService } from './push.service'
-import { avisoMessage, cleanAviso, dayRanges, DEFAULT_AVISO, type GestorAviso, groupSellers, isManager, shouldNotify, variation } from './gestor'
+import { avisoMessage, canReceiveAviso, canSeeStoreSales, cleanAviso, dayRanges, DEFAULT_AVISO, type GestorAviso, groupSellers, isManager, shouldNotify, variation } from './gestor'
 
 const AVISO_KEY = 'app_gestor_aviso'
+/** Último aviso enviado, numa chave à parte: o ciclo não regrava a configuração que o gestor muda ao mesmo tempo. */
+const SENT_KEY = 'app_gestor_aviso_envio'
 
 /**
  * Painel do gestor no app do celular: vendas de hoje (pré-vendas ganhas e pedidos pagos da loja, com ontem), fila
@@ -49,6 +51,8 @@ export class GestorService implements OnApplicationBootstrap, OnModuleDestroy {
     const r = dayRanges()
     const canPre = can(user.permissions, user.role.isSystem, 'pre_vendas', 'view')
     const canChat = can(user.permissions, user.role.isSystem, 'chat', 'view')
+    const canStore = canSeeStoreSales(user.permissions, user.role.isSystem)
+    const canAviso = canReceiveAviso(user.permissions, user.role.isSystem)
     const scope = canPre ? this.records.scope(user, 'PRE_VENDAS') : null
     const won = async (range: { from: Date; to: Date }) => {
       if (!scope) return null
@@ -56,6 +60,7 @@ export class GestorService implements OnApplicationBootstrap, OnModuleDestroy {
       return { count: a._count._all, value: Number(a._sum.saleValue ?? 0) }
     }
     const paid = async (range: { from: Date; to: Date }) => {
+      if (!canStore) return null
       const a = await this.prisma.ecommerceOrder.aggregate({ where: { tenantId: t, statusGroup: 'pago', orderedAt: { gte: range.from, lt: range.to } }, _count: { _all: true }, _sum: { total: true } })
       return { count: a._count._all, value: Number(a._sum.total ?? 0) }
     }
@@ -82,7 +87,7 @@ export class GestorService implements OnApplicationBootstrap, OnModuleDestroy {
         chat: w ? { closed: w.closed, yellowMinutes: w.yellowMinutes, redMinutes: w.redMinutes, count: w.count, red: w.red, items: w.items } : null,
       },
       sellers: queue ? { alertHours: queue.alertHours, total: queue.overdue.groups.reduce((s, g) => s + g.count, 0), items: groupSellers(queue.overdue.groups, queue.overdue.items, queue.overdue.sellers) } : null,
-      aviso: { enabled: aviso.userIds.includes(user.id), threshold: aviso.threshold },
+      aviso: canAviso ? { enabled: aviso.userIds.includes(user.id), threshold: aviso.threshold } : null,
     }
   }
 
@@ -93,6 +98,7 @@ export class GestorService implements OnApplicationBootstrap, OnModuleDestroy {
   /** Liga/desliga o aviso para o próprio gestor; o limite vale para a empresa. */
   async setAviso(user: AuthUser, d: { enabled: boolean; threshold?: number }) {
     this.assert(user)
+    if (!canReceiveAviso(user.permissions, user.role.isSystem)) throw new ForbiddenException('O aviso da fila é para quem vê todas as pré-vendas e todas as conversas.')
     const cur = await this.aviso(user.tenantId)
     const ids = new Set(cur.userIds)
     if (d.enabled) ids.add(user.id)
@@ -109,16 +115,19 @@ export class GestorService implements OnApplicationBootstrap, OnModuleDestroy {
     try {
       const rows = await this.prisma.tenantSetting.findMany({ where: { key: AVISO_KEY }, select: { tenantId: true, value: true } })
       for (const row of rows) {
-        const aviso = cleanAviso(row.value as Partial<GestorAviso>)
-        if (!aviso.userIds.length) continue
+        const cfg = cleanAviso(row.value as Partial<GestorAviso>)
+        if (!cfg.userIds.length) continue
+        const sent = await this.settings.get<{ lastSentAt: string | null }>(row.tenantId, SENT_KEY, { lastSentAt: null })
+        const aviso = cleanAviso({ ...cfg, lastSentAt: sent.lastSentAt ?? cfg.lastSentAt })
         const hours = await this.records.hours(row.tenantId)
         const open = hours ? isOpen(hours, now) : true
         if (!shouldNotify(Number.MAX_SAFE_INTEGER, aviso, open, now.getTime())) continue
         const [pre, conv] = await Promise.all([this.records.waitingLateCount(row.tenantId), this.chat.waitingTotal(row.tenantId)])
         if (!shouldNotify(pre + conv, aviso, open, now.getTime())) continue
         const to = await this.stillManagers(row.tenantId, aviso.userIds)
-        // Grava antes de enviar: outra instância (ou o próximo ciclo) não repete o aviso.
-        await this.settings.set<GestorAviso>(row.tenantId, AVISO_KEY, { ...aviso, userIds: to, lastSentAt: now.toISOString() })
+        // Grava antes de enviar: outra instância (ou o próximo ciclo) não repete o aviso. Só a hora do envio, na chave
+        // à parte, para não desfazer uma mudança do gestor na configuração feita durante o ciclo.
+        await this.settings.set<{ lastSentAt: string }>(row.tenantId, SENT_KEY, { lastSentAt: now.toISOString() })
         if (!to.length) continue
         await this.push.notify(row.tenantId, to, { ...avisoMessage(pre, conv), url: '/app/paineis/gestor', tag: 'gestor-fila' }).catch(() => 0)
       }
@@ -129,17 +138,17 @@ export class GestorService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  /** Só quem ainda é gestor (perfil mudou, usuário bloqueado ou excluído sai da lista). */
+  /** Só quem ainda pode receber (perfil mudou, usuário bloqueado ou excluído fica de fora): vê a empresa toda. */
   private async stillManagers(tenantId: string, ids: string[]) {
     const users = await this.prisma.user.findMany({
       where: { tenantId, id: { in: ids }, active: true, deletedAt: null },
-      select: { id: true, role: { select: { isSystem: true, active: true, permissions: { where: { module: { in: ['pre_vendas', 'relatorios'] } }, select: { module: true, canView: true, scope: true } } } } },
+      select: { id: true, role: { select: { isSystem: true, active: true, permissions: { where: { module: { in: ['pre_vendas', 'relatorios', 'chat'] } }, select: { module: true, canView: true, scope: true } } } } },
     })
     return users
       .filter((u) => {
         if (!u.role || !u.role.active) return false
         const perms: PermissionSet = Object.fromEntries(u.role.permissions.map((p) => [p.module, { view: p.canView, create: false, edit: false, delete: false, export: false, scope: p.scope }]))
-        return isManager(perms, u.role.isSystem)
+        return isManager(perms, u.role.isSystem) && canReceiveAviso(perms, u.role.isSystem)
       })
       .map((u) => u.id)
   }

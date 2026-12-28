@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avisoMessage, cleanAviso, dayRanges, groupSellers, isManager, shouldNotify, variation } from '../src/app-movel/gestor'
+import { avisoMessage, canReceiveAviso, canSeeStoreSales, cleanAviso, dayRanges, groupSellers, isManager, shouldNotify, variation } from '../src/app-movel/gestor'
 import type { PermissionSet } from '../src/common/permissions'
 
 const perm = (view: boolean, scope: 'OWN' | 'UNIT' | 'ALL' = 'ALL') => ({ view, create: false, edit: false, delete: false, export: false, scope })
@@ -14,6 +14,22 @@ describe('Painel do gestor: quem vê', () => {
     expect(isManager({ pre_vendas: perm(true, 'OWN') } as PermissionSet, false)).toBe(false)
     expect(isManager({ pre_vendas: perm(true, 'UNIT'), relatorios: perm(false) } as PermissionSet, false)).toBe(false)
     expect(isManager({ pre_vendas: perm(false, 'ALL') } as PermissionSet, false)).toBe(false)
+  })
+})
+
+describe('Painel do gestor: pedidos da loja e aviso', () => {
+  it('pedidos pagos da loja só para quem já vê as vendas da loja', () => {
+    expect(canSeeStoreSales({}, true)).toBe(true)
+    expect(canSeeStoreSales({ relatorios: perm(true) } as PermissionSet, false)).toBe(true)
+    expect(canSeeStoreSales({ marketplaces: perm(true) } as PermissionSet, false)).toBe(true)
+    expect(canSeeStoreSales({ pre_vendas: perm(true, 'ALL') } as PermissionSet, false)).toBe(false)
+  })
+  it('aviso da fila só para quem vê todas as pré-vendas e todas as conversas', () => {
+    expect(canReceiveAviso({}, true)).toBe(true)
+    expect(canReceiveAviso({ pre_vendas: perm(true, 'ALL'), chat: perm(true, 'ALL') } as PermissionSet, false)).toBe(true)
+    expect(canReceiveAviso({ pre_vendas: perm(true, 'ALL'), chat: perm(true, 'OWN') } as PermissionSet, false)).toBe(false)
+    expect(canReceiveAviso({ pre_vendas: perm(true, 'UNIT'), chat: perm(true, 'ALL') } as PermissionSet, false)).toBe(false)
+    expect(canReceiveAviso({ relatorios: perm(true) } as PermissionSet, false)).toBe(false)
   })
 })
 
