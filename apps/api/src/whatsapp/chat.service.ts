@@ -299,11 +299,14 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.applySecretEdit(x.item.n, x.item.e, x.at).catch((err: unknown) => this.logger.warn(`Edição de mensagem não gravada (${x.item.n.name}): ${(err as Error).message}`))
   }
 
-  /** Envio do CRM cuja mensagem já existia (o eco chegou antes da resposta): guarda a chave da resposta, se faltava. */
+  /**
+   * Envio do CRM gravado com a chave: se a mensagem já existia sem ela (o eco chegou antes da resposta), guarda a
+   * chave; em todo caso, abre a edição que estava esperando por esta mensagem (criada agora ou que ganhou a chave).
+   */
   private async keepSentSecret(numberId: string, row: { id: string; waId: string; secret: string | null }, secret: string | null | undefined) {
-    if (!secret || row.secret) return
-    const c = await this.prisma.whatsappMessage.updateMany({ where: { id: row.id, secret: null }, data: { secret } })
-    if (c.count) await this.retryPendingEdit(numberId, row.waId)
+    if (!secret) return
+    if (!row.secret) await this.prisma.whatsappMessage.updateMany({ where: { id: row.id, secret: null }, data: { secret } })
+    await this.retryPendingEdit(numberId, row.waId)
   }
 
   /**
