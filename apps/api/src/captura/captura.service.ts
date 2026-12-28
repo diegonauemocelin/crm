@@ -13,6 +13,7 @@ import { RastreamentoService } from '../rastreamento/rastreamento.service'
 import { env } from '../config/env'
 import { SettingsService } from '../settings/settings.service'
 import { BASE_FIELDS, type FormField, safeRedirect, validateSubmission, waLink, whatsappText, whatsappFields, withCustomerTypes } from './regras'
+import { countryOptions, FORM_TEXTS, formLanguage } from './paises'
 import { autoFieldsOf } from '../atendimento/regras'
 
 export interface WhatsappWidget {
@@ -183,7 +184,12 @@ export class CapturaService {
       // Os mesmos IDs que ficariam no código da página (não são segredo).
       adsTag: s.adsTag && (s.adsTag.tagId || s.adsTag.formSendTo || s.adsTag.whatsappSendTo) ? { ...DEFAULT_ADS_TAG, ...s.adsTag } : null,
       forms: Object.fromEntries(
-        forms.map((f) => [f.id, { id: f.id, fields: withCustomerTypes(f.fields as unknown as FormField[], customerTypes), submitLabel: f.submitLabel, successMessage: f.successMessage, consentText: f.consentText, design: f.design ?? null }]),
+        forms.map((f) => {
+          const fields = withCustomerTypes(f.fields as unknown as FormField[], customerTypes)
+          const language = formLanguage(f.language)
+          // Com o campo País, a lista de países vai no idioma do formulário.
+          return [f.id, { id: f.id, fields, submitLabel: f.submitLabel, successMessage: f.successMessage, consentText: f.consentText, design: f.design ?? null, language, texts: FORM_TEXTS[language], ...(fields.some((x) => x.key === 'country') ? { countries: countryOptions(language) } : {}) }]
+        }),
       ),
       popups: popups.map((p) => ({
         id: p.id,
@@ -241,10 +247,12 @@ export class CapturaService {
     }
 
     // Campos obrigatórios primeiro: quem envia vazio (pessoa ou robô) recebe o aviso do campo, nunca "Recebido".
-    const checked = validateSubmission(fields, p.d ?? {})
-    if ('errors' in checked) return { ok: false, message: 'Confira os campos destacados.', errors: checked.errors }
+    const lang = formLanguage(form?.language)
+    const T = FORM_TEXTS[lang]
+    const checked = validateSubmission(fields, p.d ?? {}, lang)
+    if ('errors' in checked) return { ok: false, message: T.checkFields, errors: checked.errors }
     // Robô (campo escondido preenchido ou envio rápido demais): responde como se tivesse dado certo, sem gravar nada.
-    if (p.hp || (typeof p.t === 'number' && p.t < MIN_FILL_MS)) return { ok: true, message: 'Recebido.' }
+    if (p.hp || (typeof p.t === 'number' && p.t < MIN_FILL_MS)) return { ok: true, message: T.received }
     const { contact, custom, message, customerType: answeredType } = checked.data
 
     // Campos personalizados no tipo certo (número, data, lista...).
@@ -294,7 +302,7 @@ export class CapturaService {
       tags: [...(p.kind === 'whatsapp' ? wa!.tags : form!.tags), ...(customerType ? [customerType.name] : [])],
       customFields,
     })
-    if (!result) return { ok: false, message: 'Informe o e-mail ou o WhatsApp.' }
+    if (!result) return { ok: false, message: T.needContact }
 
     // LGPD: consentimento para e-mail marketing só com a caixa marcada (nunca pré-marcada).
     const consentText = p.kind === 'whatsapp' ? null : form!.consentText
@@ -354,7 +362,7 @@ export class CapturaService {
   async preVendas(
     tenantId: string,
     leadId: string,
-    c: { name: string | null; email: string | null; phone: string | null; city: string | null; state: string | null },
+    c: { name: string | null; email: string | null; phone: string | null; city: string | null; state: string | null; country?: string | null },
     channel: string,
     originName: string,
     ownerId: string | null,
@@ -369,7 +377,7 @@ export class CapturaService {
       select: { id: true },
     })
     if (recent) return recent.id
-    const lead = await this.prisma.lead.findUnique({ where: { id: leadId }, select: { name: true, email: true, phone: true, state: true, city: true, ownerId: true, unitId: true, customerCode: true, clientSellerId: true } })
+    const lead = await this.prisma.lead.findUnique({ where: { id: leadId }, select: { name: true, email: true, phone: true, state: true, city: true, country: true, ownerId: true, unitId: true, customerCode: true, clientSellerId: true } })
     // Cliente com vendedor (código do cliente cadastrado): a pré-venda já vem com o vendedor dele. Sem vendedor
     // definido: volta para quem atendeu este cliente da última vez (histórico de atendimentos).
     const last = lead?.clientSellerId || ownerId || lead?.ownerId ? null : await this.prisma.serviceRecord.findFirst({ where: { tenantId, leadId, deletedAt: null, sellerId: { not: null } }, orderBy: { leadAt: 'desc' }, select: { sellerId: true } })
@@ -386,7 +394,9 @@ export class CapturaService {
       customerCode: lead?.customerCode ?? null,
       phone: c.phone ?? lead?.phone ?? null,
       email: c.email ?? lead?.email ?? null,
-      state: c.state ?? lead?.state ?? null,
+      // País do formulário (loja internacional): fora do Brasil não tem UF.
+      country: c.country ?? lead?.country ?? 'BR',
+      state: (c.country ?? lead?.country ?? 'BR') !== 'BR' ? null : (c.state ?? lead?.state ?? null),
       city: c.city ?? lead?.city ?? null,
       sellerId: seller?.id ?? null,
       unitId: seller?.unitId ?? lead?.unitId ?? null,

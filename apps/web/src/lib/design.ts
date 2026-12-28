@@ -143,6 +143,23 @@ const onlyPopup = (kind: EditorKind, blocks: Block[]) => (kind === 'popup' ? blo
 
 export const TEMPLATES: Template[] = [
   {
+    id: 'internacional',
+    name: 'Loja internacional (espanhol)',
+    description: 'Cliente final da América Latina: título em espanhol, cores da Usaparts e formulário com o país.',
+    tip: 'Use com o formulário “Loja internacional · cliente final” (modelo internacional, idioma Espanhol) e mostre só nas páginas da loja internacional.',
+    build: (kind) => ({
+      v: 1,
+      box: { ...DEFAULT_BOX, width: 460, bg: '#ececec', text: '#1e1e1e', radius: 18 },
+      mobile: { ...DEFAULT_MOBILE, position: 'centro' },
+      blocks: onlyPopup(kind, [
+        title('¿Buscas repuestos para tu máquina?', { size: 26, align: 'centro', color: '#1e1e1e' }),
+        para('Importación directa y stock propio. Déjanos tus datos y te enviamos la cotización por WhatsApp.', { align: 'centro', color: '#363434' }),
+        form({ labelColor: '#1e1e1e', inputBorder: '#d4d4d4', inputRadius: 999, buttonText: 'Quiero mi cotización', buttonBg: '#eba736', buttonColor: '#1e1e1e', buttonRadius: 999 }),
+        decline('Ahora no', '#64748b'),
+      ]),
+    }),
+  },
+  {
     id: 'orcamento',
     name: 'Orçamento de peças',
     description: 'Chamada direta para pedir orçamento, campos em duas colunas.',

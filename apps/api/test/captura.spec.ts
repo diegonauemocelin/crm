@@ -44,7 +44,7 @@ describe('envio do formulário', () => {
     const r = validateSubmission(fields, { name: ' Ana ', email: 'Ana@X.com', phone: '(47) 99647-0159', state: 'sc', 'custom:marca': 'Case', message: 'Preciso de filtro' })
     expect(r).toEqual({
       data: {
-        contact: { name: 'Ana', email: 'ana@x.com', phone: '+5547996470159', company: null, jobTitle: null, city: null, state: 'SC' },
+        contact: { name: 'Ana', email: 'ana@x.com', phone: '+5547996470159', company: null, jobTitle: null, city: null, state: 'SC', country: null },
         custom: { marca: 'Case' },
         message: 'Preciso de filtro',
         customerType: null,

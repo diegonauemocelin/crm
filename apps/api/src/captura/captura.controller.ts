@@ -25,6 +25,7 @@ class FormDto {
   @ApiProperty() @IsArray() @ArrayMaxSize(20) fields!: unknown[]
   @ApiProperty() @IsString() @MaxLength(40) submitLabel!: string
   @ApiProperty() @IsString() @MaxLength(300) successMessage!: string
+  @ApiPropertyOptional({ enum: ['pt', 'es', 'en'] }) @IsOptional() @IsIn(['pt', 'es', 'en']) language?: string
   @ApiProperty() @IsIn(['mensagem', 'whatsapp', 'redirect']) afterSubmit!: 'mensagem' | 'whatsapp' | 'redirect'
   @ApiPropertyOptional() @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(500) redirectUrl?: string | null
   @ApiPropertyOptional() @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(500) consentText?: string | null

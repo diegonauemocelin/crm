@@ -951,6 +951,8 @@ model CaptureForm {
   fields         Json
   submitLabel    String   @default("Enviar")
   successMessage String   @default("Recebemos seus dados. Em breve entraremos em contato.")
+  /// Idioma dos textos fixos do formulário (avisos, "Selecione", privacidade): pt, es ou en.
+  language       String   @default("pt")
   /// Depois de enviar: abre o WhatsApp central com a mensagem preenchida ou vai para um endereço.
   afterSubmit    String   @default("mensagem")
   redirectUrl    String?
