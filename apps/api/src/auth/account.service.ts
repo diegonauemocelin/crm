@@ -41,6 +41,7 @@ export class AccountService {
       screens,
       theme: row.theme,
       chatPopups: row.chatPopups,
+      attendancePopups: row.attendancePopups,
       allowLayoutChoice: false,
       lastLoginAt: row.lastLoginAt,
       role: user.role,
@@ -57,10 +58,10 @@ export class AccountService {
     }
   }
 
-  async updatePreferences(user: AuthUser, prefs: { layout?: LayoutMode; theme?: ThemeMode; screens?: 'ATUAL' | 'NOVO'; chatPopups?: boolean }) {
-    // Layout e modelo de telas não se escolhem mais (só Por sistema com as telas novas): só tema e avisos do chat.
-    const { theme, chatPopups } = prefs
-    await this.prisma.user.update({ where: { id: user.id }, data: { ...(theme ? { theme } : {}), ...(chatPopups !== undefined ? { chatPopups } : {}) } })
+  async updatePreferences(user: AuthUser, prefs: { layout?: LayoutMode; theme?: ThemeMode; screens?: 'ATUAL' | 'NOVO'; chatPopups?: boolean; attendancePopups?: boolean }) {
+    // Layout e modelo de telas não se escolhem mais (só Por sistema com as telas novas): só tema e avisos.
+    const { theme, chatPopups, attendancePopups } = prefs
+    await this.prisma.user.update({ where: { id: user.id }, data: { ...(theme ? { theme } : {}), ...(chatPopups !== undefined ? { chatPopups } : {}), ...(attendancePopups !== undefined ? { attendancePopups } : {}) } })
     return this.profile(user)
   }
 

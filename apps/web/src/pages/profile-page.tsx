@@ -164,10 +164,11 @@ function AlertsCard({ me }: { me: Me }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
   const on = me.chatPopups !== false
-  const save = async (v: boolean) => {
+  const attendance = me.attendancePopups !== false
+  const save = async (v: boolean, key: 'chatPopups' | 'attendancePopups' = 'chatPopups') => {
     setBusy(true)
     try {
-      qc.setQueryData(['me'], await api.patch<Me>('/me/preferences', { chatPopups: v }))
+      qc.setQueryData(['me'], await api.patch<Me>('/me/preferences', { [key]: v }))
       toast.success(v ? 'Avisos em pop-up ligados.' : 'Avisos em pop-up desligados: as novidades ficam só no sino.')
     } catch (err) {
       toast.error(errorMessage(err))
@@ -178,16 +179,23 @@ function AlertsCard({ me }: { me: Me }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Avisos do WhatsApp</CardTitle>
-        <CardDescription>Escolha se mensagem nova e cliente sem resposta aparecem em pop-up na tela. O número no sino e no título da aba continua sempre.</CardDescription>
+        <CardTitle>Avisos na tela</CardTitle>
+        <CardDescription>Escolha o que aparece em pop-up na tela. O número no sino e no título da aba continua sempre.</CardDescription>
       </CardHeader>
       <CardContent>
         <Label className="flex items-center justify-between gap-4 font-normal">
           <span>
-            <span className="block font-medium">Mostrar avisos em pop-up</span>
+            <span className="block font-medium">WhatsApp: mensagem nova e cliente sem resposta em pop-up</span>
             <span className="block text-sm text-muted-foreground">Desligado: sem pop-up, sem som e sem notificação do navegador para esses avisos. Lembretes de retorno que você agendou continuam aparecendo.</span>
           </span>
           <Switch checked={on} disabled={busy} onCheckedChange={(v) => void save(v)} aria-label="Mostrar avisos em pop-up" />
+        </Label>
+        <Label className="mt-4 flex items-center justify-between gap-4 border-t pt-4 font-normal">
+          <span>
+            <span className="block font-medium">Pré-venda nova e cliente a chamar em pop-up</span>
+            <span className="block text-sm text-muted-foreground">Desligado: sem pop-up, sem som e sem notificação do navegador; ficam marcados no sino de notificações até você abrir. Também dá para trocar no próprio sino.</span>
+          </span>
+          <Switch checked={attendance} disabled={busy} onCheckedChange={(v) => void save(v, 'attendancePopups')} aria-label="Pré-venda nova e cliente a chamar em pop-up" />
         </Label>
       </CardContent>
     </Card>

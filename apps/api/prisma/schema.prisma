@@ -202,6 +202,8 @@ model User {
   screens          String?
   /// Avisos do chat em pop-up (mensagem nova e cliente sem resposta). Desligado: só o número no sino e na aba.
   chatPopups       Boolean     @default(true)
+  /// Avisos de pré-venda nova e de cliente a chamar em pop-up (false = só a marca no sino).
+  attendancePopups Boolean     @default(true)
   /// Visões salvas por tela (telas novas): { leads: [{ id, name, query }], "pre-vendas": [...] }.
   savedViews       Json?
   /// Última versão cujas novidades o usuário já viu (o aviso "Novidades" aparece uma vez por versão).

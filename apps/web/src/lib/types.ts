@@ -37,6 +37,8 @@ export interface Me {
   theme: ThemeMode
   /** Avisos do chat em pop-up; false = só o número no sino. Servidor antigo não manda: vale ligado. */
   chatPopups?: boolean
+  /** Avisos de pré-venda nova e de cliente a chamar em pop-up (false = só a marca no sino). */
+  attendancePopups?: boolean
   allowLayoutChoice: boolean
   lastLoginAt: string | null
   role: { id: string; name: string; isSystem: boolean; require2fa: boolean }
