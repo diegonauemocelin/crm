@@ -33,4 +33,18 @@ describe('Assistente ML: pós-venda automático', () => {
     expect(trackingMessage({ carrier: null, code: null, shippedAt: null, expected: null, delivered: null, status: 'APROVADO' })).toBeNull()
     expect(trackingMessage({ carrier: 'Braspress', code: null, shippedAt: null, expected: null, delivered: new Date('2026-12-22T15:00:00Z'), status: 'ENTREGUE' })).toMatch(/entregue em 22\/12/)
   })
+
+  it('nota fiscal, instalação e garantia (defeito vem antes de tudo)', async () => {
+    const m = await import('../src/assistente/posvenda')
+    expect(m.classifyPostSale('Preciso da nota fiscal da compra')).toBe('nf')
+    expect(m.classifyPostSale('Como instalar essa peça?')).toBe('instalacao')
+    expect(m.classifyPostSale('A peça veio com defeito, quando chega a troca?')).toBe('garantia')
+    expect(m.classifyPostSale('Veio errada, não encaixa na minha máquina')).toBe('garantia')
+    expect(m.warrantyReason('Veio errada, não encaixa')).toEqual({ kind: 'DEVOLUCAO', reason: 'PECA_ERRADA' })
+    expect(m.warrantyReason('Chegou amassada, danificada no transporte')).toEqual({ kind: 'GARANTIA', reason: 'AVARIA_TRANSPORTE' })
+    expect(m.warrantyReason('Está vazando óleo')).toEqual({ kind: 'GARANTIA', reason: 'DEFEITO' })
+    const g = m.postSaleText(m.POSVENDA_TEXTS.garantia, { chamado: 'G-0042' })
+    expect(g).toContain('G-0042')
+    expect(g.length).toBeLessThanOrEqual(m.POSVENDA_MAX)
+  })
 })
