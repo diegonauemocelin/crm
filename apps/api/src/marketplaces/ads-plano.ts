@@ -34,6 +34,9 @@ export interface AdHistory {
   /** Receita atribuída na primeira e na segunda metade do período. */
   revenueFirst: number
   revenueSecond: number
+  /** Dias de cada metade (com 7 dias: 3 e 4). A tendência compara a receita por dia, não a soma. */
+  daysFirst?: number
+  daysSecond?: number
 }
 
 export interface ProductStat {
@@ -48,7 +51,7 @@ export interface ProductStat {
   units: number
   roas: number | null
   acos: number | null
-  /** Variação da receita da 2ª metade do período contra a 1ª (%). null = sem base. */
+  /** Variação da receita por dia da 2ª metade do período contra a 1ª (%). null = sem base. */
   trend: number | null
 }
 
@@ -76,6 +79,8 @@ export interface PlanCampaign {
 
 export interface AdsPlan {
   days: number
+  /** Dias do período com dados (do primeiro ao último dia sincronizado): base do investimento diário. */
+  dataDays: number
   from: string
   to: string
   dailyInvestment: number
@@ -100,8 +105,8 @@ export function productStats(rows: AdHistory[]): ProductStat[] {
     .map((r) => {
       const cost = round(fin(r.cost))
       const revenue = round(fin(r.revenue))
-      const first = fin(r.revenueFirst)
-      const second = fin(r.revenueSecond)
+      const first = fin(r.revenueFirst) / Math.max(1, fin(r.daysFirst ?? 1))
+      const second = fin(r.revenueSecond) / Math.max(1, fin(r.daysSecond ?? 1))
       const roas = div(revenue, cost)
       const acos = div(cost * 100, revenue)
       return {
@@ -214,11 +219,15 @@ function totalsOf(products: ProductStat[], days: number) {
   return { totalCost, totalRevenue, roas: roas === null ? null : round(roas), acos: acos === null ? null : round(acos, 1), dailyInvestment: days > 0 ? round(totalCost / days) : 0 }
 }
 
-/** Plano base (regra fixa): até 4 campanhas, verba diária somando o investimento diário de hoje. */
-export function basePlan(rows: AdHistory[], days: number, from: string, to: string): AdsPlan {
+/**
+ * Plano base (regra fixa): até 4 campanhas, verba diária somando o investimento diário de hoje. dataDays = dias do
+ * período com dados (dias ainda não sincronizados ou antes do histórico da conta não entram na média diária).
+ */
+export function basePlan(rows: AdHistory[], days: number, from: string, to: string, dataDays = days): AdsPlan {
   const products = productStats(rows)
   const spent = products.filter((p) => p.cost > 0)
-  const t = totalsOf(products, days)
+  const perDay = Math.max(1, Math.min(days, Math.round(dataDays) || days))
+  const t = totalsOf(products, perDay)
   const overall = t.roas ?? 0
   const costs = spent.map((p) => p.cost).sort((a, b) => a - b)
   const median = costs[Math.floor(costs.length / 2)] ?? 0
@@ -235,11 +244,11 @@ export function basePlan(rows: AdHistory[], days: number, from: string, to: stri
   const campaigns = keys.map((k, i): PlanCampaign => {
     const ps = groups.get(k) ?? []
     const budget = budgets[i] ?? 0
-    const est = estimate(ps, budget, days, overall)
+    const est = estimate(ps, budget, perDay, overall)
     const targetRoas = clampRoas(GROUPS[k].roas(est.historyRoas ?? 0, overall || 1))
     return { key: k, name: GROUPS[k].name, objective: GROUPS[k].objective, rationale: GROUPS[k].rationale, productIds: ps.map((p) => p.id), dailyBudget: budget, targetRoas, targetAcos: acosFromRoas(targetRoas), ...est }
   })
-  return { days, from, to, ...t, products, campaigns, unassigned: [], source: 'base', note: null }
+  return { days, dataDays: perDay, from, to, ...t, products, campaigns, unassigned: [], source: 'base', note: null }
 }
 
 // ---------- Gemini ----------
@@ -251,12 +260,12 @@ export function aiPrompt(plan: AdsPlan): string {
   const lines = top.map((p) => [p.id, p.title.replace(/[|\n\r]/g, ' ').slice(0, 90), brl(p.cost), brl(p.revenue), p.roas ?? '', p.acos ?? '', p.units, p.clicks, p.trend ?? ''].join(' | '))
   return [
     'Você é especialista em Mercado Livre Ads (Product Ads) de uma loja de peças para máquinas pesadas.',
-    `Hoje existe praticamente uma campanha com todos os produtos e um orçamento diário único. Nos últimos ${plan.days} dias o investimento foi R$ ${brl(plan.totalCost)}, a receita atribuída R$ ${brl(plan.totalRevenue)} (ROAS ${plan.roas ?? 'sem dado'}, ACOS ${plan.acos ?? 'sem dado'}%). Investimento diário atual: R$ ${brl(plan.dailyInvestment)}.`,
+    `Hoje existe praticamente uma campanha com todos os produtos e um orçamento diário único. Nos últimos ${plan.dataDays} dias com dados o investimento foi R$ ${brl(plan.totalCost)}, a receita atribuída R$ ${brl(plan.totalRevenue)} (ROAS ${plan.roas ?? 'sem dado'}, ACOS ${plan.acos ?? 'sem dado'}%). Investimento diário atual: R$ ${brl(plan.dailyInvestment)}.`,
     'Objetivo: dividir ESSE MESMO investimento diário em 3 a 5 campanhas com potencial de aumentar as vendas, cada uma com ROAS e ACOS alvo diferentes (ex.: escalar campeões, testar potenciais, rentabilizar, rever/pausar).',
     'Regras: use apenas os ids da tabela; cada produto em no máximo uma campanha; a soma dos orçamentos diários deve ser igual ao investimento diário atual; ACOS alvo (%) = 100 ÷ ROAS alvo. Não invente dados.',
     'Responda SOMENTE com JSON neste formato: {"campaigns":[{"name":"...","objective":"...","products":["id",...],"dailyBudget":0,"targetRoas":0,"targetAcos":0,"rationale":"..."}]}. Textos em português do Brasil, curtos.',
     '',
-    'Tabela (id | anúncio | investido R$ | receita R$ | ROAS | ACOS % | unidades | cliques | tendência % da receita 2ª metade x 1ª):',
+    'Tabela (id | anúncio | investido R$ | receita R$ | ROAS | ACOS % | unidades | cliques | tendência % da receita por dia 2ª metade x 1ª; os últimos dias ainda podem ganhar receita atribuída, então uma queda pequena não é sinal forte):',
     ...lines,
   ].join('\n')
 }
@@ -326,7 +335,7 @@ export function applyAi(base: AdsPlan, raw: unknown): AdsPlan | null {
   const budgets = splitBudget(base.dailyInvestment, weights)
   const campaigns = drafts.map((d, i): PlanCampaign => {
     const budget = budgets[i] ?? 0
-    const est = estimate(d.products, budget, base.days, overall)
+    const est = estimate(d.products, budget, base.dataDays, overall)
     const targetRoas = clampRoas(d.roas ?? est.historyRoas ?? (overall || 1))
     return { key: `ia-${i + 1}`, name: d.name, objective: d.objective, rationale: d.rationale, productIds: d.products.map((p) => p.id), dailyBudget: budget, targetRoas, targetAcos: acosFromRoas(targetRoas), ...est }
   })

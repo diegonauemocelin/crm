@@ -36,6 +36,19 @@ describe('Planejamento do ML Ads: plano base', () => {
     expect(plan.source).toBe('base')
   })
 
+  it('tendência pela receita por dia de cada metade (7 dias = 3 + 4)', () => {
+    const stable: AdHistory = { ...ad('7', 70, 700), revenueFirst: 300, revenueSecond: 400, daysFirst: 3, daysSecond: 4 }
+    expect(productStats([stable])[0].trend).toBe(0)
+  })
+
+  it('investimento diário pelos dias com dados', () => {
+    const plan = basePlan(rows, 30, '2026-11-28', '2026-12-27', 10)
+    expect(plan.dataDays).toBe(10)
+    expect(plan.dailyInvestment).toBe(160)
+    expect(Math.round(plan.campaigns.reduce((s, c) => s + c.dailyBudget, 0) * 100) / 100).toBe(160)
+    expect(basePlan(rows, 30, '2026-11-28', '2026-12-27', 99).dataDays).toBe(30)
+  })
+
   it('splitBudget fecha nos centavos', () => {
     expect(splitBudget(10, [1, 1, 1])).toEqual([3.34, 3.33, 3.33])
     expect(splitBudget(5, [0, 0])).toEqual([2.5, 2.5])

@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { DownloadIcon, InfoIcon, Loader2Icon, SparklesIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -45,6 +45,7 @@ interface PlanCampaign {
 }
 interface AdsPlan {
   days: number
+  dataDays: number
   from: string
   to: string
   dailyInvestment: number
@@ -62,15 +63,33 @@ interface AdsPlan {
 
 const PERIODS = [7, 30, 60, 90] as const
 const PRODUCTS_SHOWN = 8
+/** Período escolhido por último: a aba é desmontada ao trocar de aba ou de período do painel. */
+let lastDays: (typeof PERIODS)[number] = 30
 
-/** Mercado Livre Ads › Planejamento com IA: sugestão de campanhas (o usuário cria no Mercado Livre). */
+/**
+ * Mercado Livre Ads › Planejamento com IA: sugestão de campanhas (o usuário cria no Mercado Livre).
+ * O plano fica no cache do React Query (por período), então não se perde ao trocar de aba ou de filtro do painel.
+ */
 export function MlAdsPlanning() {
   const { can } = useAuth()
-  const [days, setDays] = useState<(typeof PERIODS)[number]>(30)
-  const gen = useMutation({
-    mutationFn: () => api.post<AdsPlan>('/marketplaces/mercado-livre/planejamento', { dias: days, ia: true }),
-    onError: (err) => toast.error(errorMessage(err)),
+  const [days, setDaysState] = useState(lastDays)
+  const setDays = (v: (typeof PERIODS)[number]) => {
+    lastDays = v
+    setDaysState(v)
+  }
+  const gen = useQuery({
+    queryKey: ['ml-ads-planejamento', days],
+    queryFn: () => api.post<AdsPlan>('/marketplaces/mercado-livre/planejamento', { dias: days, ia: true }),
+    enabled: false,
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 60 * 60_000,
   })
+  const generate = async () => {
+    const r = await gen.refetch()
+    if (r.error) toast.error(errorMessage(r.error))
+  }
+  const pending = gen.isFetching
   const plan = gen.data
   const byId = new Map((plan?.products ?? []).map((p) => [p.id, p]))
   const est = plan?.campaigns.reduce((s, c) => ({ cost: s.cost + c.estMonthlyCost, revenue: s.revenue + c.estMonthlyRevenue }), { cost: 0, revenue: 0 })
@@ -120,8 +139,8 @@ export function MlAdsPlanning() {
                 ))}
               </SelectContent>
             </Select>
-            <Button size="sm" onClick={() => gen.mutate()} disabled={gen.isPending}>
-              {gen.isPending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />} Gerar planejamento
+            <Button size="sm" onClick={() => void generate()} disabled={pending}>
+              {pending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />} Gerar planejamento
             </Button>
             {plan && plan.campaigns.length > 0 && can('marketplaces', 'export') && (
               <Button size="sm" variant="outline" onClick={exportCsv}>
@@ -132,7 +151,7 @@ export function MlAdsPlanning() {
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <InfoIcon className="mt-0.5 size-3.5 shrink-0" /> O CRM não cria nem altera campanhas na conta do Mercado Livre Ads: use o plano como roteiro e crie as campanhas no Mercado Livre.
           </p>
-          {gen.isPending && <p className="text-sm text-muted-foreground">Analisando o histórico dos anúncios e consultando o Gemini (pode levar até um minuto)…</p>}
+          {pending && <p className="text-sm text-muted-foreground">Analisando o histórico dos anúncios e consultando o Gemini (pode levar até um minuto e meio)…</p>}
         </CardContent>
       </Card>
 
@@ -144,7 +163,7 @@ export function MlAdsPlanning() {
             </Card>
           )}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Kpi label="Investimento diário atual" value={money(plan.dailyInvestment)} hint={`Média de ${dayBr(plan.from)} a ${dayBr(plan.to)}`} />
+            <Kpi label="Investimento diário atual" value={money(plan.dailyInvestment)} hint={plan.dataDays < plan.days ? `Média dos ${plan.dataDays} dias com dados` : `Média de ${dayBr(plan.from)} a ${dayBr(plan.to)}`} />
             <Kpi label="Investido no período" value={money(plan.totalCost)} hint={`${plan.days} dias de Product Ads`} />
             <Kpi label="Receita atribuída" value={money(plan.totalRevenue)} hint={`ROAS ${times(plan.roas)} · ACOS ${pct(plan.acos)}`} />
             <Kpi label="Receita mensal (estimativa)" value={money(est?.revenue ?? 0)} hint={`Com ${money(est?.cost ?? 0)} de investimento em 30 dias`} />
