@@ -3208,6 +3208,19 @@ export class ChatService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
+  /**
+   * Aviso do gestor no celular: clientes esperando resposta além do prazo amarelo na empresa toda (mesma regra do
+   * aviso do chat, sem o escopo de um usuário). Fora do horário comercial: zero.
+   */
+  async waitingTotal(tenantId: string) {
+    const rules = await this.rules(tenantId)
+    if (!isOpen(rules.businessHours)) return 0
+    const now = Date.now()
+    return this.prisma.whatsappConversation.count({
+      where: { tenantId, status: 'ABERTA', noReplyNeeded: false, category: 'CLIENTE', lastInboundAt: { lte: subBusinessMs(rules.businessHours, new Date(now), rules.yellowMinutes * 60_000), gte: new Date(now - 24 * 3_600_000) } },
+    })
+  }
+
   /** O aviso do lembrete já apareceu (as outras abas não repetem). */
   async markReminderNotified(user: AuthUser, id: string) {
     await this.prisma.whatsappReminder.updateMany({ where: { id, userId: user.id, notifiedAt: null }, data: { notifiedAt: new Date() } })

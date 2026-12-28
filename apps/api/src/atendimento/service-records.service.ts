@@ -906,6 +906,46 @@ export class ServiceRecordsService {
     }
   }
 
+  /**
+   * Painel do gestor (app no celular): pré-vendas novas paradas além do prazo (as mesmas do sino) e as repassadas sem
+   * retorno, contadas por vendedor (com as mais antigas de cada um). Respeita o escopo da pré-venda do usuário.
+   */
+  async managerQueue(user: AuthUser) {
+    const [{ alertHours, newRecordMinutes = 10 }, hours] = await Promise.all([this.alertSettings(user.tenantId), this.hours(user.tenantId)])
+    const now = Date.now()
+    const scope = this.scope(user, 'PRE_VENDAS')
+    const waitingWhere: Prisma.ServiceRecordWhereInput = { tenantId: user.tenantId, deletedAt: null, ...this.waitingWhere(now), ...scope, createdAt: { gte: new Date(now - WAITING_WINDOW_MS), lt: new Date(now - newRecordMinutes * 60_000) } }
+    const overdueWhere: Prisma.ServiceRecordWhereInput = { tenantId: user.tenantId, kind: 'PRE_VENDAS', deletedAt: null, forwarded: true, returnStatus: 'PENDENTE', forwardedAt: { lt: this.overdueLimit(alertHours, hours, new Date(now)) }, ...scope }
+    const [waitingCount, waitingRows, groups, overdueRows] = await Promise.all([
+      this.prisma.serviceRecord.count({ where: waitingWhere }),
+      this.prisma.serviceRecord.findMany({ where: waitingWhere, orderBy: { createdAt: 'asc' }, take: 10, select: { id: true, name: true, createdAt: true, entryChannel: true, origin: { select: { name: true } } } }),
+      this.prisma.serviceRecord.groupBy({ by: ['sellerId'], where: overdueWhere, _count: { _all: true }, _min: { forwardedAt: true } }),
+      this.prisma.serviceRecord.findMany({ where: overdueWhere, orderBy: { forwardedAt: 'asc' }, take: 300, select: { id: true, name: true, forwardedAt: true, sellerId: true } }),
+    ])
+    const sellerIds = groups.map((g) => g.sellerId).filter((x): x is string => !!x)
+    const sellers = sellerIds.length ? await this.prisma.seller.findMany({ where: { tenantId: user.tenantId, id: { in: sellerIds } }, select: { id: true, name: true, phone: true } }) : []
+    return {
+      newRecordMinutes,
+      alertHours,
+      waiting: {
+        count: waitingCount,
+        items: waitingRows.map((r) => ({ id: r.id, name: r.name, createdAt: r.createdAt, origin: r.origin?.name ?? null, channel: r.entryChannel })),
+      },
+      overdue: {
+        groups: groups.map((g) => ({ sellerId: g.sellerId, count: g._count._all, oldest: g._min.forwardedAt })),
+        items: overdueRows,
+        sellers,
+      },
+    }
+  }
+
+  /** Aviso do gestor no celular: pré-vendas novas paradas além do prazo, na empresa toda. */
+  async waitingLateCount(tenantId: string) {
+    const { newRecordMinutes = 10 } = await this.alertSettings(tenantId)
+    const now = Date.now()
+    return this.prisma.serviceRecord.count({ where: { tenantId, deletedAt: null, ...this.waitingWhere(now), createdAt: { gte: new Date(now - WAITING_WINDOW_MS), lt: new Date(now - newRecordMinutes * 60_000) } } })
+  }
+
   private async rows(where: Prisma.ServiceRecordWhereInput): Promise<DashRow[]> {
     const rows = await this.prisma.serviceRecord.findMany({
       where,

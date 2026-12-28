@@ -9,5 +9,6 @@ import { ServiceRecordsService } from './service-records.service'
   imports: [LeadsModule],
   controllers: [AtendimentoController, CadastrosController],
   providers: [ServiceRecordsService, CadastrosService, ImportService],
+  exports: [ServiceRecordsService],
 })
 export class AtendimentoModule {}

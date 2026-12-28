@@ -70,6 +70,7 @@ const pages = {
   appConversa: () => page(() => import('@/pages/app/app-celular'), 'AppConversa'),
   appPaineis: () => page(() => import('@/pages/app/app-celular'), 'AppPaineis'),
   appMonitor: () => page(() => import('@/pages/app/app-celular'), 'AppMonitor'),
+  appGestor: () => page(() => import('@/pages/app/app-gestor'), 'AppGestor'),
   appMonitorConversa: () => page(() => import('@/pages/app/app-celular'), 'AppMonitorConversa'),
   appPainelFrame: () => page(() => import('@/pages/app/app-celular'), 'AppPainelFrame'),
   appConta: () => page(() => import('@/pages/app/app-celular'), 'AppConta'),
@@ -367,6 +368,7 @@ const router = createBrowserRouter([
             children: [
               { index: true, element: <Lazy>{pages.appPaineis()}</Lazy> },
               { path: '/app/paineis/monitoramento', element: <Lazy>{pages.appMonitor()}</Lazy> },
+              { path: '/app/paineis/gestor', element: <Lazy>{pages.appGestor()}</Lazy> },
               {
                 element: <Lazy>{pages.appPainelFrame()}</Lazy>,
                 children: [
