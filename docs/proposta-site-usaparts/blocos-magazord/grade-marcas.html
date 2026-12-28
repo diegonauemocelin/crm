@@ -1,0 +1,33 @@
+<!-- Usaparts · Grade de marcas de máquinas (colar no campo de HTML da Magazord).
+     Suba os logos da pasta logos-marcas e troque cada ENDERECO_LOGO_... pelo endereço. JCB e Liugong vão em texto.
+     Os links abrem a busca da loja pela marca; se preferir, troque pela página da marca. Confirme o link de "+ todas as marcas". -->
+<style>
+.usag{max-width:1280px;margin:48px auto;padding:0 32px;box-sizing:border-box;font-family:Montserrat,Inter,Arial,sans-serif}
+.usag__k{display:block;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#E89A00;margin-bottom:6px}
+.usag__h{margin:0 0 16px;font-size:30px;font-weight:800;color:#111}
+.usag__g{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.usag__c{height:84px;background:#fff;border:1px solid #E3E3E3;border-radius:12px;display:flex;align-items:center;justify-content:center;padding:12px;text-decoration:none;transition:border-color .2s}
+.usag__c img{max-height:44px;max-width:100%;width:auto;height:auto;object-fit:contain;filter:grayscale(1);opacity:.75;mix-blend-mode:multiply;transition:.2s}
+.usag__c:hover{border-color:#FFAB0F}.usag__c:hover img{filter:none;opacity:1}
+.usag__t{font-weight:800;font-size:18px;color:#555}
+.usag__av{font-size:12px;color:#6B6B6B;margin:10px 0 0}
+@media (max-width:820px){.usag{padding:0 16px;margin:32px auto}.usag__h{font-size:22px}.usag__g{grid-template-columns:repeat(3,1fr);gap:8px}.usag__c{height:64px;padding:8px}.usag__t{font-size:14px}}
+</style>
+<section class="usag">
+  <span class="usag__k">Marcas</span><h2 class="usag__h">Marcas de máquinas que atendemos</h2>
+  <div class="usag__g">
+    <a class="usag__c" href="/busca?q=caterpillar"><img src="ENDERECO_LOGO_CAT" alt="Caterpillar" loading="lazy"></a>
+    <a class="usag__c" href="/busca?q=komatsu"><img src="ENDERECO_LOGO_KOMATSU" alt="Komatsu" loading="lazy"></a>
+    <a class="usag__c" href="/busca?q=volvo"><img src="ENDERECO_LOGO_VOLVO" alt="Volvo" loading="lazy"></a>
+    <a class="usag__c" href="/busca?q=hyundai"><img src="ENDERECO_LOGO_HYUNDAI" alt="Hyundai" loading="lazy"></a>
+    <a class="usag__c usag__t" href="/busca?q=jcb">JCB</a>
+    <a class="usag__c" href="/busca?q=john+deere"><img src="ENDERECO_LOGO_JOHN_DEERE" alt="John Deere" loading="lazy"></a>
+    <a class="usag__c" href="/busca?q=case"><img src="ENDERECO_LOGO_CASE" alt="Case" loading="lazy"></a>
+    <a class="usag__c" href="/busca?q=new+holland"><img src="ENDERECO_LOGO_NEW_HOLLAND" alt="New Holland" loading="lazy"></a>
+    <a class="usag__c" href="/busca?q=xcmg"><img src="ENDERECO_LOGO_XCMG" alt="XCMG" loading="lazy"></a>
+    <a class="usag__c" href="/busca?q=sany"><img src="ENDERECO_LOGO_SANY" alt="Sany" loading="lazy"></a>
+    <a class="usag__c usag__t" href="/busca?q=liugong">Liugong</a>
+    <a class="usag__c usag__t" href="/marcas">+ todas as marcas</a>
+  </div>
+  <p class="usag__av">Marcas citadas apenas para referência de aplicação.</p>
+</section>

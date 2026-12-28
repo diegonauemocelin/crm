@@ -1,0 +1,22 @@
+<!-- Usaparts · Topo da vitrine Wega (colar no campo de HTML da Magazord, logo ACIMA da vitrine da Magazord filtrada pela marca Wega).
+     1) Suba logo-wega.png nas imagens da loja e troque ENDERECO_DO_LOGO pelo endereço da imagem.
+     2) "Ver todos" abre a busca da loja por "wega". Se a loja tiver a página da marca, troque o link por ela. -->
+<style>
+.usam{max-width:1280px;margin:32px auto 0;padding:20px 24px;background:#F6F5F2;border-radius:16px 16px 0 0;display:flex;align-items:center;justify-content:space-between;gap:16px;font-family:Montserrat,Inter,Arial,sans-serif;box-sizing:border-box}
+.usam *{box-sizing:border-box}
+.usam__esq{display:flex;align-items:center;gap:16px;min-width:0}
+.usam__logo{width:132px;height:64px;flex:none;background:#fff;border:1px solid #E3E3E3;border-radius:12px;display:flex;align-items:center;justify-content:center;padding:8px}
+.usam__logo img{max-width:100%;max-height:44px;width:auto;height:auto;object-fit:contain}
+.usam__selo{display:inline-block;background:#FFF6E0;color:#7a4f00;font-weight:700;font-size:12px;padding:3px 10px;border-radius:999px;margin-bottom:4px}
+.usam__nome{margin:0;font-size:26px;font-weight:800;color:#111;line-height:1.15}
+.usam__ver{flex:none;color:#111;font-weight:700;font-size:15px;text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
+.usam__ver:hover{color:#E89A00}
+@media (max-width:820px){.usam{margin-top:24px;padding:14px 16px;border-radius:0}.usam__logo{width:96px;height:52px}.usam__nome{font-size:20px}.usam__ver{font-size:14px}}
+</style>
+<div class="usam usam--wega">
+  <div class="usam__esq">
+    <span class="usam__logo"><img src="ENDERECO_DO_LOGO" alt="Wega" width="180" height="60"></span>
+    <div><span class="usam__selo">&#10003; Revendedor autorizado</span><h2 class="usam__nome">Wega</h2></div>
+  </div>
+  <a class="usam__ver" href="/busca?q=wega">Ver todos</a>
+</div>

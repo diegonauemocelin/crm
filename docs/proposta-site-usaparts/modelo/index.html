@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proposta visual · usaparts.com.br</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{--am:#FFAB0F;--am6:#E89A00;--am50:#FFF6E0;--p9:#1E1E1E;--p95:#111;--g7:#2A2A2A;--tx:#4A4F57;--tx2:#6B6B6B;--bd:#E3E3E3;--alt:#F6F5F2;--ok:#1E9E4A}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 Inter,system-ui,sans-serif;color:var(--tx);background:#fff}
+h1,h2,h3{font-family:Montserrat,Inter,sans-serif;color:var(--p95);margin:0;line-height:1.15}
+a{color:inherit;text-decoration:none}
+.in{max-width:1280px;margin:0 auto;padding:0 32px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:8px;font:700 15px Inter,sans-serif;border:0;cursor:pointer}
+.btn-pri{background:var(--am);color:var(--p95)}.btn-pri:hover{background:var(--am6)}
+.btn-sec{background:transparent;border:1.5px solid var(--p9);color:var(--p9)}
+.dark .btn-sec{border-color:#fff;color:#fff}
+svg.i{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* faixa de cima */
+.faixa{background:var(--p95);color:#cfcfcf;font-size:13px}
+.faixa .in{display:flex;justify-content:center;gap:32px;height:36px;align-items:center}
+.faixa b{color:#fff;font-weight:600}
+/* topo */
+.topo{background:var(--p9);color:#fff;position:sticky;top:0;z-index:5}
+.topo .in{display:flex;align-items:center;gap:32px;height:80px}
+.topo .logo img{height:40px;display:block}
+.busca{flex:1;display:flex;background:#fff;border-radius:8px;overflow:hidden;height:48px}
+.busca input{flex:1;border:0;padding:0 16px;font:15px Inter;color:var(--p95);outline:none}
+.busca button{width:56px;border:0;background:var(--am);color:var(--p95);display:grid;place-items:center;cursor:pointer}
+.conta{display:flex;gap:24px;align-items:center;font-size:14px}
+.conta a{display:flex;gap:8px;align-items:center}
+.conta small{display:block;color:#bdbdbd;font-size:12px}
+.menu{background:var(--g7);border-top:1px solid #333}
+.menu .in{display:flex;gap:28px;height:48px;align-items:center;font:600 14px Inter;color:#eee;overflow-x:auto;white-space:nowrap}
+.menu a:hover,.menu a.on{color:var(--am)}
+.menu .sep{width:1px;height:20px;background:#444}
+.intl{border:1px solid #444;border-radius:8px;padding:6px 10px}
+.intl:hover{border-color:var(--am)}
+.flag{width:26px;height:17px;border-radius:3px;display:block;box-shadow:0 0 0 1px rgba(255,255,255,.15)}
+/* hero */
+.hero{background:radial-gradient(900px 420px at 78% 70%,rgba(255,171,15,.35),transparent 60%),linear-gradient(180deg,#151515,#1E1E1E);color:#fff;overflow:hidden}
+.hero .in{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:32px;min-height:440px;padding-top:48px;padding-bottom:48px}
+.selo{display:inline-flex;gap:8px;align-items:center;background:rgba(255,171,15,.12);color:var(--am);border:1px solid rgba(255,171,15,.35);padding:6px 12px;border-radius:999px;font:600 13px Inter;letter-spacing:.04em;text-transform:uppercase}
+.hero h1{color:#fff;font-size:48px;font-weight:800;margin:16px 0}
+.hero h1 em{font-style:normal;color:var(--am)}
+.hero p{color:#cfcfcf;font-size:18px;max-width:520px;margin:0 0 24px}
+.hero .busca{max-width:560px;height:56px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.hero .dicas{margin-top:12px;font-size:13px;color:#a8a8a8}
+.hero .dicas b{color:#ddd;font-weight:600}
+.hero .maq img{width:110%;max-width:none;display:block;filter:drop-shadow(0 30px 30px rgba(0,0,0,.5))}
+.zebra{height:8px;background:repeating-linear-gradient(-45deg,var(--am) 0 14px,var(--p95) 14px 28px)}
+/* confiança */
+.conf{border-bottom:1px solid var(--bd)}
+.conf .in{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding-top:24px;padding-bottom:24px}
+.conf div{display:flex;gap:12px;align-items:center}
+.conf .ic{width:44px;height:44px;border-radius:10px;background:var(--am50);color:var(--p95);display:grid;place-items:center}
+.conf b{display:block;color:var(--p95);font-size:15px}
+.conf span{font-size:13px;color:var(--tx2)}
+/* seções */
+section{padding:72px 0}
+.alt{background:var(--alt)}
+.cab{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:24px}
+.cab h2{font-size:32px;font-weight:800}
+.cab p{margin:6px 0 0;color:var(--tx2)}
+.cab a{font:600 15px Inter;color:var(--p95);text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
+.kicker{display:block;font:700 13px Inter;letter-spacing:.08em;text-transform:uppercase;color:var(--am6);margin-bottom:6px}
+/* categorias */
+.cats{display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
+.cat{background:#fff;border:1px solid var(--bd);border-radius:12px;overflow:hidden;transition:.2s}
+.cat:hover{border-color:var(--am);transform:translateY(-2px);box-shadow:0 10px 24px -12px rgba(0,0,0,.25)}
+.cat img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.cat b{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;color:var(--p95);font-size:15px}
+/* marcas */
+.marcas h3{font-size:18px;margin:8px 0 16px;display:flex;gap:10px;align-items:center}
+.marcas h3:before{content:"";width:4px;height:20px;background:var(--am);border-radius:2px}
+.grade{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:32px}
+.mc{height:84px;background:#fff;border:1px solid var(--bd);border-radius:12px;display:grid;place-items:center;padding:12px;transition:.2s}
+.mc img{max-height:44px;max-width:100%;object-fit:contain;filter:grayscale(1);opacity:.75;mix-blend-mode:multiply;transition:.2s}
+.mc img.am{filter:grayscale(1) brightness(.45) contrast(2.2)}
+.mc:hover{border-color:var(--am)}.mc:hover img{filter:none;opacity:1}
+.aviso{font-size:12px;color:var(--tx2);margin:-16px 0 0}
+/* produtos */
+.prods{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.pc{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.pc .ft{aspect-ratio:1;border-radius:8px;background:#fff;display:grid;place-items:center;overflow:hidden;position:relative}
+.pc .ft img{width:100%;height:100%;object-fit:contain}
+.tag{position:absolute;top:8px;left:8px;background:var(--am50);color:#8a5a00;font:600 12px Inter;padding:3px 8px;border-radius:6px}
+.pc .mk{font-size:13px;color:var(--tx2)}.pc .mk b{color:var(--p95)}
+.pc h4{margin:0;font:600 15px/1.4 Inter;color:var(--p95);min-height:42px}
+.pc .cod{font-size:13px;color:var(--tx2)}
+.pc .preco{font:600 14px Inter;color:var(--p95);display:flex;gap:6px;align-items:center;margin-top:auto}
+.pc .btn{width:100%}
+
+/* vitrines */
+.vitrines{padding-top:56px}
+.vt{margin-bottom:56px}.vt:last-child{margin-bottom:0}
+.vt .cab{margin-bottom:16px}.vt .cab h2{font-size:26px}
+.vt .nav{display:flex;gap:8px;align-items:center}
+.vt .nav button{width:40px;height:40px;border-radius:50%;border:1px solid var(--bd);background:#fff;cursor:pointer;display:grid;place-items:center;color:var(--p95)}
+.vt .nav button:hover{border-color:var(--am)}
+.trilho{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 4*16px)/5);gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding-bottom:4px}
+.trilho::-webkit-scrollbar{display:none}
+.trilho .pc{scroll-snap-align:start}
+.mtit{display:flex;gap:16px;align-items:center}
+.mlogo{width:132px;height:64px;background:#fff;border:1px solid var(--bd);border-radius:12px;display:grid;place-items:center;padding:8px}
+.mlogo img{max-width:100%;max-height:44px;object-fit:contain}
+.autor{display:inline-block;background:var(--am50);color:#7a4f00;font:700 12px Inter;padding:3px 10px;border-radius:999px;margin-bottom:4px}
+.vm{background:var(--alt);border-radius:16px;padding:24px;margin-left:-24px;margin-right:-24px}
+.vt .conta-itens{font-size:13px;color:var(--tx2);margin-left:8px}
+.faixa-vt{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:8px 0 56px}
+.faixa-vt a{border-radius:12px;padding:24px;min-height:120px;display:flex;flex-direction:column;justify-content:end;color:#fff;background-size:cover;background-position:center;position:relative;overflow:hidden}
+.faixa-vt a:before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.75),rgba(0,0,0,.1))}
+.faixa-vt b,.faixa-vt span{position:relative}.faixa-vt b{font:800 20px Montserrat}.faixa-vt span{font-size:14px;color:#eee}
+@media (max-width:820px){
+  .trilho{grid-auto-columns:46%;gap:10px}
+  .vt .nav button{display:none}
+  .vt .cab{flex-direction:row;align-items:end}
+  .vt .cab h2{font-size:20px}
+  .faixa-vt{grid-template-columns:1fr;gap:10px}
+  .vm{margin-left:-16px;margin-right:-16px;padding:16px;border-radius:0}
+  .mlogo{width:96px;height:52px}
+}
+/* unidades */
+.uni{display:grid;grid-template-columns:1fr 1.2fr;gap:48px;align-items:center}
+.uni ul{list-style:none;padding:0;margin:24px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.uni li{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:14px 16px}
+.uni li b{display:block;color:var(--p95)}
+.uni li span{font-size:13px;color:var(--tx2)}
+.cta{background:var(--p9);border-radius:16px;color:#fff;padding:40px;display:flex;flex-direction:column;gap:16px}
+.cta h3{color:#fff;font-size:28px}
+.cta p{margin:0;color:#cfcfcf}
+.cta .acoes{display:flex;gap:12px;flex-wrap:wrap}
+.btn-wa{background:var(--ok);color:#fff}
+
+/* unidades com mapa (igual ao de hoje) */
+.unidades{background:var(--p9)}
+.ulist{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.ucard{display:flex;gap:12px;align-items:flex-start;text-align:left;background:#252525;border:1px solid #3a3a3a;border-radius:12px;padding:14px;color:#fff;cursor:pointer;font:inherit}
+.ucard[aria-pressed=true]{border-color:var(--am);background:#2d2618}
+.upin{width:36px;height:36px;border-radius:50%;background:#333;color:var(--am);display:grid;place-items:center;flex:none}
+.ucard[aria-pressed=true] .upin{background:var(--am);color:var(--p95)}
+.ucard em{font:700 11px Inter;font-style:normal;background:#444;color:#ddd;padding:2px 6px;border-radius:4px}
+.ucard[aria-pressed=true] em{background:var(--am);color:var(--p95)}
+.ucard b{display:block;font:700 16px Montserrat;margin:6px 0 2px}
+.ucard small{color:#bdbdbd;font-size:13px;line-height:1.4}
+.mapa{position:relative;border-radius:16px;overflow:hidden;border:1px solid #3a3a3a}
+#mapa{height:380px;background:#333}
+.minfo{position:absolute;left:16px;bottom:16px;z-index:500;background:rgba(20,20,20,.92);border-left:4px solid var(--am);border-radius:10px;padding:14px 16px;color:#fff;max-width:300px;display:flex;flex-direction:column;gap:6px}
+.minfo span{font-size:13px;color:#ccc}.minfo .btn{height:36px;font-size:14px;align-self:start}
+@media (max-width:820px){.ulist{grid-template-columns:1fr 1fr}.ucard{padding:10px}.ucard small{display:none}#mapa{height:300px}.minfo{right:16px;max-width:none}}
+/* rodapé */
+footer{background:var(--p95);color:#bdbdbd;font-size:14px;padding:56px 0 24px}
+footer .cols{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:32px}
+footer h5{color:#fff;font:700 14px Inter;margin:0 0 12px}
+footer a{display:block;margin:6px 0}
+footer .base{border-top:1px solid #2c2c2c;margin-top:40px;padding-top:20px;display:flex;justify-content:space-between;font-size:12px;color:#8a8a8a}
+/* celular */
+@media (max-width:820px){
+  .in{padding:0 16px}
+  .faixa .in{gap:12px;font-size:12px;justify-content:flex-start;overflow:hidden;white-space:nowrap}
+  .faixa .x{display:none}
+  .topo .in{height:auto;flex-wrap:wrap;gap:12px;padding-top:12px;padding-bottom:12px}
+  .topo .logo img{height:30px}
+  .topo .busca{order:3;flex-basis:100%;height:44px}
+  .conta{margin-left:auto;gap:16px}.conta .txt{display:none}
+  .menu .in{gap:20px;height:44px}
+  .hero .in{grid-template-columns:1fr;min-height:0;padding-top:32px;padding-bottom:16px}
+  .hero h1{font-size:30px}
+  .hero p{font-size:16px}
+  .hero .maq img{width:100%}
+  .conf .in{grid-template-columns:1fr 1fr}
+  section{padding:48px 0}
+  .cab{flex-direction:column;align-items:start}
+  .cab h2{font-size:24px}
+  .cats{grid-template-columns:repeat(3,1fr);gap:10px}
+  .cat b{font-size:13px;padding:10px}
+  .cat b svg{display:none}
+  .grade{grid-template-columns:repeat(3,1fr);gap:8px}
+  .mc{height:64px;padding:8px}
+  .prods{grid-template-columns:1fr 1fr;gap:10px}
+  .pc{padding:10px}.pc h4{font-size:14px}
+  .uni{grid-template-columns:1fr;gap:24px}
+  .uni ul{grid-template-columns:1fr 1fr}
+  .cta{padding:24px}
+  footer .cols{grid-template-columns:1fr 1fr}
+  footer .base{flex-direction:column;gap:8px}
+}
+</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="s-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="s-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="s-cart" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M3 4h2l2.4 11h11.2L21 7H6.2"/></symbol>
+  <symbol id="s-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+  <symbol id="s-back" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="s-pix" viewBox="0 0 24 24"><path d="m12 3 9 9-9 9-9-9z"/><path d="m8 12 4 4 4-4-4-4z"/></symbol>
+  <symbol id="s-card" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></symbol>
+  <symbol id="s-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></symbol>
+  <symbol id="s-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="s-wa" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.8 7L4 20l1.1-4A8 8 0 1 1 20 12z"/></symbol>
+  <symbol id="s-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+</svg>
+
+<div class="faixa"><div class="in"><span><b>Enviamos</b> para todo o Brasil</span><span class="x">Até <b>7 dias</b> para devolução</span><span><b>5% OFF</b> no PIX</span><span class="x">Até <b>3x</b> sem juros</span></div></div>
+
+<header class="topo">
+  <div class="in">
+    <a class="logo" href="#"><img src="img/logo.png" alt="Usaparts"></a>
+    <form class="busca" onsubmit="return false"><input placeholder="Busque por código original, peça ou modelo da máquina"><button aria-label="Buscar"><svg class="i"><use href="#s-search"/></svg></button></form>
+    <div class="conta">
+      <a href="#"><svg class="i"><use href="#s-user"/></svg><span class="txt"><small>Olá, entre</small>Minha conta</span></a>
+      <a href="#"><svg class="i"><use href="#s-cart"/></svg><span class="txt">Carrinho</span></a>
+      <a class="intl" href="https://usapartsbrasil.com" title="Tienda internacional (español)"><svg class="flag" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" fill="#AA151B"/><rect y="5" width="30" height="10" fill="#F1BF00"/></svg><span class="txt">Español</span></a>
+    </div>
+  </div>
+  <nav class="menu"><div class="in">
+    <a class="on" href="#">Caterpillar</a><a href="#">Komatsu</a><a href="#">Volvo</a><a href="#">Hyundai</a><a href="#">JCB</a><a href="#">John Deere</a><a href="#">Case / New Holland</a><a href="#">XCMG</a><a href="#">Liugong</a><span class="sep"></span><a href="#">Todas as marcas</a><a href="#">Linhas</a><a href="#">Promoções</a>
+  </div></nav>
+</header>
+
+<div class="hero"><div class="in">
+  <div>
+    <span class="selo">Importação direta desde 1997</span>
+    <h1>Peças para a sua máquina <em>não parar.</em></h1>
+    <p>Material rodante, motor, filtros, FPS, vedações e hidráulico para as principais marcas da linha amarela.</p>
+    <form class="busca" onsubmit="return false"><input placeholder="Ex.: 32/925682, filtro de ar 3CX, PC200"><button aria-label="Buscar"><svg class="i"><use href="#s-search"/></svg></button></form>
+    <div class="dicas">Busque pelo <b>código original (OEM)</b>, pelo <b>nome da peça</b> ou pelo <b>modelo da máquina</b>.</div>
+  </div>
+  <div class="maq"><img src="img/maquinas.png" alt="Máquinas da linha amarela"></div>
+</div></div>
+<div class="zebra"></div>
+
+<div class="conf"><div class="in">
+  <div><span class="ic"><svg class="i"><use href="#s-truck"/></svg></span><p style="margin:0"><b>Enviamos para todo o Brasil</b><span>4 lojas e estoque próprio</span></p></div>
+  <div><span class="ic"><svg class="i"><use href="#s-back"/></svg></span><p style="margin:0"><b>Até 7 dias para devolução</b><span>Compra segura</span></p></div>
+  <div><span class="ic"><svg class="i"><use href="#s-pix"/></svg></span><p style="margin:0"><b>5% OFF no PIX</b><span>Desconto no pagamento</span></p></div>
+  <div><span class="ic"><svg class="i"><use href="#s-card"/></svg></span><p style="margin:0"><b>Até 3x sem juros</b><span>No cartão de crédito</span></p></div>
+</div></div>
+
+<section><div class="in">
+  <div class="cab"><div><span class="kicker">Linhas</span><h2>Compre por categoria</h2></div><a href="#">Ver todas as linhas</a></div>
+  <div class="cats">
+    <a class="cat" href="#"><img src="img/c-material-rodante.jpg" alt=""><b>Material rodante <svg class="i"><use href="#s-arrow"/></svg></b></a>
+    <a class="cat" href="#"><img src="img/c-filtros.jpg" alt=""><b>Filtros <svg class="i"><use href="#s-arrow"/></svg></b></a>
+    <a class="cat" href="#"><img src="img/c-motor.jpg" alt=""><b>Motor <svg class="i"><use href="#s-arrow"/></svg></b></a>
+    <a class="cat" href="#"><img src="img/c-fps.jpg" alt=""><b>FPS <svg class="i"><use href="#s-arrow"/></svg></b></a>
+    <a class="cat" href="#"><img src="img/c-vedacoes-e-reparos.jpg" alt=""><b>Vedações e reparos <svg class="i"><use href="#s-arrow"/></svg></b></a>
+    <a class="cat" href="#"><img src="img/c-eletrico-e-hidraulico.jpg" alt=""><b>Elétrico e hidráulico <svg class="i"><use href="#s-arrow"/></svg></b></a>
+  </div>
+</div></section>
+
+<section class="alt marcas"><div class="in">
+  <div class="cab"><div><span class="kicker">Marcas</span><h2>Encontre pela marca</h2><p>Peças para as principais máquinas e dos melhores fabricantes.</p></div><a href="#">Ver todas as marcas</a></div>
+  <h3>Marcas de máquinas que atendemos</h3>
+  <div class="grade">
+    <a class="mc" href="#"><img src="img/m-cat.jpg" alt="Caterpillar"></a><a class="mc" href="#"><img src="img/m-komatsu.jpg" alt="Komatsu"></a><a class="mc" href="#"><img src="img/m-volvo.jpg" alt="Volvo"></a><a class="mc" href="#"><img src="img/m-hyundai.jpg" alt="Hyundai"></a><a class="mc" href="#" style="font:800 26px Montserrat;color:#555;letter-spacing:.02em">JCB</a><a class="mc" href="#"><img src="img/m-john-deere.jpg" alt="John Deere"></a>
+    <a class="mc" href="#"><img src="img/m-case.jpg" alt="Case"></a><a class="mc" href="#"><img src="img/m-new-holland.jpg" alt="New Holland"></a><a class="mc" href="#"><img src="img/m-xcmg.jpg" alt="XCMG"></a><a class="mc" href="#"><img src="img/m-sany.jpg" alt="Sany"></a><a class="mc" href="#" style="font:700 18px Montserrat;color:#6b6b6b">LIUGONG</a><a class="mc" href="#" style="font:600 14px Inter;color:var(--p95)">+ todas as marcas</a>
+  </div>
+  <h3>Fabricantes das peças</h3>
+  <div class="grade">
+    <a class="mc" href="#"><img src="img/f09.png" alt="Perkins"></a><a class="mc" href="#"><img src="img/f13.png" alt="Cummins"></a><a class="mc" href="#"><img src="img/f04.png" alt="Fleetguard"></a><a class="mc" href="#"><img src="img/f01.png" alt="Wega"></a><a class="mc" href="#"><img src="img/f00.png" alt="CEP"></a><a class="mc" href="#"><img src="img/f11.png" alt="Parker Racor"></a>
+    <a class="mc" href="#"><img src="img/f16.png" alt="Flutek Kawasaki"></a><a class="mc" href="#"><img src="img/f21.png" alt="MWM"></a><a class="mc" href="#"><img src="img/f14.png" alt="Carraro"></a><a class="mc" href="#"><img src="img/f22.png" alt="Usafilter"></a><a class="mc" href="#"><img src="img/f23.png" alt="Biagio"></a><a class="mc" href="#"><img src="img/f12.png" alt="DAP"></a>
+  </div>
+  <p class="aviso">Marcas citadas apenas para referência de aplicação.</p>
+</div></section>
+
+<section class="vitrines"><div class="in" id="vitrines"></div></section>
+
+<section class="unidades dark"><div class="in">
+  <div class="cab" style="justify-content:center;text-align:center"><div><span class="kicker">Onde estamos</span><h2 style="color:#fff">Unidades Usaparts</h2><p style="color:#bdbdbd">Escolha uma unidade para ver no mapa.</p></div></div>
+  <div class="ulist"><button type="button" class="ucard" aria-pressed="true" data-city="Maravilha/SC" data-addr="Rod. BR-282, km 606 - Industrial · CEP 89874-000" data-lat="-26.7752695" data-lng="-53.2031727"><span class="upin"><svg class="i"><use href="#s-pin"/></svg></span><span><em>MATRIZ</em><b>Maravilha/SC</b><small>Rod. BR-282, km 606 - Industrial · CEP 89874-000</small></span></button><button type="button" class="ucard" aria-pressed="false" data-city="Itajaí/SC" data-addr="Rod. Dep. Antônio Heil, 4621 - Itaipava · CEP 88316-002" data-lat="-26.9484065" data-lng="-48.7456106"><span class="upin"><svg class="i"><use href="#s-pin"/></svg></span><span><em>FILIAL</em><b>Itajaí/SC</b><small>Rod. Dep. Antônio Heil, 4621 - Itaipava · CEP 88316-002</small></span></button><button type="button" class="ucard" aria-pressed="false" data-city="Cascavel/PR" data-addr="R. Padre Pedro Canísio Henz, 164 · CEP 85804-606" data-lat="-25.0041923" data-lng="-53.5270819"><span class="upin"><svg class="i"><use href="#s-pin"/></svg></span><span><em>FILIAL</em><b>Cascavel/PR</b><small>R. Padre Pedro Canísio Henz, 164 · CEP 85804-606</small></span></button><button type="button" class="ucard" aria-pressed="false" data-city="Cachoeirinha/RS" data-addr="R. Nelson Teichmann, 115 - Cruzeiro · CEP 94930-625" data-lat="-29.9328222" data-lng="-51.1031333"><span class="upin"><svg class="i"><use href="#s-pin"/></svg></span><span><em>FILIAL</em><b>Cachoeirinha/RS</b><small>R. Nelson Teichmann, 115 - Cruzeiro · CEP 94930-625</small></span></button></div>
+  <div class="mapa"><div id="mapa"></div><div class="minfo"><b id="mi-c">Maravilha/SC</b><span id="mi-a">Rod. BR-282, km 606 - Industrial · CEP 89874-000</span><a id="mi-l" class="btn btn-pri" target="_blank" href="#">Como chegar ↗</a></div></div>
+  <div class="cta" style="margin-top:32px;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#2A2A2A">
+    <div><h3>Não achou a peça? A gente encontra.</h3><p>Mande o código original ou a marca, o modelo e a série da máquina, e nossa equipe confere a aplicação.</p></div>
+    <div class="acoes"><a class="btn btn-wa" href="#"><svg class="i"><use href="#s-wa"/></svg>Falar no WhatsApp</a><a class="btn btn-sec" href="#">Enviar por e-mail</a></div>
+  </div>
+</div></section>
+
+<footer><div class="in">
+  <div class="cols">
+    <div><img src="img/logo.png" alt="Usaparts" style="height:36px"><p style="margin-top:12px">Importadora e distribuidora de peças para máquinas pesadas desde 1997.</p></div>
+    <div><h5>Institucional</h5><a href="#">Sobre a Usaparts</a><a href="#">Nossas lojas</a><a href="#">Trabalhe conosco</a></div>
+    <div><h5>Ajuda</h5><a href="#">Trocas e devoluções</a><a href="#">Política de privacidade</a><a href="#">Rastrear pedido</a></div>
+    <div><h5>Atendimento</h5><a href="#">vendas@usaparts.com.br</a><a href="#">(49) 98863-2548</a><a href="#">Seg a sex, 8h às 18h</a></div>
+  </div>
+  <div class="base"><span>Usaparts Importadora de Peças para Tratores Ltda</span><span>Proposta visual · imagens e produtos ilustrativos</span></div>
+</div></footer>
+<script>
+const IMG=['p1.jpg','p2.jpg','p3.jpg','p4.jpg','p5.jpg','p6.jpg','p7.jpg','p8.png']
+const NOMES={
+ geral:[['JCB','Válvula solenoide'],['Perkins','Kit de reparo do motor'],['Perkins','Bico injetor'],['Perkins','Filtro e bomba de combustível'],['Perkins','Pistão e camisa'],['CEP','Kit de peças de reposição'],['JCB','Filtro de ar'],['Perkins','Conjunto do motor']],
+ Perkins:[['Perkins','Bico injetor'],['Perkins','Pistão e camisa'],['Perkins','Filtro e bomba de combustível'],['Perkins','Kit de reparo do motor'],['Perkins','Conjunto do motor'],['Perkins','Filtro de combustível']],
+ Wega:[['Wega','Filtro de ar'],['Wega','Filtro de óleo'],['Wega','Filtro de combustível'],['Wega','Filtro hidráulico'],['Wega','Kit de filtros de revisão'],['Wega','Filtro separador de água']],
+ Hyundai:[['Hyundai','Válvula solenoide'],['Hyundai','Filtro de ar'],['Hyundai','Kit de reparo'],['Hyundai','Sensor'],['Hyundai','Filtro hidráulico'],['Hyundai','Peça de motor']],
+ 'Parker Racor':[['Parker Racor','Filtro separador de água'],['Parker Racor','Elemento filtrante'],['Parker Racor','Filtro de combustível'],['Parker Racor','Kit de reparo do filtro'],['Parker Racor','Filtro de ar'],['Parker Racor','Copo do filtro']],
+}
+const VITRINES=[
+ {k:'Destaques',t:'Mais vendidos',n:'geral',q:12},
+ {k:'Na busca',t:'Mais buscados',n:'geral',q:12},
+ {k:'Chegou agora',t:'Novidades',n:'geral',q:12,tag:'Novo'},
+ {faixa:true},
+ {marca:'Perkins',logo:'f09.png',n:'Perkins',q:12},
+ {marca:'Wega',logo:'f01.png',n:'Wega',q:12},
+ {marca:'Hyundai',logo:'f08.png',n:'Hyundai',q:12},
+ {marca:'Parker Racor',logo:'f11.png',n:'Parker Racor',q:12},
+]
+const lock='<svg class="i"><use href="#s-lock"/></svg>'
+function card(nm,i,tag){const [m,t]=nm[i%nm.length];const img=IMG[(i*3+nm.length)%IMG.length]
+ return `<div class="pc"><div class="ft"><img src="img/${img}" alt=""><span class="tag" ${tag?'':'style="display:'+(i%3?'none':'block')+'"'}>${tag||'Pronta entrega'}</span></div><span class="mk">Marca: <b>${m}</b></span><h4>${t}</h4><span class="cod">Cód. original: (código OEM)</span><span class="preco">${lock}Entre para ver o preço</span><a class="btn btn-pri" href="#">Ver produto</a></div>`}
+const box=document.getElementById('vitrines')
+VITRINES.forEach((v,ix)=>{
+ if(v.faixa){box.insertAdjacentHTML('beforeend',`<div class="faixa-vt"><a href="#" style="background-image:url(img/c-filtros.jpg)"><b>Kits de revisão</b><span>Filtros da sua máquina num pedido só</span></a><a href="#" style="background-image:url(img/c-material-rodante.jpg)"><b>Material rodante</b><span>Esteiras, roletes e rodas motrizes</span></a><a href="#" style="background-image:url(img/c-fps.jpg)"><b>FPS</b><span>Unhas, dentes e suportes</span></a></div>`);return}
+ const nm=NOMES[v.n]; let cards=''; for(let i=0;i<v.q;i++) cards+=card(nm,i+ix,v.tag)
+ const tit=v.marca?`<div class="mtit"><span class="mlogo"><img src="img/${v.logo}" alt="${v.marca}"></span><div><span class="autor">✓ Revendedor autorizado</span><h2>${v.marca}<span class="conta-itens">${v.q} produtos</span></h2></div></div>`:`<div><span class="kicker">${v.k}</span><h2>${v.t}<span class="conta-itens">${v.q} produtos</span></h2></div>`
+ box.insertAdjacentHTML('beforeend',`<div class="vt${v.marca?' vm':''}"><div class="cab">${tit}<div class="nav"><a href="#">Ver todos</a><button aria-label="Anterior" data-d="-1">‹</button><button aria-label="Próximo" data-d="1">›</button></div></div><div class="trilho">${cards}</div></div>`)
+})
+box.addEventListener('click',e=>{const b=e.target.closest('button[data-d]');if(!b)return;const tr=b.closest('.vt').querySelector('.trilho');tr.scrollBy({left:tr.clientWidth*b.dataset.d,behavior:'smooth'})})
+</script>
+<script>
+(function(){const cards=[...document.querySelectorAll('.ucard')];const f=cards[0].dataset
+ const map=L.map('mapa',{scrollWheelZoom:false}).setView([+f.lat,+f.lng],16)
+ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'Imagens © Esri'}).addTo(map)
+ const ic=L.divIcon({className:'',html:'<div style="width:40px;height:40px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#FFAB0F;border:3px solid #111;display:grid;place-items:center"><img src="img/logo.png" style="width:22px;transform:rotate(45deg);filter:brightness(0)"></div>',iconSize:[40,40],iconAnchor:[20,40]})
+ const mk=L.marker([+f.lat,+f.lng],{icon:ic}).addTo(map)
+ const set=d=>{document.getElementById('mi-c').textContent=d.city;document.getElementById('mi-a').textContent=d.addr;document.getElementById('mi-l').href='https://www.google.com/maps/dir/?api=1&destination='+d.lat+','+d.lng}
+ set(f)
+ cards.forEach(c=>c.addEventListener('click',()=>{cards.forEach(x=>x.setAttribute('aria-pressed',x===c));const d=c.dataset;map.flyTo([+d.lat,+d.lng],16);mk.setLatLng([+d.lat,+d.lng]);set(d)}))
+})()
+</script>
+</body>
+</html>

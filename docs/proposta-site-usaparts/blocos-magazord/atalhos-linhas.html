@@ -1,0 +1,17 @@
+<!-- Usaparts · Atalhos das linhas (colar no campo de HTML da Magazord).
+     Suba as 3 fotos (atalho-*.jpg) nas imagens da loja e troque ENDERECO_FOTO_1, _2 e _3. Os links abrem a busca da loja; se preferir, troque pelo link da categoria. -->
+<style>
+.usaa{max-width:1280px;margin:32px auto;padding:0 32px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;box-sizing:border-box;font-family:Montserrat,Inter,Arial,sans-serif}
+.usaa a{position:relative;display:flex;flex-direction:column;justify-content:flex-end;min-height:130px;padding:22px;border-radius:12px;overflow:hidden;color:#fff;text-decoration:none;background:#1E1E1E}
+.usaa img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .3s}
+.usaa a:hover img{transform:scale(1.04)}
+.usaa a:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.78),rgba(0,0,0,.12))}
+.usaa b,.usaa span{position:relative;z-index:1}
+.usaa b{font-size:20px;font-weight:800}.usaa span{font-size:14px;color:#eee}
+@media (max-width:820px){.usaa{grid-template-columns:1fr;gap:10px;padding:0 16px;margin:24px auto}.usaa a{min-height:110px}}
+</style>
+<div class="usaa">
+  <a href="/busca?q=filtro"><img src="ENDERECO_FOTO_1" alt="" loading="lazy" width="624" height="624"><b>Kits de revisão</b><span>Filtros da sua máquina num pedido só</span></a>
+  <a href="/busca?q=rodante"><img src="ENDERECO_FOTO_2" alt="" loading="lazy" width="624" height="624"><b>Material rodante</b><span>Esteiras, roletes e rodas motrizes</span></a>
+  <a href="/busca?q=unha"><img src="ENDERECO_FOTO_3" alt="" loading="lazy" width="624" height="624"><b>FPS</b><span>Unhas, dentes e suportes</span></a>
+</div>
