@@ -38,7 +38,8 @@ export function isWhatsappPhone(phone: string | null | undefined): boolean {
   const p = (phone ?? '').trim()
   if (!/^\+\d{8,15}$/.test(p)) return false
   if (!p.startsWith('+55')) return true
-  return /^\+55\d{2}9\d{8}$/.test(p) && normalizePhone(p) === p
+  // Celular (9 + 8 dígitos) ou fixo (2 a 5 + 7 dígitos): empresa usa WhatsApp Business em número fixo.
+  return /^\+55\d{2}(9\d{8}|[2-5]\d{7})$/.test(p) && normalizePhone(p) === p
 }
 
 export interface ContactLead {
@@ -54,7 +55,7 @@ export interface ContactLead {
 /** Por que o cliente não recebe WhatsApp (null = pode receber). */
 export function whatsappProblem(l: ContactLead): string | null {
   if (!l.phone) return 'sem telefone no cadastro'
-  if (!isWhatsappPhone(l.phone)) return 'o telefone do cadastro não é celular válido'
+  if (!isWhatsappPhone(l.phone)) return 'o telefone do cadastro não é válido para WhatsApp'
   if (l.whatsappOptOut) return 'pediu para não receber WhatsApp'
   return null
 }

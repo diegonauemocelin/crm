@@ -21,7 +21,8 @@ describe('automações da loja: contato válido', () => {
 
   it('celular para WhatsApp', () => {
     expect(isWhatsappPhone('+5549988632548')).toBe(true)
-    expect(isWhatsappPhone('+554936640888')).toBe(false) // fixo
+    expect(isWhatsappPhone('+554936640888')).toBe(true) // fixo (WhatsApp Business)
+    expect(isWhatsappPhone('+554916640888')).toBe(false) // fixo começando com 1 não existe
     expect(isWhatsappPhone('+5500988632548')).toBe(false) // DDD inexistente
     expect(isWhatsappPhone('+55499886325')).toBe(false)
     expect(isWhatsappPhone('49988632548')).toBe(false) // sem +55 (fora do padrão do cadastro)
@@ -33,7 +34,7 @@ describe('automações da loja: contato válido', () => {
     expect(contactChannels({ ...base, phone: '+5549988632548', email: 'ana@exemplo.com' })).toMatchObject({ whatsapp: true, email: true })
     expect(contactChannels({ ...base, phone: '+5549988632548', email: 'x@marketplace.amazon.com.br' })).toMatchObject({ whatsapp: true, email: false })
     expect(contactChannels({ ...base, phone: null, email: 'ana@exemplo.com' })).toMatchObject({ whatsapp: false, email: true })
-    expect(contactChannels({ ...base, phone: '+554936640888', email: null })).toMatchObject({ whatsapp: false, email: false })
+    expect(contactChannels({ ...base, phone: '+55499886325', email: null })).toMatchObject({ whatsapp: false, email: false })
     expect(whatsappProblem({ ...base, phone: '+5549988632548', whatsappOptOut: true })).toMatch(/não receber/)
     expect(emailProblem({ ...base, email: 'ana@exemplo.com', emailOptIn: false })).toMatch(/consentimento/)
     expect(emailProblem({ ...base, email: 'ana@exemplo.com', emailBouncedAt: new Date() })).toMatch(/devolvido/)
