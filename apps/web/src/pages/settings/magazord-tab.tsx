@@ -16,6 +16,7 @@ import { int, useOptions } from '@/lib/atendimento'
 import { useAuth } from '@/lib/auth'
 import type { MagazordConfig } from '@/lib/rastreamento'
 import { FormError } from '../auth/auth-layout'
+import { MagazordSituacaoCard } from './magazord-situacao-card'
 
 const NONE = '__none__'
 
@@ -32,6 +33,9 @@ export function MagazordTab() {
     <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <MagazordEditor key={`${q.data.hasToken}-${q.data.enabled}`} initial={q.data} />
       <SyncStatus config={q.data} />
+      <div className="xl:col-span-2">
+        <MagazordSituacaoCard magazordEnabled={q.data.enabled} />
+      </div>
     </div>
   )
 }
