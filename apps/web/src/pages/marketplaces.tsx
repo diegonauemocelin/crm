@@ -7,6 +7,7 @@ import { useConfirm } from '@/components/confirm'
 import { CopyField } from '@/components/copy-field'
 import { MlAdsPlanning } from '@/components/marketplaces/planejamento-ads'
 import { SalesResultCard } from '@/components/marketplaces/resultado-vendas'
+import { MlMe1SituacaoCard } from '@/components/marketplaces/situacao-envio-me1'
 import { type Col, SimpleTable } from '@/components/marketing/tabela'
 import { DeltaTag, Kpi, MktFilters, TrendChart } from '@/components/marketing/ui'
 import { EmptyState, ErrorState, formatDateTime, PageHeader, RequirePermission, TableSkeleton } from '@/components/page'
@@ -648,6 +649,8 @@ function Integracoes() {
             )}
           </CardContent>
         </Card>
+
+        <MlMe1SituacaoCard connected={c.connected && c.status !== 'ERRO'} />
 
         <Card>
           <CardHeader>
