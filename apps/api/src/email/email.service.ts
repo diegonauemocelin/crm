@@ -63,7 +63,7 @@ const BOUNCE = /\b(550|551|553|554)\b|user unknown|unknown user|no such user|mai
 export const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
 
 /** Pré-visualização e teste: o link de um carrinho de exemplo (no envio da automação vem o do cliente). */
-const sampleVars = (coupon: string | null | undefined): Partial<Record<CartVar, string>> => ({ cupom: coupon?.trim().toUpperCase() ?? '', link_carrinho: 'https://www.exemplo.com.br/carrinho' })
+const sampleVars = (coupon: string | null | undefined): Partial<Record<CartVar, string>> => ({ cupom: coupon?.trim().toUpperCase() ?? '', link_carrinho: 'https://www.exemplo.com.br/carrinho', desconto: 'X%' })
 
 @Injectable()
 export class EmailService implements OnApplicationBootstrap, OnModuleDestroy {

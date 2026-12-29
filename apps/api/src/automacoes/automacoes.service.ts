@@ -1,5 +1,6 @@
 import { FilesService } from '../files/files.service'
 import { cleanNumberGaps } from './intervalo'
+import { cleanCoupon, cleanDiscount, type CouponUse, couponProblem, discountText, emailProblem, NO_EMAIL, NO_WHATSAPP, semCompraDue, storePresets, whatsappProblem } from './loja'
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import { leadRegion } from '../atendimento/br'
 import { AuditService } from '../audit/audit.service'
@@ -7,7 +8,7 @@ import type { RequestCtx } from '../common/decorators'
 import { type Action, can } from '../common/permissions'
 import type { AuthUser } from '../common/types'
 import { env } from '../config/env'
-import type { CartContent, CartVar } from '../email/blocos'
+import { type CartContent, type CartVar, cleanBlocks, collectLinks } from '../email/blocos'
 import { EmailService } from '../email/email.service'
 import { MagazordService } from '../integracoes/magazord.service'
 import { type Automation, type AutomationRun, Prisma } from '../generated/prisma/client'
@@ -58,6 +59,8 @@ interface Cursors {
   leads: Cursor
   records: Cursor
   inactivityAt: string | null
+  /** Última conferência do gatilho "Sem compra há X dias" (de hora em hora). */
+  semCompraAt?: string | null
 }
 
 export interface AutomationInput {
@@ -68,6 +71,9 @@ export interface AutomationInput {
   reentry: 'nunca' | 'apos_terminar'
   exitOnPurchase: boolean
   exitOnReply?: boolean
+  /** Cupom criado à mão na Magazord ({cupom}) e desconto em % ({desconto}); vazios por padrão. */
+  coupon?: string | null
+  discount?: number | null
 }
 
 type RunCtx = Record<string, unknown> & { waiting?: string; lastEmailRecipientId?: string; waTries?: number }
@@ -144,6 +150,23 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     }
   }
 
+  /**
+   * Texto com {cupom} precisa do cupom preenchido (o código criado à mão na Magazord; o CRM não cria cupons) e com
+   * {desconto}, do desconto: senão o fluxo não liga. Vale para o WhatsApp e para os modelos de e-mail dos passos.
+   */
+  private async checkCoupon(tenantId: string, steps: Step[], coupon: string | null, discount: number | null) {
+    const uses: CouponUse[] = []
+    for (const s of allSteps(steps)) {
+      if (s.type === 'enviar_whatsapp') uses.push({ label: 'O passo "Enviar WhatsApp"', text: s.text })
+      if (s.type === 'enviar_email') {
+        const tpl = await this.prisma.emailCampaign.findFirst({ where: { id: s.templateId, tenantId, kind: 'MODELO' }, select: { name: true, subject: true, preheader: true, blocks: true, coupon: true } })
+        if (tpl) uses.push({ label: `O e-mail "${tpl.name}"`, text: JSON.stringify([tpl.subject, tpl.preheader ?? '', tpl.blocks]), ownCoupon: tpl.coupon })
+      }
+    }
+    const problem = couponProblem(uses, coupon, discount)
+    if (problem) throw new BadRequestException(problem)
+  }
+
   async create(user: AuthUser, name: string, ctx: RequestCtx) {
     this.assertCan(user, 'create')
     const a = await this.prisma.automation.create({ data: { tenantId: user.tenantId, name: name.trim(), trigger: { type: 'lead_novo' }, steps: [], createdById: user.id } })
@@ -154,6 +177,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
   /** Fluxo pronto (por ora, "Recuperar venda perdida"): nasce desligado para a equipe conferir os textos e ligar. */
   async fromPreset(user: AuthUser, preset: string, ctx: RequestCtx) {
     this.assertCan(user, 'create')
+    if (preset === 'loja') return this.createStorePresets(user, ctx)
     if (preset !== 'venda-perdida') throw new NotFoundException('Modelo de fluxo não encontrado.')
     const tenant = await this.prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { name: true } })
     const p = lostSalePreset((tenant?.name ?? '').trim().slice(0, 60) || 'nossa equipe')
@@ -162,6 +186,44 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     })
     await this.audit.byUser(user, ctx, 'automation.created', 'automation', a.id, { nome: a.name, modelo: preset })
     return { id: a.id }
+  }
+
+  /**
+   * Modelos da loja: os 4 fluxos (pós-compra, pedido entregue, carrinho abandonado, 30 dias sem compra) e os modelos
+   * de e-mail deles, todos desligados. Pode clicar de novo: o que já existe (pelo nome) não é criado outra vez.
+   */
+  private async createStorePresets(user: AuthUser, ctx: RequestCtx) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { name: true } })
+    const presets = storePresets((tenant?.name ?? '').trim().slice(0, 60) || 'nossa loja')
+    const created: string[] = []
+    let existing = 0
+    for (const p of presets) {
+      if (await this.prisma.automation.count({ where: { tenantId: user.tenantId, name: p.name } })) {
+        existing++
+        continue
+      }
+      const ids = new Map<string, string>()
+      for (const e of p.emails) {
+        const found = await this.prisma.emailCampaign.findFirst({ where: { tenantId: user.tenantId, kind: 'MODELO', name: e.name }, select: { id: true } })
+        if (found) {
+          ids.set(e.key, found.id)
+          continue
+        }
+        const checked = cleanBlocks(e.blocks)
+        if ('error' in checked) throw new BadRequestException(`Modelo de e-mail "${e.name}": ${checked.error}`)
+        const tpl = await this.prisma.emailCampaign.create({
+          data: { tenantId: user.tenantId, kind: 'MODELO', name: e.name, subject: e.subject, preheader: e.preheader, blocks: checked.blocks as unknown as Prisma.InputJsonValue, links: collectLinks(checked.blocks), createdById: user.id },
+        })
+        ids.set(e.key, tpl.id)
+      }
+      const steps = JSON.parse(JSON.stringify(p.steps).replace(/<email:([a-z-]+)>/g, (_m, k: string) => ids.get(k) ?? '')) as Step[]
+      const a = await this.prisma.automation.create({
+        data: { tenantId: user.tenantId, name: p.name, description: p.description, trigger: p.trigger as unknown as Prisma.InputJsonValue, steps: steps as unknown as Prisma.InputJsonValue, reentry: p.reentry, exitOnPurchase: p.exitOnPurchase, exitOnReply: p.exitOnReply, createdById: user.id },
+      })
+      created.push(a.id)
+      await this.audit.byUser(user, ctx, 'automation.created', 'automation', a.id, { nome: a.name, modelo: `loja:${p.key}` })
+    }
+    return { created: created.length, existing, ids: created }
   }
 
   async save(user: AuthUser, id: string, d: AutomationInput, ctx: RequestCtx) {
@@ -173,6 +235,9 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     if ('error' in s) throw new BadRequestException(s.error)
     await this.checkRefs(user.tenantId, s.steps)
     if (current.active && !s.steps.length) throw new BadRequestException('Um fluxo ligado precisa de pelo menos um passo.')
+    const coupon = d.coupon === undefined ? current.coupon : cleanCoupon(d.coupon)
+    const discount = d.discount === undefined ? current.discount : cleanDiscount(d.discount)
+    if (current.active) await this.checkCoupon(user.tenantId, s.steps, coupon, discount)
     const a = await this.prisma.automation.update({
       where: { id },
       data: {
@@ -183,6 +248,8 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
         reentry: d.reentry === 'apos_terminar' ? 'apos_terminar' : 'nunca',
         exitOnPurchase: d.exitOnPurchase,
         exitOnReply: d.exitOnReply ?? current.exitOnReply,
+        coupon,
+        discount,
       },
     })
     await this.audit.byUser(user, ctx, 'automation.updated', 'automation', id, { nome: a.name, gatilho: t.trigger.type, passos: allSteps(s.steps).length })
@@ -197,6 +264,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       const steps = a.steps as unknown as Step[]
       if (!steps.length) throw new BadRequestException('Adicione pelo menos um passo antes de ligar o fluxo.')
       await this.checkRefs(user.tenantId, steps)
+      await this.checkCoupon(user.tenantId, steps, a.coupon, a.discount)
     }
     await this.prisma.automation.update({ where: { id }, data: { active, ...(active && !a.active ? { activatedAt: new Date() } : {}) } })
     await this.audit.byUser(user, ctx, active ? 'automation.activated' : 'automation.paused', 'automation', id, { nome: a.name })
@@ -208,7 +276,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     this.assertCan(user, 'create')
     const a = await this.load(user, id)
     const copy = await this.prisma.automation.create({
-      data: { tenantId: user.tenantId, name: `${a.name} (cópia)`.slice(0, 120), description: a.description, trigger: a.trigger as Prisma.InputJsonValue, steps: a.steps as Prisma.InputJsonValue, reentry: a.reentry, exitOnPurchase: a.exitOnPurchase, exitOnReply: a.exitOnReply, createdById: user.id },
+      data: { tenantId: user.tenantId, name: `${a.name} (cópia)`.slice(0, 120), description: a.description, trigger: a.trigger as Prisma.InputJsonValue, steps: a.steps as Prisma.InputJsonValue, reentry: a.reentry, exitOnPurchase: a.exitOnPurchase, exitOnReply: a.exitOnReply, coupon: a.coupon, discount: a.discount, createdById: user.id },
     })
     await this.audit.byUser(user, ctx, 'automation.duplicated', 'automation', copy.id, { origem: id })
     return { id: copy.id }
@@ -289,6 +357,16 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
           (sum(COALESCE(venda, 0)) + sum(COALESCE(loja, 0)))::text AS revenue
         FROM x`,
     ])
+    // Sem contato: quem ficou sem o WhatsApp e/ou o e-mail do fluxo por não ter celular ou e-mail válido no cadastro.
+    const noContact = await this.prisma.$queryRaw<{ runId: string; wa: boolean; em: boolean }[]>`
+      SELECT l."runId", bool_or(l.message LIKE ${`${NO_WHATSAPP}%`}) AS wa, bool_or(l.message LIKE ${`${NO_EMAIL}%`}) AS em
+      FROM automation_logs l WHERE l."automationId" = ${id}::uuid AND l.kind = 'sem_contato' GROUP BY l."runId"`
+    const nc = new Map(noContact.map((r) => [r.runId, r]))
+    const reached = new Set(
+      noContact.length
+        ? (await this.prisma.automationLog.findMany({ where: { automationId: id, runId: { in: noContact.map((r) => r.runId) }, kind: { in: ['whatsapp', 'email'] } }, select: { runId: true }, distinct: ['runId'] })).map((r) => r.runId)
+        : [],
+    )
     const of = (s: string) => byStatus.find((b) => b.status === s)?._count._all ?? 0
     const steps: Record<string, Record<string, number>> = {}
     for (const b of byStep) (steps[b.stepId!] ??= {})[b.kind] = b._count._all
@@ -301,8 +379,14 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       emails: { sent: Number(emails[0]?.sent ?? 0), opened: Number(emails[0]?.opened ?? 0), clicked: Number(emails[0]?.clicked ?? 0) },
       sales: { orders: Number(sales[0]?.orders ?? 0), revenue: Number(sales[0]?.revenue ?? 0), days: ATTRIBUTION_DAYS },
       whatsapp: { sent: Number(wa[0]?.sent ?? 0), replied: Number(wa[0]?.replied ?? 0), sold: Number(wa[0]?.sold ?? 0), revenue: Number(wa[0]?.revenue ?? 0) },
+      noContact: {
+        whatsapp: noContact.filter((r) => r.wa).length,
+        email: noContact.filter((r) => r.em).length,
+        // Não recebeu nada do fluxo (nem WhatsApp nem e-mail) por falta de contato.
+        none: noContact.filter((r) => !reached.has(r.runId)).length,
+      },
       steps,
-      runs,
+      runs: runs.map((r) => ({ ...r, noWhatsapp: !!nc.get(r.id)?.wa, noEmail: !!nc.get(r.id)?.em })),
     }
   }
 
@@ -545,6 +629,13 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       for (const a of idle) await this.scanInactivity(tenantId, a)
       cur.inactivityAt = new Date().toISOString()
     }
+
+    // Sem compra há X dias (de hora em hora; cada cliente entra uma vez por última compra).
+    const noPurchase = autos.filter((a) => trig(a).type === 'sem_compra')
+    if (noPurchase.length && (!cur.semCompraAt || Date.now() - Date.parse(cur.semCompraAt) >= INACTIVITY_EVERY_MS)) {
+      for (const a of noPurchase) await this.scanNoPurchase(tenantId, a)
+      cur.semCompraAt = new Date().toISOString()
+    }
     await this.settings.set(tenantId, 'automation_cursor', cur)
   }
 
@@ -576,6 +667,40 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
         AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r."automationId" = ${a.id}::uuid AND r."leadId" = l.id AND r."startedAt" >= x.last)
       LIMIT 500`
     for (const r of rows) await this.enroll(a, r.id, { evento: t.kind === 'interacao' ? `${days} dias sem interação` : `${days} dias sem acessar o site` })
+  }
+
+  /**
+   * Clientes da loja (com pedido pago na Magazord, de qualquer canal: site ou marketplace) cuja última compra passou
+   * de X dias. Conta também a compra registrada no atendimento (evento "venda"), para não chamar de volta quem comprou
+   * com o vendedor. Só entra quem cruzou o prazo depois que o fluxo foi ligado e uma vez por última compra.
+   */
+  private async scanNoPurchase(tenantId: string, a: Automation) {
+    const t = a.trigger as unknown as Trigger
+    const days = t.days ?? 30
+    if (!a.activatedAt) return
+    const now = new Date()
+    const cutoff = new Date(now.getTime() - days * DAY)
+    const floor = new Date(a.activatedAt.getTime() - days * DAY)
+    const rows = await this.prisma.$queryRaw<{ id: string; last: Date; ran: Date | null }[]>`
+      SELECT l.id, x.last, (SELECT max(r."startedAt") FROM automation_runs r WHERE r."automationId" = ${a.id}::uuid AND r."leadId" = l.id) AS ran
+      FROM leads l
+      JOIN LATERAL (
+        SELECT GREATEST(
+          (SELECT max(o."orderedAt") FROM ecommerce_orders o WHERE o."leadId" = l.id AND o."statusGroup" = 'pago'),
+          (SELECT max(e."occurredAt") FROM lead_events e WHERE e."leadId" = l.id AND e.type = ANY(${PURCHASE_EVENTS}))
+        ) AS last
+      ) x ON true
+      WHERE l."tenantId" = ${tenantId}::uuid AND l."deletedAt" IS NULL AND l."anonymizedAt" IS NULL AND l."emailOptOutAt" IS NULL
+        AND EXISTS (SELECT 1 FROM ecommerce_orders o WHERE o."leadId" = l.id AND o."statusGroup" = 'pago')
+        AND x.last < ${cutoff} AND x.last >= ${floor}
+        AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r."automationId" = ${a.id}::uuid AND r."leadId" = l.id AND r."startedAt" >= x.last)
+      LIMIT 2000`
+    let entered = 0
+    for (const r of rows) {
+      if (entered >= 500) break
+      if (!semCompraDue({ lastPurchase: new Date(r.last), now, days, activatedAt: a.activatedAt, lastRunAt: r.ran ? new Date(r.ran) : null })) continue
+      if (await this.enroll(a, r.id, { evento: `${days} dias sem compra`, ultimaCompra: new Date(r.last).toISOString() })) entered++
+    }
   }
 
   /** Lead entra no fluxo (se ainda não está nele e se as regras de reentrada deixam). */
@@ -738,6 +863,13 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
           break
         }
         case 'enviar_email': {
+          // Só para quem tem e-mail de verdade no cadastro (pedido de marketplace às vezes vem sem ou mascarado).
+          const noEmail = emailProblem(await this.contactOf(run))
+          if (noEmail) {
+            await this.log(run, s.id, 'sem_contato', `${NO_EMAIL}: ${noEmail}. E-mail não enviado.`)
+            stepId = node.next
+            break
+          }
           if (this.emailBudget <= 0) {
             // Limite de envios por minuto: continua no próximo ciclo.
             await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepId, nextRunAt: new Date(Date.now() + TICK_MS), context: ctx as Prisma.InputJsonValue } })
@@ -751,7 +883,9 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
             stepId = node.next
             break
           }
-          const r = await this.email.sendAutomationEmail({ tenantId: run.tenantId, templateId: s.templateId, leadId: run.leadId, runId: run.id, automationId: a.id, automationName: a.name, cart: prep.cart, vars: prep.vars })
+          // Cupom e desconto da automação (quando preenchidos, valem no lugar do cupom do modelo de e-mail).
+          const vars = { ...(a.coupon ? { cupom: a.coupon } : {}), ...(a.discount ? { desconto: discountText(a.discount) } : {}), ...prep.vars }
+          const r = await this.email.sendAutomationEmail({ tenantId: run.tenantId, templateId: s.templateId, leadId: run.leadId, runId: run.id, automationId: a.id, automationName: a.name, cart: prep.cart, vars })
           if (r.status === 'tentar_depois') {
             await this.prisma.automationRun.update({ where: { id: run.id }, data: { stepId, nextRunAt: new Date(Date.now() + 5 * 60_000), context: ctx as Prisma.InputJsonValue } })
             await this.log(run, s.id, 'aviso', `${r.message} Nova tentativa em 5 minutos.`)
@@ -858,8 +992,11 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
   private async sendWhatsapp(s: Extract<Step, { type: 'enviar_whatsapp' }>, run: AutomationRun, a: Automation, ctx: RunCtx): Promise<'ok' | 'tentar_depois' | { waitUntil: Date }> {
     if (!this.chat) return void (await this.log(run, s.id, 'erro', 'WhatsApp indisponível neste servidor: passo pulado.')), 'ok'
     const lead = await this.prisma.lead.findUnique({ where: { id: run.leadId }, select: { name: true, phone: true, anonymizedAt: true, deletedAt: true } })
-    const phone = lead?.phone && /^\+\d{10,15}$/.test(lead.phone) ? lead.phone : null
-    if (!lead || lead.deletedAt || lead.anonymizedAt || !phone) return void (await this.log(run, s.id, 'pulado', 'Lead sem telefone: WhatsApp não enviado.')), 'ok'
+    if (!lead || lead.deletedAt || lead.anonymizedAt) return void (await this.log(run, s.id, 'pulado', 'Lead excluído: WhatsApp não enviado.')), 'ok'
+    // Só para quem tem celular válido no cadastro (pedido de marketplace às vezes vem sem telefone).
+    const noPhone = whatsappProblem(await this.contactOf(run))
+    if (noPhone || !lead.phone) return void (await this.log(run, s.id, 'sem_contato', `${NO_WHATSAPP}: ${noPhone ?? 'sem telefone no cadastro'}. WhatsApp não enviado.`)), 'ok'
+    const phone = lead.phone
     const numbers = await this.prisma.whatsappNumber.findMany({ where: { tenantId: run.tenantId, deletedAt: null, status: 'CONECTADO', NOT: { purpose: 'MONITORAMENTO' } }, orderBy: { createdAt: 'asc' } })
     let number = (s.numberId && s.numberId !== SELLER_NUMBER ? numbers.find((n) => n.id === s.numberId) : s.numberId ? null : numbers[0]) ?? null
     if (s.numberId === SELLER_NUMBER) {
@@ -903,7 +1040,7 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
       return { waitUntil: new Date(free) }
     }
     const product = typeof ctx.produto === 'string' ? ctx.produto : null
-    const text = fillWhatsapp(s.text, { name: lead.name, product, seller: await this.sellerName(run, ctx), reason: typeof ctx.motivo === 'string' ? ctx.motivo : null })
+    const text = fillWhatsapp(s.text, { name: lead.name, product, seller: await this.sellerName(run, ctx), reason: typeof ctx.motivo === 'string' ? ctx.motivo : null, coupon: a.coupon, discount: discountText(a.discount) })
     const recordId = s.openRecord ? await this.preVendas(run, a, null, `Automação "${a.name}": mensagem de WhatsApp enviada pelo número ${number.name}.`) : null
     try {
       const image = s.imageId ? await this.imageOf(run.tenantId, s.imageId) : null
@@ -918,6 +1055,16 @@ export class AutomacoesService implements OnApplicationBootstrap, OnModuleDestro
     await this.markCart(run, a, ctx, 'WhatsApp')
     await this.log(run, s.id, 'whatsapp', `WhatsApp enviado pelo número ${number.name}${recordId ? ' e pré-venda aberta' : s.openRecord ? ' (já havia pré-venda aberta nas últimas 24 h)' : ''}.`)
     return 'ok'
+  }
+
+  /** Contatos do cadastro do lead para decidir os canais (WhatsApp e/ou e-mail). */
+  private async contactOf(run: Pick<AutomationRun, 'leadId' | 'tenantId'>) {
+    const [lead, optOut] = await Promise.all([
+      this.prisma.lead.findUnique({ where: { id: run.leadId }, select: { phone: true, email: true, emailOptIn: true, emailBouncedAt: true, emailInvalidAt: true } }),
+      // Respondeu SAIR na reativação: não recebe mais WhatsApp automático.
+      this.prisma.reactivationMember.count({ where: { tenantId: run.tenantId, leadId: run.leadId, optOutAt: { not: null } } }),
+    ])
+    return { phone: lead?.phone ?? null, email: lead?.email ?? null, emailOptIn: lead?.emailOptIn ?? false, emailBouncedAt: lead?.emailBouncedAt ?? null, emailInvalidAt: lead?.emailInvalidAt ?? null, whatsappOptOut: optOut > 0 }
   }
 
   /** Imagem da biblioteca do marketing (e-mail) para mandar no WhatsApp; null se não existe mais. */

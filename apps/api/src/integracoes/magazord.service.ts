@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import { AuditService } from '../audit/audit.service'
+import { deliveredTransition } from '../automacoes/loja'
 import { decrypt } from '../common/crypto'
 import { Prisma } from '../generated/prisma/client'
 import { LeadCaptureService } from '../leads/lead-capture.service'
@@ -680,6 +681,8 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     await this.prisma.ecommerceOrder.upsert({ where: { tenantId_externalId: { tenantId, externalId } }, create: { tenantId, externalId, ...data }, update: data })
     // Carrinho que virou este pedido: comprado.
     await this.prisma.ecommerceCart.updateMany({ where: { tenantId, orderCode: data.code, status: { not: 3 } }, data: { status: 3 } })
+    // Pedido que acabou de ficar Entregue (8): vira acontecimento do lead (gatilho "Pedido entregue"), uma vez por pedido.
+    if (leadId && deliveredTransition(before?.statusCode, statusCode)) await this.deliveredEvent(tenantId, leadId, data.code, data.channel ?? before?.channel ?? null)
 
     if (!leadId || group !== 'pago' || before?.statusGroup === 'pago') return
     const lead = await this.prisma.lead.findUnique({ where: { id: leadId } })
@@ -706,6 +709,15 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     // Recuperou um carrinho que a equipe contatou ou que a campanha (automação) alcançou.
     await this.prisma.ecommerceCart.updateMany({ where: { tenantId, leadId, contactStatus: { in: ['CONTATADO', 'CAMPANHA'] }, lastActivityAt: { lte: orderedAt } }, data: { contactStatus: 'RECUPERADO' } })
     await this.scoring.rescore(tenantId, [leadId])
+  }
+
+  private async deliveredEvent(tenantId: string, leadId: string, code: string, channel: string | null) {
+    const lead = await this.prisma.lead.findUnique({ where: { id: leadId }, select: { anonymizedAt: true, deletedAt: true } })
+    if (!lead || lead.anonymizedAt || lead.deletedAt) return
+    if (await this.prisma.leadEvent.count({ where: { tenantId, leadId, type: 'pedido_entregue', data: { path: ['pedido'], equals: code } } })) return
+    await this.prisma.leadEvent.create({
+      data: { tenantId, leadId, type: 'pedido_entregue', title: `Pedido ${code} entregue${channel ? ` (${channel})` : ''}`.slice(0, 300), data: { pedido: code, canal: channel } as Prisma.InputJsonValue },
+    })
   }
 
   /** Carrinhos com cliente identificado, atualizados desde a última rodada (30 dias na primeira vez). */
