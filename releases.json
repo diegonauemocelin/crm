@@ -2,6 +2,37 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.70",
+      "date": "2026-12-29",
+      "title": "Automações da loja por WhatsApp e e-mail, situação do pedido na Magazord pelo rastreio e resumo da IA lendo imagens e áudios",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "Marketing › Automações › Modelos da loja: quatro fluxos prontos por WhatsApp e e-mail (pós-compra, pedido entregue com cupom, carrinho abandonado e 30 dias sem compra com cupom), criados desligados para revisar. Gatilhos novos \"Pedido entregue\" e \"Ficou X dias sem comprar\"; campos de Cupom e Desconto (%) em cada fluxo, usados no texto com {cupom} e {desconto}."
+        },
+        {
+          "type": "melhoria",
+          "text": "Automações: o WhatsApp só sai para telefone válido e o e-mail só para e-mail válido (sem os e-mails mascarados dos marketplaces); com os dois, vai pelos dois. Quem fica sem contato aparece no relatório do fluxo."
+        },
+        {
+          "type": "novo",
+          "text": "Configurações › Loja virtual: situação do pedido na Magazord pelo rastreio dos Fretes (7 - Transporte e 8 - Entregue), menos Ebazar, shpsx e Magalu. Vem desligado; tem \"Testar em 1 pedido\" e a lista das últimas atualizações."
+        },
+        {
+          "type": "melhoria",
+          "text": "Chat: o resumo da IA lê também as imagens, prints e PDFs da conversa (ex.: orçamento enviado como print) e transcreve os áudios; mostra o que já foi feito e não pede de novo o que o atendente já fez."
+        },
+        {
+          "type": "novo",
+          "text": "Fretes: cadastro da transportadora TodoBrasil e da tabela saída Guarulhos/SP (redespacho pelo Centro Logístico SP), por comando no servidor (deploy/todobrasil.sh); a tabela entra em rascunho para validar."
+        },
+        {
+          "type": "seguranca",
+          "text": "Atualização da biblioteca que abre o certificado digital da SEFAZ (node-forge 1.6.0), com correções de segurança."
+        }
+      ]
+    },
+    {
       "version": "3.1.69",
       "date": "2026-12-28",
       "title": "Correção no resumo da IA ao repassar conversa",
