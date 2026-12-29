@@ -12,6 +12,8 @@ import type { Prisma } from '../generated/prisma/client'
 import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 import { todayUtc } from './tabelas.service'
 import { MagazordSituacaoService } from '../integracoes/magazord-situacao.service'
+import { eligible, mlShipmentInfo } from './ml-me1-situacao'
+import { MlMe1SituacaoService } from './ml-me1-situacao.service'
 
 /** Pedidos que ainda podem mudar com o rastreamento (já saíram ou vão sair, e não foram entregues). */
 const OPEN_STATUSES = ['APROVADO', 'AGUARDANDO_COLETA', 'DESPACHADO', 'EM_TRANSITO', 'COM_OCORRENCIA']
@@ -40,6 +42,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     private readonly integrations: IntegracoesService,
     private readonly ml: MercadoLivreService,
     private readonly magazordSituacao: MagazordSituacaoService,
+    private readonly mlMe1Situacao: MlMe1SituacaoService,
   ) {}
 
   onApplicationBootstrap() {
@@ -173,8 +176,11 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
       if (s.id) await this.prisma.freightShipment.update({ where: { id: s.id }, data: { mlShipmentId: shipmentId } })
     }
     const h = { 'x-format-new': 'true' }
-    const [shipment, history, carrier] = await Promise.all([
-      this.ml.apiGet<unknown>(s.tenantId, `/shipments/${shipmentId}`, {}, undefined, undefined, h),
+    const shipment = await this.ml.apiGet<unknown>(s.tenantId, `/shipments/${shipmentId}`, {}, undefined, undefined, h)
+    // Mercado Envios 1 (ou envio próprio): quem leva é a transportadora da empresa, e o Mercado Livre só sabe o que o
+    // vendedor avisa. O rastreio é o da transportadora (segue abaixo); o envio fica guardado para avisar o Mercado Livre.
+    if (eligible(mlShipmentInfo(shipment)).ok) return null
+    const [history, carrier] = await Promise.all([
       this.ml.apiGet<unknown>(s.tenantId, `/shipments/${shipmentId}/history`, {}, undefined, undefined, h).catch(() => []),
       this.ml.apiGet<{ name?: unknown }>(s.tenantId, `/shipments/${shipmentId}/carrier`, {}, undefined, undefined, h).catch(() => null),
     ])
@@ -183,7 +189,9 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
 
   /**
    * Guarda a consulta e, se entregou, muda o pedido para entregue (com o histórico). Em seguida (em segundo plano, sem
-   * esperar) a situação do pedido na Magazord: Transporte ou Entregue, quando ligado em Configurações › Loja virtual.
+   * esperar) a situação do pedido na Magazord: Transporte ou Entregue, quando ligado em Configurações › Loja virtual;
+   * e, nas vendas do Mercado Livre por Mercado Envios 1, o aviso de enviado/entregue ao Mercado Livre (Configurações ›
+   * Marketplaces › Conexões).
    */
   private async apply(s: { id: string; tenantId: string; status: string; deliveredAt: Date | null; invoiceKey: string | null; invoiceNumber: string | null; carrierId: string | null; mlShipmentId?: string | null }, r: TrackingResult) {
     await this.prisma.freightShipment.update({ where: { id: s.id }, data: { trackingAt: new Date(), trackingLast: trackingLine(r) ?? (r.found ? null : r.message.slice(0, 200) || null), trackingCarrier: r.carrier } })
@@ -191,6 +199,11 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
       this.magazordSituacao.onTracking(s, r)
     } catch (e) {
       this.logger.warn(`Situação na Magazord (pedido ${s.id}): ${(e as Error).message}`)
+    }
+    try {
+      this.mlMe1Situacao.onTracking(s, r)
+    } catch (e) {
+      this.logger.warn(`Situação no Mercado Livre (pedido ${s.id}): ${(e as Error).message}`)
     }
     if (!r.deliveredAt || !OPEN_STATUSES.includes(s.status)) return false
     const at = new Date(r.deliveredAt)

@@ -28,12 +28,14 @@ import { RastreamentoModule } from '../rastreamento/rastreamento.module'
 import { MarketplacesModule } from '../marketplaces/marketplaces.module'
 import { MlTarifarioController, MlTarifarioWebhookController } from './ml-tarifario.controller'
 import { MlTarifarioService } from './ml-tarifario.service'
+import { MlMe1SituacaoController } from './ml-me1-situacao.controller'
+import { MlMe1SituacaoService } from './ml-me1-situacao.service'
 
 /** Gestão de fretes: transportadoras, tabelas versionadas, motor de cálculo, importação de planilhas e cotações por filial. */
 @Module({
   imports: [FilesModule, TcarModule, MarketplaceTaxModule, AppMovelModule, RastreamentoModule, MarketplacesModule],
-  controllers: [FretesController, FretesOperacaoController, FretesSefazController, MlTarifarioController, MlTarifarioWebhookController, EtiquetasController],
-  providers: [PainelService, TransportadorasService, TabelasService, ImportacaoService, CotacaoService, PedidosService, CteService, FaturasService, FretesRelatoriosService, SefazService, IntegracoesService, NfeService, FretesResumoSemanalService, PoupancaService, RastreioService, ColetasAvisoService, MlTarifarioService, EtiquetasService],
+  controllers: [FretesController, FretesOperacaoController, FretesSefazController, MlTarifarioController, MlTarifarioWebhookController, EtiquetasController, MlMe1SituacaoController],
+  providers: [PainelService, TransportadorasService, TabelasService, ImportacaoService, CotacaoService, PedidosService, CteService, FaturasService, FretesRelatoriosService, SefazService, IntegracoesService, NfeService, FretesResumoSemanalService, PoupancaService, RastreioService, ColetasAvisoService, MlTarifarioService, EtiquetasService, MlMe1SituacaoService],
   exports: [IntegracoesService, CotacaoService],
 })
 export class FretesModule {}

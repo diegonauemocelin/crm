@@ -351,6 +351,37 @@ export class MercadoLivreService implements OnApplicationBootstrap, OnModuleDest
     }
   }
 
+  /**
+   * POST/PUT que devolve a resposta crua (código e corpo), sem lançar erro em 4xx: para o "Testar em 1 pedido" e os
+   * avisos de envio, que guardam a resposta exata do Mercado Livre. Renova o acesso e tenta uma vez em 401; sem repetir.
+   */
+  async apiSendRaw(tenantId: string, method: 'POST' | 'PUT', path: string, body: unknown): Promise<{ status: number; body: unknown }> {
+    const url = new URL(ML_API + path)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const token = await this.accessToken(tenantId)
+      const res = await this.fetcher(url, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
+        redirect: 'error',
+      })
+      if (res.status === 401 && attempt === 0) {
+        await this.patch(tenantId, { tokenExpiresAt: new Date(0).toISOString() })
+        continue
+      }
+      const text = await res.text().catch(() => '')
+      let parsed: unknown = text
+      try {
+        parsed = text ? JSON.parse(text) : null
+      } catch {
+        parsed = text.slice(0, 2000)
+      }
+      return { status: res.status, body: parsed }
+    }
+    return { status: 401, body: { message: 'O Mercado Livre recusou o acesso. Reconecte a conta.' } }
+  }
+
   async listAdvertisers(tenantId: string, product: 'PADS' | 'DISPLAY' = 'PADS', counter?: { calls: number }) {
     const r = await this.apiGet<{ advertisers?: { advertiser_id: number; site_id: string; advertiser_name: string; account_name: string }[] }>(tenantId, '/advertising/advertisers', { product_id: product }, '1', counter)
     return (r.advertisers ?? []).map((a) => ({ advertiserId: String(a.advertiser_id), siteId: a.site_id, name: a.advertiser_name, account: a.account_name }))
