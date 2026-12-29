@@ -10,6 +10,8 @@ export type TriggerType =
   | 'carrinho_abandonado'
   | 'checkout'
   | 'compra'
+  | 'pedido_entregue'
+  | 'sem_compra'
   | 'email_aberto'
   | 'email_clicado'
   | 'visita'
@@ -31,6 +33,8 @@ export interface Trigger {
   result?: 'venda' | 'perda' | 'qualquer'
   lostReasonId?: string | null
   serviceKind?: 'PRE_VENDAS' | 'POS_VENDAS' | null
+  /** compra: qualquer compra ou só pedido pago da loja Magazord (site e marketplaces). */
+  source?: 'qualquer' | 'loja'
 }
 
 export type RuleType =
@@ -92,6 +96,9 @@ export interface Automation {
   exitOnPurchase: boolean
   /** Sai do fluxo quando o lead responde no WhatsApp. */
   exitOnReply: boolean
+  /** Cupom criado à mão na Magazord ({cupom}) e desconto em % ({desconto}). */
+  coupon: string | null
+  discount: number | null
   activatedAt: string | null
   createdAt: string
   updatedAt: string
@@ -125,8 +132,10 @@ export interface AutomationReport {
   sales: { orders: number; revenue: number; days: number }
   /** Quem recebeu WhatsApp do fluxo, respondeu depois e comprou em até 30 dias. */
   whatsapp?: { sent: number; replied: number; sold: number; revenue: number }
+  /** Sem contato válido: quantos ficaram sem o WhatsApp, sem o e-mail e sem nada do fluxo. */
+  noContact?: { whatsapp: number; email: number; none: number }
   steps: Record<string, Record<string, number>>
-  runs: { id: string; status: RunStatus; stepId: string | null; nextRunAt: string | null; startedAt: string; finishedAt: string | null; exitReason: string | null; lead: { id: string; name: string | null; email: string | null } }[]
+  runs: { id: string; status: RunStatus; stepId: string | null; nextRunAt: string | null; startedAt: string; finishedAt: string | null; exitReason: string | null; noWhatsapp?: boolean; noEmail?: boolean; lead: { id: string; name: string | null; email: string | null } }[]
 }
 
 export interface RunLog {
@@ -153,7 +162,9 @@ export const TRIGGERS: { type: TriggerType; label: string; help: string; group: 
   { type: 'carrinho', label: 'Colocou produto no carrinho', help: 'Quando o lead adiciona um produto ao carrinho no site.', group: 'Loja' },
   { type: 'carrinho_abandonado', label: 'Abandonou o carrinho', help: 'Quando o carrinho fica parado sem compra (Magazord).', group: 'Loja' },
   { type: 'checkout', label: 'Iniciou o checkout', help: 'Quando o lead começa a finalizar a compra no site.', group: 'Loja' },
-  { type: 'compra', label: 'Comprou', help: 'Pedido pago na loja ou compra concluída no site.', group: 'Loja' },
+  { type: 'compra', label: 'Comprou', help: 'Pedido pago na loja (site ou marketplaces, quando o pedido tem cliente no cadastro), compra concluída no site ou venda registrada no atendimento.', group: 'Loja' },
+  { type: 'pedido_entregue', label: 'Pedido entregue', help: 'Quando o pedido da loja passa para 8 - Entregue na Magazord (uma vez por pedido).', group: 'Loja' },
+  { type: 'sem_compra', label: 'Ficou X dias sem comprar', help: 'Cliente da loja (site ou marketplaces) que está X dias sem comprar desde a última compra. Entra uma vez por última compra.', group: 'Loja' },
   { type: 'email_aberto', label: 'Abriu um e-mail', help: 'Quando o lead abre um e-mail (qualquer um ou um específico).', group: 'E-mail' },
   { type: 'email_clicado', label: 'Clicou em um e-mail', help: 'Quando o lead clica em um link de e-mail.', group: 'E-mail' },
   { type: 'visita', label: 'Visitou o site', help: 'Quando o lead visita o site (ou uma página específica).', group: 'Site' },

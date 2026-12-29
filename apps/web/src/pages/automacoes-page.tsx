@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BotIcon, Loader2Icon, MailIcon, MessageCircleIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { BotIcon, Loader2Icon, MailIcon, MessageCircleIcon, PlusIcon, SearchIcon, ShoppingBagIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -57,6 +57,15 @@ function AutomationList() {
     },
     onError: (err) => toast.error(errorMessage(err)),
   })
+  // Modelos da loja: os 4 fluxos (pós-compra, entregue, carrinho, 30 dias sem compra), desligados; o que já existe não repete.
+  const store = useMutation({
+    mutationFn: () => api.post<{ created: number; existing: number }>('/automacoes/modelo/loja'),
+    onSuccess: (r) => {
+      toast.success(r.created ? `${r.created} fluxo(s) da loja criado(s) desligados. Confira os textos, escolha o número do WhatsApp, preencha o cupom e ligue.` : 'Os fluxos da loja já existiam: nada foi criado de novo.')
+      void qc.invalidateQueries({ queryKey: ['automacoes'] })
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  })
   const toggle = useMutation({
     mutationFn: (v: { id: string; active: boolean }) => api.post(`/automacoes/${v.id}/situacao`, { active: v.active }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['automacoes'] }),
@@ -78,6 +87,11 @@ function AutomationList() {
             {can('automacoes', 'create') && (
               <Button variant="outline" onClick={() => preset.mutate()} disabled={preset.isPending} title="Pré-venda perdida: WhatsApp em 3 dias e lembrete em 7; sai se o cliente responder ou comprar">
                 {preset.isPending ? <Loader2Icon className="animate-spin" /> : <MessageCircleIcon />} Recuperar venda perdida
+              </Button>
+            )}
+            {can('automacoes', 'create') && (
+              <Button variant="outline" onClick={() => store.mutate()} disabled={store.isPending} title="Pós-compra, pedido entregue, carrinho abandonado e 30 dias sem compra, por WhatsApp e e-mail (só para quem tem contato válido no cadastro)">
+                {store.isPending ? <Loader2Icon className="animate-spin" /> : <ShoppingBagIcon />} Modelos da loja
               </Button>
             )}
             <WaGapButton editable={can('automacoes', 'edit')} />

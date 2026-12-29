@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import { AuditService } from '../audit/audit.service'
+import { deliveredTransition } from '../automacoes/loja'
 import { decrypt } from '../common/crypto'
 import { Prisma } from '../generated/prisma/client'
 import { LeadCaptureService } from '../leads/lead-capture.service'
@@ -286,6 +287,33 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     const s = await this.config(tenantId)
     if (!s.enabled) throw new MagazordError('Ligue a integração com a Magazord em Configurações › Loja virtual (Magazord).')
     return this.send<T>(s, method, path, body)
+  }
+
+  /**
+   * Alteração na Magazord que devolve a resposta como veio (HTTP e corpo), sem lançar erro quando a Magazord recusa:
+   * para a situação do pedido pelo rastreio dos Fretes, que guarda e mostra a resposta exata.
+   */
+  async apiSendRaw(tenantId: string, method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown, attempt = 0): Promise<{ status: number; body: unknown }> {
+    const s = await this.config(tenantId)
+    if (!s.enabled) throw new MagazordError('Ligue a integração com a Magazord em Configurações › Loja virtual (Magazord).')
+    const base = cleanBaseUrl(s.baseUrl)
+    if (!base || !s.tokenEnc || !s.passwordEnc) throw new MagazordError('Integração sem endereço, token ou senha.')
+    const auth = Buffer.from(`${decrypt(s.tokenEnc)}:${decrypt(s.passwordEnc)}`).toString('base64')
+    const res = await fetch(`${base}/api${path}`, { method, headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Basic ${auth}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000), redirect: 'error' })
+    if (res.status === 429 && attempt < 3) {
+      await res.body?.cancel().catch(() => undefined)
+      await new Promise((r) => setTimeout(r, 5_000 * (attempt + 1)))
+      return this.apiSendRaw(tenantId, method, path, body, attempt + 1)
+    }
+    const text = await res.text().catch(() => '')
+    let out: unknown = text.slice(0, 4000)
+    try {
+      out = text ? JSON.parse(text) : null
+    } catch {
+      /* resposta sem JSON: fica o texto */
+    }
+    await new Promise((r) => setTimeout(r, 250))
+    return { status: res.status, body: out }
   }
 
   async storeIdOf(tenantId: string) {
@@ -653,6 +681,8 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     await this.prisma.ecommerceOrder.upsert({ where: { tenantId_externalId: { tenantId, externalId } }, create: { tenantId, externalId, ...data }, update: data })
     // Carrinho que virou este pedido: comprado.
     await this.prisma.ecommerceCart.updateMany({ where: { tenantId, orderCode: data.code, status: { not: 3 } }, data: { status: 3 } })
+    // Pedido que acabou de ficar Entregue (8): vira acontecimento do lead (gatilho "Pedido entregue"), uma vez por pedido.
+    if (leadId && deliveredTransition(before?.statusCode, statusCode)) await this.deliveredEvent(tenantId, leadId, data.code, data.channel ?? before?.channel ?? null)
 
     if (!leadId || group !== 'pago' || before?.statusGroup === 'pago') return
     const lead = await this.prisma.lead.findUnique({ where: { id: leadId } })
@@ -679,6 +709,15 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     // Recuperou um carrinho que a equipe contatou ou que a campanha (automação) alcançou.
     await this.prisma.ecommerceCart.updateMany({ where: { tenantId, leadId, contactStatus: { in: ['CONTATADO', 'CAMPANHA'] }, lastActivityAt: { lte: orderedAt } }, data: { contactStatus: 'RECUPERADO' } })
     await this.scoring.rescore(tenantId, [leadId])
+  }
+
+  private async deliveredEvent(tenantId: string, leadId: string, code: string, channel: string | null) {
+    const lead = await this.prisma.lead.findUnique({ where: { id: leadId }, select: { anonymizedAt: true, deletedAt: true } })
+    if (!lead || lead.anonymizedAt || lead.deletedAt) return
+    if (await this.prisma.leadEvent.count({ where: { tenantId, leadId, type: 'pedido_entregue', data: { path: ['pedido'], equals: code } } })) return
+    await this.prisma.leadEvent.create({
+      data: { tenantId, leadId, type: 'pedido_entregue', title: `Pedido ${code} entregue${channel ? ` (${channel})` : ''}`.slice(0, 300), data: { pedido: code, canal: channel } as Prisma.InputJsonValue },
+    })
   }
 
   /** Carrinhos com cliente identificado, atualizados desde a última rodada (30 dias na primeira vez). */

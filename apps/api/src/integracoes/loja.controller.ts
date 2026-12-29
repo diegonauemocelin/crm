@@ -13,6 +13,7 @@ import { normalizeTags } from '../leads/mapeamento'
 import { type CartFilters, type CartView, CONTACT_STATUSES, type ContactStatus, LojaService } from './loja.service'
 import { cleanBaseUrl, cleanHttpsBase } from './magazord'
 import { MagazordService, type MagazordSettings } from './magazord.service'
+import { MagazordSituacaoService } from './magazord-situacao.service'
 
 class MagazordDto {
   @ApiProperty() @IsBoolean() enabled!: boolean
@@ -32,6 +33,17 @@ class MagazordDto {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(1) @Max(168) abandonHours!: number
   @ApiProperty() @IsString() @MaxLength(1000) cartMessage!: string
   @ApiProperty() @IsString() @MaxLength(40) coupon!: string
+}
+
+class MagazordSituacaoDto {
+  @ApiProperty() @IsBoolean() enabled!: boolean
+  @ApiProperty({ description: 'Transportadoras que não mudam a situação (parte do nome)' }) @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(60, { each: true }) excluded!: string[]
+}
+
+class MagazordSituacaoTestDto {
+  @ApiProperty() @IsString() @Matches(/^[\w.-]{1,40}$/, { message: 'Código do pedido inválido.' }) orderCode!: string
+  @ApiProperty({ enum: ['TRANSPORTE', 'ENTREGUE'] }) @IsIn(['TRANSPORTE', 'ENTREGUE']) target!: 'TRANSPORTE' | 'ENTREGUE'
+  @ApiPropertyOptional({ description: 'ID da entrega, quando o pedido tem mais de uma' }) @IsOptional() @IsString() @Matches(/^\d{0,20}$/) entregaId?: string
 }
 
 class CartQueryDto implements CartFilters {
@@ -69,7 +81,37 @@ export class MagazordController {
   constructor(
     private readonly magazord: MagazordService,
     private readonly audit: AuditService,
+    private readonly situacao: MagazordSituacaoService,
   ) {}
+
+  /** Situação do pedido na Magazord pelo rastreio dos Fretes: configuração e os últimos envios. */
+  @Get('situacao-rastreio')
+  @RequirePermission('configuracoes', 'view')
+  async situacaoGet(@CurrentUser() user: AuthUser) {
+    const [config, latest] = await Promise.all([this.situacao.config(user.tenantId), this.situacao.latest(user.tenantId)])
+    return { ...config, latest }
+  }
+
+  @Put('situacao-rastreio')
+  @RequirePermission('configuracoes', 'edit')
+  async situacaoSave(@CurrentUser() user: AuthUser, @Body() dto: MagazordSituacaoDto, @ReqContext() ctx: RequestCtx) {
+    const saved = await this.situacao.save(user.tenantId, { enabled: dto.enabled, excluded: dto.excluded })
+    await this.audit.byUser(user, ctx, 'settings.magazord_situacao_updated', 'settings', 'magazord_situacao_rastreio', { ativo: saved.enabled, excluidas: saved.excluded })
+    return { ...saved, latest: await this.situacao.latest(user.tenantId) }
+  }
+
+  /** Testar em 1 pedido: muda de verdade a situação de um pedido e devolve o corpo enviado e a resposta da Magazord. */
+  @Post('situacao-rastreio/testar')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RequirePermission('configuracoes', 'edit')
+  async situacaoTest(@CurrentUser() user: AuthUser, @Body() dto: MagazordSituacaoTestDto, @ReqContext() ctx: RequestCtx) {
+    const s = await this.magazord.config(user.tenantId)
+    if (!s.enabled) throw new BadRequestException('Ligue a integração com a Magazord antes de testar.')
+    const r = await this.situacao.test(user.tenantId, dto.orderCode, dto.target, dto.entregaId || null)
+    await this.audit.byUser(user, ctx, 'settings.magazord_situacao_test', 'settings', 'magazord_situacao_rastreio', { pedido: dto.orderCode, situacao: dto.target, http: r.responseStatus })
+    return r
+  }
 
   @Get()
   @RequirePermission('configuracoes', 'view')

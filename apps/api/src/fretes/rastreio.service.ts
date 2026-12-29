@@ -11,6 +11,7 @@ import { allowedUnits, assertCan } from './acesso'
 import type { Prisma } from '../generated/prisma/client'
 import { carrierIdsOf, expandCarrierFilter } from './filtro-transportadoras'
 import { todayUtc } from './tabelas.service'
+import { MagazordSituacaoService } from '../integracoes/magazord-situacao.service'
 
 /** Pedidos que ainda podem mudar com o rastreamento (já saíram ou vão sair, e não foram entregues). */
 const OPEN_STATUSES = ['APROVADO', 'AGUARDANDO_COLETA', 'DESPACHADO', 'EM_TRANSITO', 'COM_OCORRENCIA']
@@ -38,6 +39,7 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     private readonly shipments: PedidosService,
     private readonly integrations: IntegracoesService,
     private readonly ml: MercadoLivreService,
+    private readonly magazordSituacao: MagazordSituacaoService,
   ) {}
 
   onApplicationBootstrap() {
@@ -179,9 +181,17 @@ export class RastreioService implements OnApplicationBootstrap, OnModuleDestroy 
     return mlTracking(shipment, history, typeof carrier?.name === 'string' ? carrier.name : null)
   }
 
-  /** Guarda a consulta e, se entregou, muda o pedido para entregue (com o histórico). */
-  private async apply(s: { id: string; status: string; deliveredAt: Date | null }, r: TrackingResult) {
+  /**
+   * Guarda a consulta e, se entregou, muda o pedido para entregue (com o histórico). Em seguida (em segundo plano, sem
+   * esperar) a situação do pedido na Magazord: Transporte ou Entregue, quando ligado em Configurações › Loja virtual.
+   */
+  private async apply(s: { id: string; tenantId: string; status: string; deliveredAt: Date | null; invoiceKey: string | null; invoiceNumber: string | null; carrierId: string | null; mlShipmentId?: string | null }, r: TrackingResult) {
     await this.prisma.freightShipment.update({ where: { id: s.id }, data: { trackingAt: new Date(), trackingLast: trackingLine(r) ?? (r.found ? null : r.message.slice(0, 200) || null), trackingCarrier: r.carrier } })
+    try {
+      this.magazordSituacao.onTracking(s, r)
+    } catch (e) {
+      this.logger.warn(`Situação na Magazord (pedido ${s.id}): ${(e as Error).message}`)
+    }
     if (!r.deliveredAt || !OPEN_STATUSES.includes(s.status)) return false
     const at = new Date(r.deliveredAt)
     await this.prisma.freightShipment.update({ where: { id: s.id }, data: { status: 'ENTREGUE', deliveredAt: at } })
