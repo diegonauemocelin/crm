@@ -1323,6 +1323,10 @@ model Automation {
   exitOnPurchase Boolean   @default(true)
   /// Sai do fluxo quando o lead responde no WhatsApp (alguém já está conversando com ele).
   exitOnReply    Boolean   @default(false)
+  /// Cupom ({cupom} no WhatsApp e no e-mail): código criado à mão na Magazord (o CRM não cria cupons).
+  coupon         String?
+  /// Desconto em % ({desconto}, ex.: "10%"), informado junto com o cupom.
+  discount       Int?
   /// Só acontecimentos a partir daqui fazem o lead entrar (ligar o fluxo não puxa o passado).
   activatedAt    DateTime?
   createdById    String?   @db.Uuid

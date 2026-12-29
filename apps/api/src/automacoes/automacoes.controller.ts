@@ -20,6 +20,10 @@ class AutomationDto {
   @ApiProperty() @IsIn(['nunca', 'apos_terminar']) reentry!: 'nunca' | 'apos_terminar'
   @ApiProperty() @IsBoolean() exitOnPurchase!: boolean
   @ApiPropertyOptional() @IsOptional() @IsBoolean() exitOnReply?: boolean
+  /** Cupom criado à mão na Magazord ({cupom}); o CRM não cria cupons. */
+  @ApiPropertyOptional() @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(40) coupon?: string | null
+  /** Desconto em % ({desconto}). */
+  @ApiPropertyOptional() @IsOptional() @ValidateIf((_, v) => v !== null) @Type(() => Number) @IsInt() @Min(1) @Max(90) discount?: number | null
 }
 
 class ActiveDto {
