@@ -28,6 +28,30 @@ export function cleanTranscript(text: string) {
 export interface ChatLine {
   fromMe: boolean
   text: string
+  /** Imagem ou documento anexado ao pedido do resumo (número da ordem em que vai para o Gemini). */
+  anexo?: number
+}
+
+/** Tipos de arquivo que o Gemini lê junto com o texto (prints, fotos e PDF de orçamento). */
+export const SUMMARY_MEDIA_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+/** No máximo estes anexos por resumo (os mais recentes) e este tamanho por arquivo. */
+export const SUMMARY_MEDIA_MAX = 6
+export const SUMMARY_MEDIA_MAX_BYTES = 6 * 1024 * 1024
+/** Áudios sem transcrição que o resumo transcreve antes (os mais recentes). */
+export const SUMMARY_AUDIO_MAX = 6
+
+/** Rótulo de uma mensagem para o resumo: texto, transcrição do áudio ou o tipo do arquivo (com o anexo, quando vai junto). */
+export function summaryLine(m: { fromMe: boolean; type: string; text: string | null; transcript: string | null; fileName?: string | null }, anexo?: number): ChatLine | null {
+  const kind: Record<string, string> = { imagem: 'imagem', documento: 'documento', audio: 'áudio', video: 'vídeo', figurinha: 'figurinha', localizacao: 'localização', contato: 'contato' }
+  const parts: string[] = []
+  if (m.type === 'audio') parts.push(m.transcript ? `(áudio transcrito) ${m.transcript}` : '[áudio sem transcrição]')
+  else if (m.type !== 'texto') {
+    const nome = m.fileName && m.type === 'documento' ? ` "${m.fileName.slice(0, 80)}"` : ''
+    parts.push(anexo ? `[${kind[m.type] ?? 'arquivo'}${nome}: anexo ${anexo}]` : `[${kind[m.type] ?? 'arquivo'}${nome}]`)
+    if (m.text) parts.push(m.text)
+  } else if (m.text) parts.push(m.text)
+  const text = parts.join(' ').trim().slice(0, 800)
+  return text ? { fromMe: m.fromMe, text, anexo } : null
 }
 
 /** Pedido de resposta sugerida: a conversa recente e o que a empresa sabe (base de conhecimento e aplicações). */
@@ -83,17 +107,24 @@ export interface ChatSummary {
   falta: string[]
   /** Próximo passo sugerido para o atendente. */
   proximo: string
+  /** O que o atendente já fez (orçamento enviado, cadastro feito, foto pedida...). */
+  feito?: string[]
 }
 
 /** Pedido de resumo da conversa (para quem abre o chat ou recebe o repasse). Resposta em JSON. */
 export function summaryPrompt(d: { company: string; lines: ChatLine[] }) {
   const convo = d.lines.map((l) => `${l.fromMe ? 'Atendente' : 'Cliente'}: ${l.text}`).join('\n')
+  const anexos = d.lines.some((l) => l.anexo)
   return `Resuma esta conversa de WhatsApp entre um cliente e ${d.company} (peças) para outro atendente assumir sem ler tudo.
 
 Responda SOMENTE com um JSON neste formato, em português do Brasil:
-{"quer":"o que o cliente quer, em uma frase","pecas":["peça, código, marca ou modelo citado"],"falta":["o que falta para fechar"],"proximo":"o próximo passo do atendente, em uma frase"}
+{"quer":"o que o cliente quer, em uma frase","pecas":["peça, código, marca ou modelo citado"],"feito":["o que o atendente já fez"],"falta":["o que ainda falta para fechar"],"proximo":"o próximo passo do atendente, em uma frase"}
 
-Regras: só o que está na conversa; não invente preço, prazo, estoque nem compatibilidade; listas vazias quando não houver; no máximo 6 itens por lista.
+Regras:
+- Só o que está na conversa; não invente preço, prazo, estoque nem compatibilidade; listas vazias quando não houver; no máximo 6 itens por lista.
+- Leia também os áudios transcritos${anexos ? ' e os anexos (imagens, prints e PDFs, na ordem "anexo 1", "anexo 2"...): leia o que está escrito neles' : ''}.
+- Veja o que o atendente JÁ FEZ antes de sugerir: se ele já enviou orçamento, pedido, foto, link de pagamento, rastreio ou nota (inclusive como imagem, print ou PDF), coloque em "feito" (com o número do orçamento ou pedido, se aparecer) e não peça para fazer de novo.
+- "falta" e "proximo" são só o que ainda não foi feito (ex.: depois do orçamento enviado, o próximo passo é acompanhar a resposta do cliente).
 
 Conversa (mais antiga primeiro):
 ${convo}`
@@ -107,8 +138,10 @@ export function parseSummary(text: string): ChatSummary | null {
     const j = JSON.parse(m[0]) as Record<string, unknown>
     const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
     const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => str(x, 160)).filter(Boolean).slice(0, 6) : [])
-    const s = { quer: str(j.quer, 300), pecas: list(j.pecas), falta: list(j.falta), proximo: str(j.proximo, 300) }
-    return s.quer || s.pecas.length || s.falta.length || s.proximo ? s : null
+    const s: ChatSummary = { quer: str(j.quer, 300), pecas: list(j.pecas), falta: list(j.falta), proximo: str(j.proximo, 300) }
+    const feito = list(j.feito)
+    if (feito.length) s.feito = feito
+    return s.quer || s.pecas.length || s.falta.length || s.proximo || feito.length ? s : null
   } catch {
     return null
   }
@@ -120,6 +153,7 @@ export function summaryNote(s: ChatSummary) {
     'Resumo da conversa (IA):',
     s.quer && `Quer: ${s.quer}`,
     s.pecas.length && `Peças citadas: ${s.pecas.join('; ')}`,
+    s.feito?.length && `Já feito: ${s.feito.join('; ')}`,
     s.falta.length && `Falta: ${s.falta.join('; ')}`,
     s.proximo && `Próximo passo: ${s.proximo}`,
   ]

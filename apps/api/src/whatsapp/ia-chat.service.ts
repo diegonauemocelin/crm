@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { SettingsService } from '../settings/settings.service'
 import { ChatService } from './chat.service'
 import { isRateLimit } from './qualidade'
-import { audioMime, type ChatLine, type ChatSummary, cleanSuggestion, cleanTranscript, parseSummary, searchTerms, suggestPrompt, summaryNote, summaryPrompt, TRANSCRIBE_KEY, TRANSCRIBE_MAX_BYTES, TRANSCRIBE_PROMPT } from './ia-chat'
+import { audioMime, type ChatLine, type ChatSummary, cleanSuggestion, cleanTranscript, parseSummary, searchTerms, suggestPrompt, SUMMARY_AUDIO_MAX, SUMMARY_MEDIA_MAX, SUMMARY_MEDIA_MAX_BYTES, SUMMARY_MEDIA_MIMES, summaryLine, summaryNote, summaryPrompt, TRANSCRIBE_KEY, TRANSCRIBE_MAX_BYTES, TRANSCRIBE_PROMPT } from './ia-chat'
 
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/models'
 const TICK_MS = 30_000
@@ -200,11 +200,53 @@ export class IaChatService implements OnApplicationBootstrap, OnModuleDestroy {
   // ---------- Resumo da conversa ----------
 
   private async lines(conversationId: string, take = 60) {
-    const msgs = await this.prisma.whatsappMessage.findMany({ where: { conversationId, internal: false }, orderBy: { sentAt: 'desc' }, take, select: { fromMe: true, type: true, text: true, transcript: true } })
+    const msgs = await this.prisma.whatsappMessage.findMany({ where: { conversationId, internal: false }, orderBy: { sentAt: 'desc' }, take, select: { fromMe: true, type: true, text: true, transcript: true, fileName: true } })
     return msgs
       .reverse()
-      .map((m) => ({ fromMe: m.fromMe, text: (m.text || m.transcript || (m.type === 'texto' ? '' : `[${m.type}]`)).slice(0, 600) }))
-      .filter((l) => l.text)
+      .map((m) => summaryLine(m))
+      .filter((l): l is ChatLine => !!l)
+  }
+
+  /**
+   * Conversa para o resumo: transcreve antes os áudios recentes que ainda não têm texto (dos dois lados) e anexa as
+   * imagens, prints e PDFs mais recentes, que o Gemini lê junto com o texto (ex.: o orçamento mandado como print).
+   */
+  private async summaryInput(tenantId: string, apiKey: string, conversationId: string, take = 60) {
+    const msgs = (
+      await this.prisma.whatsappMessage.findMany({
+        where: { conversationId, internal: false, deletedAt: null },
+        orderBy: { sentAt: 'desc' },
+        take,
+        select: { id: true, fromMe: true, type: true, text: true, transcript: true, transcriptStatus: true, fileName: true, fileId: true, mime: true, mediaStatus: true },
+      })
+    ).reverse()
+    // Áudios sem transcrição (os mais recentes primeiro), um de cada vez.
+    const pend = msgs.filter((m) => m.type === 'audio' && !m.transcript && !m.transcriptStatus && m.mediaStatus === 'OK' && m.fileId).slice(-SUMMARY_AUDIO_MAX)
+    for (const m of pend) {
+      try {
+        m.transcript = (await this.transcribeOne(tenantId, apiKey, m)) || null
+      } catch (e) {
+        this.logger.warn(`Resumo: áudio ${m.id} sem transcrição: ${(e as Error).message}`)
+        if (isRateLimit((e as Error).message)) break
+      }
+    }
+    // Imagens e PDFs mais recentes viram anexos (numerados na ordem da conversa).
+    const media = msgs.filter((m) => (m.type === 'imagem' || m.type === 'documento') && m.mediaStatus === 'OK' && m.fileId && SUMMARY_MEDIA_MIMES.includes((m.mime || '').split(';')[0]!.trim().toLowerCase())).slice(-SUMMARY_MEDIA_MAX)
+    const parts: Record<string, unknown>[] = []
+    const anexo = new Map<string, number>()
+    for (const m of media) {
+      try {
+        const { content } = await this.files.read(m.fileId!)
+        if (content.length > SUMMARY_MEDIA_MAX_BYTES) continue
+        const n = anexo.size + 1
+        anexo.set(m.id, n)
+        parts.push({ text: `Anexo ${n} (${m.fromMe ? 'enviado pelo atendente' : 'enviado pelo cliente'}):` }, { inline_data: { mime_type: (m.mime || '').split(';')[0]!.trim().toLowerCase(), data: content.toString('base64') } })
+      } catch (e) {
+        this.logger.warn(`Resumo: anexo ${m.id} não abriu: ${(e as Error).message}`)
+      }
+    }
+    const lines = msgs.map((m) => summaryLine(m, anexo.get(m.id))).filter((l): l is ChatLine => !!l)
+    return { lines, parts }
   }
 
   /**
@@ -230,7 +272,8 @@ export class IaChatService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!key) return { summary: null, at: null, reason: 'Falta a chave do Gemini: cadastre em Marketplaces › Assistente ML › Configurações ou no e-mail marketing.' }
     const company = (await this.settings.branding(user.tenantId).catch(() => null))?.shortName || 'nossa empresa'
     try {
-      const s = parseSummary(await this.gemini(key, [{ text: summaryPrompt({ company, lines }) }], 1024))
+      const input = await this.summaryInput(user.tenantId, key, conv.id)
+      const s = parseSummary(await this.gemini(key, [{ text: summaryPrompt({ company, lines: input.lines }) }, ...input.parts], 4096))
       if (!s) throw new Error('resposta sem o resumo')
       const at = row?.lastMessageAt ?? new Date()
       await this.prisma.whatsappConversation.update({ where: { id: conv.id }, data: { aiSummary: s as unknown as Prisma.InputJsonValue, aiSummaryFor: at } })
