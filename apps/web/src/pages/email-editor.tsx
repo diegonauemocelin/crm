@@ -2533,7 +2533,7 @@ function InspectorFields({ block: b, numbers, disabled, onChange, onPickImage, o
           </Field>
           <ColorField label="Cor do botão" value={b.buttonColor} fallback="#1d4ed8" onChange={(buttonColor) => onChange({ ...b, buttonColor })} disabled={disabled} clearable />
           <p className="text-xs text-muted-foreground">
-            Nos textos, {'{cupom}'} vira o código informado em Cupom (nas configurações do e-mail). Num botão comum, use {'{link_carrinho}'} como link.
+            Nos textos, {'{cupom}'} vira o código informado em Cupom (nas configurações do e-mail ou da automação) e {'{desconto}'}, o desconto informado na automação. Num botão comum, use {'{link_carrinho}'} como link.
           </p>
         </div>
       )

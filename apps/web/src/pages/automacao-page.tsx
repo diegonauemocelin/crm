@@ -155,7 +155,7 @@ function FlowEditor({ initial }: { initial: Automation }) {
     setDirty(true)
   }
 
-  const body = () => ({ name: a.name, description: a.description, trigger: a.trigger, steps: a.steps, reentry: a.reentry, exitOnPurchase: a.exitOnPurchase, exitOnReply: a.exitOnReply })
+  const body = () => ({ name: a.name, description: a.description, trigger: a.trigger, steps: a.steps, reentry: a.reentry, exitOnPurchase: a.exitOnPurchase, exitOnReply: a.exitOnReply, coupon: a.coupon?.trim() || null, discount: a.discount || null })
   const persist = async () => {
     await api.put(`/automacoes/${a.id}`, body())
     setDirty(false)
@@ -545,6 +545,10 @@ function describeTrigger(t: Trigger, ctx: Ctx): string {
       return `Passou para a etapa ${stageLabel(t.stage)}`
     case 'inatividade':
       return `${t.days ?? 30} dias sem ${t.kind === 'interacao' ? 'nenhuma interação' : 'acessar o site'}`
+    case 'sem_compra':
+      return `${t.days ?? 30} dias sem comprar (cliente da loja)`
+    case 'compra':
+      return t.source === 'loja' ? 'Pedido pago na loja (site e marketplaces)' : label
     default:
       return label
   }
@@ -651,7 +655,7 @@ function TriggerEditor({ trigger: t, ctx, disabled, onChange }: { trigger: Trigg
                   key={x.type}
                   type="button"
                   disabled={disabled}
-                  onClick={() => onChange({ type: x.type, ...(x.type === 'inatividade' ? { days: 30, kind: 'site' } : {}), ...(x.type === 'etapa' ? { stage: 'CLIENTE' } : {}), ...(x.type === 'resultado_atendimento' ? { result: 'perda' as const } : {}) })}
+                  onClick={() => onChange({ type: x.type, ...(x.type === 'inatividade' ? { days: 30, kind: 'site' } : {}), ...(x.type === 'sem_compra' ? { days: 30 } : {}), ...(x.type === 'compra' ? { source: 'loja' as const } : {}), ...(x.type === 'etapa' ? { stage: 'CLIENTE' } : {}), ...(x.type === 'resultado_atendimento' ? { result: 'perda' as const } : {}) })}
                   className={cn('w-full rounded-md border px-3 py-2 text-left hover:bg-muted/60 disabled:cursor-not-allowed', t.type === x.type && 'border-[color:var(--brand)] bg-muted/60')}
                   aria-pressed={t.type === x.type}
                 >
@@ -762,6 +766,31 @@ function TriggerEditor({ trigger: t, ctx, disabled, onChange }: { trigger: Trigg
             <p className="text-xs text-muted-foreground">Confere de hora em hora. Só entra quem completar o prazo depois de ligar o fluxo (a base antiga não recebe tudo de uma vez). Para a base atual, use “Colocar leads de um segmento”. Dica: em Configurações, deixe “pode entrar de novo” ligado.</p>
           </>
         )}
+        {t.type === 'sem_compra' && (
+          <>
+            <Field label="Dias sem comprar" htmlFor="t-nobuy-days">
+              <Input id="t-nobuy-days" type="number" min={1} max={365} className="w-28" value={t.days ?? 30} onChange={(e) => onChange({ ...t, days: Number(e.target.value) })} disabled={disabled} />
+            </Field>
+            <p className="text-xs text-muted-foreground">Conta a última compra do cliente na loja (site ou marketplaces) e as vendas registradas no atendimento. Confere de hora em hora; cada cliente entra uma vez por última compra (depois de comprar de novo, volta a valer). Só entra quem completar o prazo depois de ligar o fluxo: para a base antiga, use “Colocar leads de um segmento”. Deixe “Pode entrar de novo” ligado nas Configurações.</p>
+          </>
+        )}
+        {t.type === 'pedido_entregue' && (
+          <p className="text-xs text-muted-foreground">Quando a situação do pedido muda para 8 - Entregue na Magazord (uma vez por pedido). Pedidos de marketplace só disparam se a Magazord receber a entrega e o pedido tiver cliente com contato no cadastro.</p>
+        )}
+        {t.type === 'compra' && (
+          <Field label="Quais compras" htmlFor="t-source">
+            <SimpleSelect
+              id="t-source"
+              value={t.source ?? 'qualquer'}
+              onChange={(v) => onChange({ ...t, source: v as 'qualquer' | 'loja' })}
+              items={[
+                { id: 'loja', name: 'Só pedido pago na loja (site e marketplaces)' },
+                { id: 'qualquer', name: 'Qualquer compra (loja, site ou venda do atendimento)' },
+              ]}
+              disabled={disabled}
+            />
+          </Field>
+        )}
         {t.type === 'manual' && <p className="text-xs text-muted-foreground">Ligue o fluxo e use o menu ⋯ → “Colocar leads de um segmento”.</p>}
         {(t.type === 'compra' || t.type === 'carrinho_abandonado' || t.type === 'checkout') && (
           <p className="text-xs text-muted-foreground">Vem da integração com a Magazord e do rastreamento do site. {t.type === 'compra' ? 'Desligue “Sai do fluxo quando comprar” nas Configurações.' : ''}</p>
@@ -801,6 +830,18 @@ function FlowSettings({ a, disabled, onChange }: { a: Automation; disabled: bool
           <span className="block text-xs text-muted-foreground">Ex.: o lead abandona outro carrinho no mês seguinte e passa pelo fluxo de novo (no máximo uma vez por dia).</span>
         </span>
       </label>
+      <div className="space-y-3 border-t pt-4">
+        <p className="text-sm font-medium">Cupom da próxima compra</p>
+        <div className="grid grid-cols-[1fr_96px] gap-2">
+          <Field label="Cupom (código criado na Magazord)" htmlFor="f-coupon">
+            <Input id="f-coupon" maxLength={40} placeholder="Ex.: VOLTE10" value={a.coupon ?? ''} onChange={(e) => onChange({ coupon: e.target.value.toUpperCase().replace(/\s+/g, '') })} disabled={disabled} />
+          </Field>
+          <Field label="Desconto (%)" htmlFor="f-discount">
+            <Input id="f-discount" inputMode="numeric" maxLength={2} value={a.discount ?? ''} onChange={(e) => onChange({ discount: Number(e.target.value.replace(/\D/g, '')) || null })} disabled={disabled} />
+          </Field>
+        </div>
+        <p className="text-xs text-muted-foreground">Nas mensagens de WhatsApp e nos e-mails, {'{cupom}'} vira este código e {'{desconto}'}, o desconto (ex.: 10%). O CRM não cria cupons: crie o cupom na Magazord com o mesmo desconto e digite o código aqui. Se um passo usar {'{cupom}'} ou {'{desconto}'} e o campo estiver vazio, o fluxo não liga.</p>
+      </div>
     </>
   )
 }
@@ -1022,7 +1063,8 @@ function StepEditor({ step: s, ctx, disabled, onChange }: { step: Step; ctx: Ctx
           <Field label="Número que envia" htmlFor="s-number" hint="Número do vendedor do cliente: sai do WhatsApp do vendedor responsável pelo lead e a resposta cai direto para ele (cliente sem vendedor com número é pulado). Desconectado: tenta de novo a cada 5 minutos por 1 hora.">
             <SimpleSelect id="s-number" value={s.numberId ?? ANY} onChange={(v) => onChange({ ...s, numberId: v === ANY ? null : v })} items={[{ id: ANY, name: 'O primeiro número conectado' }, { id: 'VENDEDOR', name: 'O número do vendedor do cliente' }, ...(ctx.options?.numbers ?? []).map((n) => ({ id: n.id, name: n.status === 'CONECTADO' ? n.name : `${n.name} (desconectado)` }))]} disabled={disabled} />
           </Field>
-          <Field label="Mensagem" htmlFor="s-wa" hint="Variáveis: {nome} (primeiro nome), {vendedor} (primeiro nome de quem atendeu, ou &quot;a equipe&quot;), {motivo} (motivo da perda, no gatilho Resultado do atendimento) e {produto} (produto visto ou primeiro item do carrinho). Lead sem telefone é pulado.">
+          <WaRule numberId={s.numberId} />
+          <Field label="Mensagem" htmlFor="s-wa" hint="Variáveis: {nome} (primeiro nome), {vendedor} (primeiro nome de quem atendeu, ou &quot;a equipe&quot;), {motivo} (motivo da perda, no gatilho Resultado do atendimento), {produto} (produto visto ou primeiro item do carrinho), {cupom} e {desconto} (preenchidos nas Configurações do fluxo). Só vai para quem tem celular válido no cadastro; quem não tem fica como “sem WhatsApp válido” no relatório.">
             <Textarea id="s-wa" rows={4} maxLength={1000} value={s.text} onChange={(e) => onChange({ ...s, text: e.target.value })} disabled={disabled} />
           </Field>
           <WaImagePicker value={s.imageId ?? null} onChange={(imageId) => onChange({ ...s, imageId })} disabled={disabled} />
@@ -1039,6 +1081,20 @@ function StepEditor({ step: s, ctx, disabled, onChange }: { step: Step; ctx: Ctx
     case 'encerrar':
       return head
   }
+}
+
+/** Regra de envio do número: intervalo aleatório entre as mensagens automáticas (Automações › WhatsApp). */
+function WaRule({ numberId }: { numberId: string | null }) {
+  const q = useQuery({ queryKey: ['automacoes', 'intervalo'], queryFn: () => api.get<{ min: number; max: number; porCliente?: number; numeros?: { numberId: string; min: number; max: number }[] }>('/automacoes/whatsapp-intervalo') })
+  if (!q.data) return null
+  const own = numberId ? q.data.numeros?.find((n) => n.numberId === numberId) : undefined
+  const gap = own ? `${own.min} a ${own.max} segundos (regra própria do número)` : `${q.data.min} a ${q.data.max} minutos`
+  return (
+    <p className="rounded-md border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+      Regra de envio: entre uma mensagem automática e a próxima do mesmo número, espera um tempo aleatório de {gap}
+      {q.data.porCliente ? `; no máximo 1 WhatsApp automático por cliente a cada ${q.data.porCliente} h` : ''}. Quem está na fila recebe na vez dele. Para mudar, use o botão “WhatsApp” na lista de Automações.
+    </p>
+  )
 }
 
 // ---------- Relatório ----------
@@ -1086,6 +1142,13 @@ function ReportView({ a, report: r, error, onRetry }: { a: Automation; report: A
         <Stat label="E-mails enviados" value={int.format(r.emails.sent)} hint={`${pct(r.emails.opened, r.emails.sent)} abriram · ${pct(r.emails.clicked, r.emails.sent)} clicaram`} />
         <Stat label="Vendas" value={money(r.sales.revenue)} hint={`${int.format(r.sales.orders)} pedido(s) pago(s) até ${r.sales.days} dias depois de entrar`} />
       </div>
+      {r.noContact && (r.noContact.whatsapp > 0 || r.noContact.email > 0) && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat label="Sem contato" value={int.format(r.noContact.none)} hint="Não receberam nada: sem celular nem e-mail válido no cadastro" />
+          <Stat label="Sem WhatsApp válido" value={int.format(r.noContact.whatsapp)} hint="Sem celular no cadastro (receberam só o e-mail, se tinham)" />
+          <Stat label="Sem e-mail válido" value={int.format(r.noContact.email)} hint="Sem e-mail, mascarado do marketplace ou descadastrado" />
+        </div>
+      )}
       {r.whatsapp && r.whatsapp.sent > 0 && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="Receberam WhatsApp" value={int.format(r.whatsapp.sent)} hint="Leads que receberam a mensagem do fluxo" />
@@ -1113,6 +1176,7 @@ function ReportView({ a, report: r, error, onRetry }: { a: Automation; report: A
                 <TableCell className="pl-4">
                   <span className="font-medium">{x.lead.name ?? x.lead.email ?? 'Lead'}</span>
                   {x.lead.name && x.lead.email && <span className="block text-xs text-muted-foreground">{x.lead.email}</span>}
+                  {(x.noWhatsapp || x.noEmail) && <span className="block text-xs text-amber-700 dark:text-amber-300">{x.noWhatsapp && x.noEmail ? 'Sem contato válido' : x.noWhatsapp ? 'Sem WhatsApp válido' : 'Sem e-mail válido'}</span>}
                 </TableCell>
                 <TableCell>
                   <Badge variant="outline" className={RUN_STATUS[x.status].tone}>
@@ -1153,7 +1217,7 @@ function ReportView({ a, report: r, error, onRetry }: { a: Automation; report: A
                     {formatDateTime(l.createdAt)}
                     {l.stepId && names.get(l.stepId) ? ` · ${names.get(l.stepId)}` : ''}
                   </span>
-                  <span className={cn(l.kind === 'erro' && 'text-destructive')}>{l.message}</span>
+                  <span className={cn(l.kind === 'erro' && 'text-destructive', l.kind === 'sem_contato' && 'text-amber-700 dark:text-amber-300')}>{l.message}</span>
                 </li>
               ))}
             </ol>

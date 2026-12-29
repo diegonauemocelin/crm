@@ -14,6 +14,8 @@ export const TRIGGER_TYPES = [
   'carrinho_abandonado',
   'checkout',
   'compra',
+  'pedido_entregue',
+  'sem_compra',
   'email_aberto',
   'email_clicado',
   'visita',
@@ -34,7 +36,7 @@ export interface Trigger {
   campaignId?: string | null
   /** etapa: a etapa que o lead passou a ter. */
   stage?: string
-  /** inatividade: dias sem acessar o site (site) ou sem nenhuma interação (interacao). */
+  /** inatividade: dias sem acessar o site (site) ou sem nenhuma interação (interacao). sem_compra: dias desde a última compra. */
   days?: number
   kind?: 'site' | 'interacao'
   /** lead_novo: inclui leads vindos de importação de planilha. */
@@ -43,6 +45,8 @@ export interface Trigger {
   result?: 'venda' | 'perda' | 'qualquer'
   lostReasonId?: string | null
   serviceKind?: 'PRE_VENDAS' | 'POS_VENDAS' | null
+  /** compra: qualquer compra (loja, site ou venda do atendimento) ou só pedido pago da loja Magazord (site e marketplaces). */
+  source?: 'qualquer' | 'loja'
 }
 
 export const RULE_TYPES = [
@@ -117,6 +121,7 @@ export const EVENT_TRIGGERS: Record<string, TriggerType[]> = {
   checkout: ['checkout'],
   venda: ['compra'],
   compra_site: ['compra'],
+  pedido_entregue: ['pedido_entregue'],
   email_aberto: ['email_aberto'],
   email_clique: ['email_clicado'],
   visita: ['visita', 'produto_visto'],
@@ -165,6 +170,12 @@ export function cleanTrigger(raw: unknown): { trigger: Trigger } | { error: stri
     if (!days) return { error: 'Informe de 1 a 365 dias de inatividade.' }
     out.days = days
     out.kind = t.kind === 'interacao' ? 'interacao' : 'site'
+  }
+  if (type === 'compra') out.source = t.source === 'loja' ? 'loja' : 'qualquer'
+  if (type === 'sem_compra') {
+    const days = t.days === undefined || t.days === null || t.days === '' ? 30 : int(t.days, 1, 365)
+    if (!days) return { error: 'Informe de 1 a 365 dias sem compra.' }
+    out.days = days
   }
   return { trigger: out }
 }
@@ -355,6 +366,8 @@ export function eventMatches(t: Trigger, e: EventInfo): boolean {
   // Página de produto do catálogo (o serviço confere e põe o nome do produto no evento).
   if (t.type === 'produto_visto') return !!e.data?.produto && has(e.data.produto, t.text)
   if ((t.type === 'email_aberto' || t.type === 'email_clicado') && t.campaignId) return e.data?.campanha === t.campaignId
+  // Pedido da loja: o evento "venda" que a sincronização da Magazord cria tem o código do pedido.
+  if (t.type === 'compra' && t.source === 'loja') return e.type === 'venda' && typeof e.data?.pedido === 'string'
   if (t.type === 'resultado_atendimento') {
     if (t.result && t.result !== 'qualquer' && e.data?.resultado !== t.result) return false
     if (t.lostReasonId && e.data?.motivoId !== t.lostReasonId) return false
@@ -375,7 +388,8 @@ export function fillMessage(template: string, v: { name: string | null; email: s
 
 /**
  * Mensagem de WhatsApp da automação: {nome} (primeiro nome do lead), {produto} (produto visto ou do carrinho),
- * {vendedor} (primeiro nome de quem atendeu, ou "a equipe") e {motivo} (motivo da perda do atendimento).
+ * {vendedor} (primeiro nome de quem atendeu, ou "a equipe"), {motivo} (motivo da perda do atendimento), {cupom} e
+ * {desconto} (o cupom e o desconto informados na automação; o cupom é criado à mão na Magazord).
  */
 /**
  * Nome de produto com o texto repetido (endereço da loja como "kit-filtro-x-kit-filtro-x"): fica uma vez só.
@@ -395,10 +409,12 @@ export function dedupeName(name: string | null | undefined): string | null {
   return name.trim()
 }
 
-export function fillWhatsapp(template: string, v: { name: string | null; product: string | null; seller?: string | null; reason?: string | null }) {
+export function fillWhatsapp(template: string, v: { name: string | null; product: string | null; seller?: string | null; reason?: string | null; coupon?: string | null; discount?: string | null }) {
   const first = (x: string | null | undefined) => (x ?? '').trim().split(/\s+/)[0] ?? ''
   return template
     .replace(/\{nome\}/gi, first(v.name))
+    .replace(/\{cupom\}/gi, (v.coupon ?? '').trim())
+    .replace(/\{desconto\}/gi, (v.discount ?? '').trim())
     .replace(/\{produto\}/gi, dedupeName(v.product) ?? 'o produto')
     .replace(/\{vendedor\}/gi, first(v.seller) || 'a equipe')
     .replace(/\{motivo\}/gi, (v.reason ?? '').trim().toLowerCase())

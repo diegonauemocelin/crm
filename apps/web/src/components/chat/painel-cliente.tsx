@@ -48,6 +48,7 @@ function Box({ title, children, tone }: { title: string; children: React.ReactNo
 interface ChatSummary {
   quer: string
   pecas: string[]
+  feito?: string[]
   falta: string[]
   proximo: string
 }
@@ -92,6 +93,12 @@ function SummaryBox({ id }: { id: string }) {
             <p className="text-xs">
               <span className="font-medium">Peças: </span>
               {s.pecas.join(' · ')}
+            </p>
+          )}
+          {s.feito && s.feito.length > 0 && (
+            <p className="text-xs">
+              <span className="font-medium text-emerald-700 dark:text-emerald-400">Já feito: </span>
+              {s.feito.join(' · ')}
             </p>
           )}
           {s.falta.length > 0 && (

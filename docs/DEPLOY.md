@@ -286,6 +286,18 @@ sudo systemctl disable --now usaparts.service
 
 Para voltar ao painel: **Liberar o atendimento** no CRM e `sudo systemctl enable --now usaparts.service`. Depois de assumir, o importador se recusa a rodar, para não apagar o que o CRM já respondeu.
 
+## TodoBrasil nos Fretes (cadastro para validar)
+
+Cadastra a transportadora TodoBrasil (redespacho a partir do Centro Logístico SP) e a tabela "saída Guarulhos/SP"
+em rascunho, sem mexer nas cotações até alguém publicar a versão. Faz backup antes e pode rodar de novo sem duplicar.
+Detalhes em [fretes/TODOBRASIL.md](fretes/TODOBRASIL.md).
+
+```bash
+cd /opt/usaparts-crm
+sudo bash deploy/todobrasil.sh --simular
+sudo bash deploy/todobrasil.sh --cnpj <CNPJ da TodoBrasil> --razao-social "<razão social>"
+```
+
 ## Enxugar o servidor (deixar só o CRM)
 
 Desliga e depois apaga os sistemas antigos (Usaparts BI e o painel do assistente) e os bancos deles, para sobrar memória e disco para o CRM. São três passos, cada um rodado por você:

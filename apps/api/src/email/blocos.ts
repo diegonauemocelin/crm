@@ -181,8 +181,11 @@ export interface Person {
   vars?: Partial<Record<CartVar, string>>
 }
 
-/** {cupom}: o cupom informado no e-mail (criado à mão na Magazord). {link_carrinho}: só no envio da automação. */
-export const CART_VARS = ['cupom', 'link_carrinho'] as const
+/**
+ * {cupom}: o cupom informado no e-mail ou na automação (criado à mão na Magazord). {link_carrinho}: só no envio da
+ * automação. {desconto}: o desconto (%) informado na automação, ex.: "10%".
+ */
+export const CART_VARS = ['cupom', 'link_carrinho', 'desconto'] as const
 export type CartVar = (typeof CART_VARS)[number]
 
 /** Carrinho do destinatário para o bloco "Produtos do carrinho": itens e o link de volta para o carrinho. */
@@ -246,7 +249,7 @@ export function personalize(text: string, p: Person, esc: (v: string) => string 
     .replace(/,?\s*\{primeiro_nome\}/g, (m) => (first ? m.replace('{primeiro_nome}', esc(first)) : ''))
     .replace(/,?\s*\{nome\}/g, (m) => (p.name?.trim() ? m.replace('{nome}', esc(p.name.trim())) : ''))
     .replaceAll('{email}', esc(p.email))
-    .replace(/{(cupom|link_carrinho)}/g, (_m, k: CartVar) => esc(p.vars?.[k] ?? ''))
+    .replace(/{(cupom|link_carrinho|desconto)}/g, (_m, k: CartVar) => esc(p.vars?.[k] ?? ''))
 }
 
 // ---------- Texto formatado ----------
