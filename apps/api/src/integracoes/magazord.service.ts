@@ -288,6 +288,33 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     return this.send<T>(s, method, path, body)
   }
 
+  /**
+   * Alteração na Magazord que devolve a resposta como veio (HTTP e corpo), sem lançar erro quando a Magazord recusa:
+   * para a situação do pedido pelo rastreio dos Fretes, que guarda e mostra a resposta exata.
+   */
+  async apiSendRaw(tenantId: string, method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown, attempt = 0): Promise<{ status: number; body: unknown }> {
+    const s = await this.config(tenantId)
+    if (!s.enabled) throw new MagazordError('Ligue a integração com a Magazord em Configurações › Loja virtual (Magazord).')
+    const base = cleanBaseUrl(s.baseUrl)
+    if (!base || !s.tokenEnc || !s.passwordEnc) throw new MagazordError('Integração sem endereço, token ou senha.')
+    const auth = Buffer.from(`${decrypt(s.tokenEnc)}:${decrypt(s.passwordEnc)}`).toString('base64')
+    const res = await fetch(`${base}/api${path}`, { method, headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Basic ${auth}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000), redirect: 'error' })
+    if (res.status === 429 && attempt < 3) {
+      await res.body?.cancel().catch(() => undefined)
+      await new Promise((r) => setTimeout(r, 5_000 * (attempt + 1)))
+      return this.apiSendRaw(tenantId, method, path, body, attempt + 1)
+    }
+    const text = await res.text().catch(() => '')
+    let out: unknown = text.slice(0, 4000)
+    try {
+      out = text ? JSON.parse(text) : null
+    } catch {
+      /* resposta sem JSON: fica o texto */
+    }
+    await new Promise((r) => setTimeout(r, 250))
+    return { status: res.status, body: out }
+  }
+
   async storeIdOf(tenantId: string) {
     return (await this.config(tenantId)).storeId || 1
   }

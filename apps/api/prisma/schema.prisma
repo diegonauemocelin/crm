@@ -5273,3 +5273,31 @@ model RepurchaseNotice {
   @@index([tenantId, status, dueAt])
   @@map("repurchase_notices")
 }
+
+/// Situação do pedido na Magazord pelo rastreio dos Fretes: um registro por pedido de frete e situação (Transporte ou
+/// Entregue), para mandar uma vez só e mostrar o resultado; os testes da tela ficam sem pedido de frete.
+model MagazordSituacaoLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  shipmentId     String?  @db.Uuid
+  /// TRANSPORTE | ENTREGUE
+  target         String
+  orderCode      String?
+  entregaId      String?
+  carrier        String?
+  /// ENVIADO | ERRO | IGNORADO | SEM_PEDIDO | TESTE_OK | TESTE_ERRO
+  result         String
+  message        String?
+  requestBody    Json?
+  responseStatus Int?
+  response       Json?
+  attempts       Int      @default(1)
+  /// Tenta de novo depois (erro da Magazord ou pedido ainda não achado).
+  retry          Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@unique([tenantId, shipmentId, target])
+  @@index([tenantId, updatedAt])
+  @@map("magazord_situacao_logs")
+}
