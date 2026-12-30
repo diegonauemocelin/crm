@@ -1,3 +1,4 @@
+import { isMarketplace } from '../frota/recompra-loja'
 import { BadRequestException, Injectable, Logger } from '@nestjs/common'
 import type { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
@@ -149,7 +150,7 @@ export class MagazordSituacaoService {
         })()
     if (!nf) return { nf: null, code: null, order: null }
     if (!nf.ecommerceOrder) return { nf, code: null, order: null }
-    const order = await this.prisma.ecommerceOrder.findFirst({ where: { tenantId: s.tenantId, code: { in: orderCodeVariants(nf.ecommerceOrder) } }, select: { code: true, statusCode: true, statusName: true } })
+    const order = await this.prisma.ecommerceOrder.findFirst({ where: { tenantId: s.tenantId, code: { in: orderCodeVariants(nf.ecommerceOrder) } }, select: { code: true, statusCode: true, statusName: true, channel: true } })
     return { nf, code: order?.code ?? nf.ecommerceOrder.trim(), order }
   }
 
@@ -160,6 +161,8 @@ export class MagazordSituacaoService {
     const { nf, code, order } = await this.orderOf(s)
     if (!nf) return { result: 'SEM_PEDIDO', message: 'Sem pedido da Magazord: a nota do pedido de frete ainda não foi importada nos Fretes.', retry: true }
     if (!code) return { result: 'SEM_PEDIDO', message: 'Sem pedido da Magazord: a nota não traz o "PEDIDO ECOMMERCE" nos dados adicionais.' }
+    // Pedido de marketplace ("Vendido por Mercado Livre"...): a situação é do marketplace e o Fluxo de Situações da Magazord recusa.
+    if (isMarketplace(order?.channel)) return { result: 'IGNORADO', message: `Pedido de marketplace (${order!.channel}): a situação é mudada pelo marketplace.`, orderCode: code }
     let detail: unknown
     try {
       detail = await this.magazord.apiGet<unknown>(s.tenantId, `/v2/site/pedido/${encodeURIComponent(code)}`)

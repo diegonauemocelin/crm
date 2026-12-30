@@ -14,7 +14,7 @@ export const MZ_ORDER_STATUS: Record<MzTarget, number> = { TRANSPORTE: 7, ENTREG
 export const MZ_TRACKING_STATUS: Record<MzTarget, number> = { TRANSPORTE: 1, ENTREGUE: 2 }
 export const MZ_TARGET_LABEL: Record<MzTarget, string> = { TRANSPORTE: '7 - Transporte', ENTREGUE: '8 - Entregue' }
 
-export const DEFAULT_EXCLUDED_CARRIERS = ['Ebazar', 'shpsx', 'Magalu']
+export const DEFAULT_EXCLUDED_CARRIERS = ['Ebazar', 'shpsx', 'Magalu', 'Mercado Livre']
 
 export interface MagazordSituacaoSettings {
   enabled: boolean
@@ -171,7 +171,8 @@ export function carrierNameOf(entrega: unknown): string | null {
     if (depth > 3 || !x || typeof x !== 'object' || Array.isArray(x)) return
     for (const [k, v] of Object.entries(x as Record<string, unknown>)) {
       if (/transportador|formaentrega|forma_entrega|servicoentrega/i.test(k)) {
-        if (str(v) && !/^\d+$/.test(str(v)!)) names.push(str(v)!)
+        // Só nomes: valor do frete (24.35) e datas (2027-01-21 00:00:00-03) também vêm em campos transportador*/formaEntrega*.
+        if (str(v) && !/^[\d.,\s]+$/.test(str(v)!) && !/^\d{4}-\d{2}-\d{2}/.test(str(v)!)) names.push(str(v)!)
         else if (v && typeof v === 'object' && !Array.isArray(v)) {
           const o = v as Record<string, unknown>
           const n = str(o.nome) ?? str(o.nomeFantasia) ?? str(o.razaoSocial) ?? str(o.descricao)

@@ -135,7 +135,7 @@ function SituacaoEditor({ data, magazordEnabled }: { data: SituacaoConfig; magaz
 
         <div className="space-y-1.5">
           <Label htmlFor="mz-situacao-excl">Transportadoras que não mudam a situação</Label>
-          <Input id="mz-situacao-excl" value={excludedText} onChange={(e) => setExcludedText(e.target.value)} disabled={!canEdit} placeholder="Ebazar, shpsx, Magalu" />
+          <Input id="mz-situacao-excl" value={excludedText} onChange={(e) => setExcludedText(e.target.value)} disabled={!canEdit} placeholder="Ebazar, shpsx, Magalu, Mercado Livre" />
           <p className="text-xs text-muted-foreground">Separadas por vírgula; vale parte do nome, sem diferença de maiúsculas e acentos. Padrão: Ebazar (Mercado Livre), shpsx (Shopee) e Magalu. Envios do Mercado Envios também ficam de fora.</p>
         </div>
 

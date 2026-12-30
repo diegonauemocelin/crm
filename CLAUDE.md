@@ -60,7 +60,8 @@ Coisas só da Usaparts (dados, scripts da VPS dela, importação do painel antig
 - "Veio do Google Ads" só quando o lead clicou num anúncio antes do contato. Origem da pré-venda ou contato direto
   (inclusive WhatsApp) não marca. As origens de Configurações › Google Ads servem só para o envio de conversões.
 - Cupom do e-mail de carrinho abandonado é um código só, criado à mão na Magazord e digitado no e-mail. O CRM não cria cupons.
-- SEO do e-commerce nunca lê nem envia o Subtítulo (tituloComplemento) da Magazord.
+- SEO do e-commerce nunca envia nem altera o Subtítulo (tituloComplemento) da Magazord. Única leitura (30/12/2026):
+  a Descrição em blocos lê o Subtítulo só para preencher o cartão de Part Number.
 - Tempo de espera do WhatsApp: resposta de verdade para; frase de espera ("vou verificar e lhe retorno") e figurinha não param.
 - Envios automáticos pelo WhatsApp em lote (ex.: resumo semanal do vendedor) com intervalo aleatório entre mensagens (padrão 2–10 min), para não parecer spam.
 - Resumo semanal do vendedor fica em Marketing › Relatórios e alertas (ciclo sexta a quinta, envio na sexta).

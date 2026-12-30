@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanExcluded, entregasOf, hasMovement, isExcludedCarrier, nfMatch, nfRefsOf, orderCodeVariants, orderStatusOf, pickEntrega, shouldSend, situacaoBody, targetFor } from '../src/integracoes/magazord-situacao'
+import { carrierNameOf, cleanExcluded, entregasOf, hasMovement, isExcludedCarrier, nfMatch, nfRefsOf, orderCodeVariants, orderStatusOf, pickEntrega, shouldSend, situacaoBody, targetFor } from '../src/integracoes/magazord-situacao'
 
 const KEY = '42261201704079000155550010001543131000000017'
 
@@ -16,7 +16,7 @@ describe('transportadoras excluídas', () => {
   })
   it('limpa a lista', () => {
     expect(cleanExcluded([' Ebazar ', 'ebazar', '', 3, 'Magalu'])).toEqual(['Ebazar', 'Magalu'])
-    expect(cleanExcluded(null)).toEqual(['Ebazar', 'shpsx', 'Magalu'])
+    expect(cleanExcluded(null)).toEqual(['Ebazar', 'shpsx', 'Magalu', 'Mercado Livre'])
   })
 })
 
@@ -92,5 +92,12 @@ describe('detalhe do pedido', () => {
   it('situação atual e códigos', () => {
     expect(orderStatusOf(detail)).toEqual({ code: 5, name: 'Faturado' })
     expect(orderCodeVariants('0012610070626')).toEqual(['0012610070626', '12610070626'])
+  })
+
+  it('nome da transportadora sem valor do frete nem data, e Mercado Livre fora por padrão', () => {
+    const e = { transportadoraValor: '24.35', formaEntregaPrazo: '2027-01-21 00:00:00-03', formaEntregaNome: 'Mercado Livre Coletas' }
+    expect(carrierNameOf(e)).toBe('Mercado Livre Coletas')
+    expect(isExcludedCarrier('Mercado Livre Coletas')).toBe(true)
+    expect(isExcludedCarrier('J&T Express')).toBe(false)
   })
 })
