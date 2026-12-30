@@ -4,8 +4,9 @@
  * cartões fixos e "Confirme a aplicação"). Só usa o que já está no cadastro; não inventa dado. Funções puras
  * (testadas em test/descricao-blocos.spec.ts).
  *
- * O Subtítulo (tituloComplemento) da Magazord não é lido nem enviado (decisão do usuário): o Part Number sai das
- * características do produto ou de uma linha "Part Number: ..." da própria descrição; sem isso, fica "—".
+ * Part Number: o Subtítulo (tituloComplemento) da Magazord é LIDO só para isso (liberado pelo usuário em 30/12/2026;
+ * nunca é enviado nem alterado). Sem ele, vale a característica do produto ou uma linha "Part Number: ..." da
+ * descrição; sem nada, fica "—".
  */
 
 /** Classe do bloco principal e marca do CRM: identificam uma descrição já convertida (para não embrulhar duas vezes). */
@@ -146,10 +147,16 @@ export function cleanPartNumber(v: string | null | undefined): string | null {
 }
 
 /**
- * Part Number do produto, sem ler o Subtítulo: primeiro as características (Part Number, Código original...),
- * depois uma linha "Part Number: ..." da descrição original. null quando não há.
+ * Part Number do produto: primeiro o Subtítulo da Magazord (só leitura; ex.: "<strong>Part Number: </strong>3676654RXE"),
+ * depois as características (Part Number, Código original...) e por fim uma linha "Part Number: ..." da descrição
+ * original. null quando não há.
  */
-export function partNumberOf(attributes: { name: string; value: string }[] | null | undefined, original: string | null | undefined): string | null {
+export function partNumberOf(attributes: { name: string; value: string }[] | null | undefined, original: string | null | undefined, subtitle?: string | null): string | null {
+  const sub = plainText(subtitle ?? '')
+  if (/part\s*-?\s*number|p\/n/i.test(sub)) {
+    const v = cleanPartNumber(sub.replace(/^[\s\S]*?(part\s*-?\s*number|p\/n)/i, '$1'))
+    if (v) return v
+  }
   for (const a of attributes ?? []) {
     if (PN_ATTR.test((a.name ?? '').trim().replace(/:$/, ''))) {
       const v = cleanPartNumber(a.value)

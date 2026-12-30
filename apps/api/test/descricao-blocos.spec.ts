@@ -66,6 +66,8 @@ describe('descrição em blocos', () => {
   it('part number das características ou da descrição, nunca do Subtítulo', () => {
     expect(partNumberOf([{ name: 'Part Number', value: '<strong>Part Number: </strong>3676654RXE' }], '')).toBe('3676654RXE')
     expect(partNumberOf([{ name: 'Código original', value: 'AT491450' }], '')).toBe('AT491450')
+    expect(partNumberOf([{ name: 'Código original', value: 'AT491450' }], '', '<strong>Part Number: </strong>3676654RXE')).toBe('3676654RXE')
+    expect(partNumberOf([], '', 'Motor novo')).toBeNull()
     expect(partNumberOf([], '<p>APLICAÇÃO</p><p><strong>PART NUMBER:</strong> 7T7358, RAC-0023</p>')).toBe('7T7358, RAC-0023')
     expect(partNumberOf([{ name: 'Cor', value: 'Preto' }], '<p>sem</p>')).toBeNull()
   })

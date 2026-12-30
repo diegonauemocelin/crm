@@ -108,7 +108,7 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
     const original = originalFor(current, existing?.original)
     // Sem foto no detalhe: a do catálogo da loja (mesmo produto).
     const photo = r.photo ?? (await this.prisma.storeProduct.findFirst({ where: { tenantId, code: { in: derivations }, image: { not: null } }, select: { image: true } }))?.image ?? null
-    const html = buildBlocos({ name: r.name || r.derivationCode, sku: r.derivationCode, partNumber: partNumberOf(r.attributes, original), brand: r.brand, original, photo })
+    const html = buildBlocos({ name: r.name || r.derivationCode, sku: r.derivationCode, partNumber: partNumberOf(r.attributes, original, r.subtitle), brand: r.brand, original, photo })
     const already = isBlocos(current) && normalizeForHash(current) === normalizeForHash(html)
     const message = already ? 'Já está em blocos na loja.' : !cleanOriginal(original) ? 'Produto sem descrição na loja: os blocos saem só com código, part number e marca.' : null
     const data = {
