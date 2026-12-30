@@ -2749,6 +2749,41 @@ model SeoChange {
   @@map("seo_changes")
 }
 
+/// Descrição em blocos: a Descrição Geral (produto x loja) de cada produto da Magazord reescrita no layout padrão
+/// (topo, cartões de código/part number/marca, detalhes originais e aviso). Prévia, aprovação, gravação e desfazer.
+model DescricaoBloco {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  /// Código do produto pai na Magazord (a descrição é do produto, não da derivação).
+  productCode    String
+  /// Derivação usada para ler o produto (o "Código" mostrado no topo).
+  derivationCode String
+  derivations    String[]  @default([])
+  name           String
+  brand          String?
+  /// Descrição como era antes do layout em blocos (cópia de segurança para desfazer).
+  original       String
+  /// Descrição nova (HTML em blocos).
+  html           String
+  /// Resumo (sha256) da descrição que estava na loja quando a prévia foi feita: se mudou, não grava.
+  baseHash       String
+  /// PREVIA, GRAVADA, DESFEITA ou ERRO.
+  status         String    @default("PREVIA")
+  message        String?
+  generatedAt    DateTime  @default(now())
+  approvedById   String?   @db.Uuid
+  approvedByName String?
+  approvedAt     DateTime?
+  writtenAt      DateTime?
+  undoneAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([tenantId, productCode])
+  @@index([tenantId, status])
+  @@map("descricao_blocos")
+}
+
 /// SEO Marketplace: alterações de descrição (e título) de anúncios do Mercado Livre sugeridas pela IA ou escritas à mão,
 /// revisadas e enviadas. Guarda o texto anterior para desfazer.
 model MlSeoChange {

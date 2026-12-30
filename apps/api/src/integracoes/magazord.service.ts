@@ -396,6 +396,26 @@ export class MagazordService implements OnApplicationBootstrap, OnModuleDestroy 
     return { storeId, ...seoFromMagazord(d, pages.items[0] ?? null, storeId) }
   }
 
+  /**
+   * Descrição em blocos: nome, marca, características e a Descrição Geral (produto x loja) de um produto, a partir de
+   * uma derivação. Uma consulta só (detalhe). Nunca lê o Subtítulo (tituloComplemento).
+   */
+  async descricaoRead(tenantId: string, derivationCode: string) {
+    const s = await this.config(tenantId)
+    if (!s.enabled) throw new MagazordError('Integração com a Magazord desligada.')
+    const storeId = s.storeId || 1
+    const { d, code } = await this.findDetail(s, derivationCode)
+    if (!d) throw new MagazordError(`Produto ${derivationCode} não encontrado na consulta detalhada da Magazord (resposta: ${this.lastDetailShape || 'vazia'}).`)
+    const r = seoFromMagazord(d, null, storeId)
+    // A descrição inteira, sem cortar (é a cópia de segurança para desfazer).
+    const loja = (d.produtoLoja ?? []).find((l) => l.loja === storeId) ?? d.produtoLoja?.[0]
+    const description = typeof loja?.descricao === 'string' ? loja.descricao : ''
+    // Foto principal (endereço completo), para o primeiro bloco.
+    const { imageBase } = await this.productContext(tenantId, s)
+    const photo = absoluteUrl(((d.imagens ?? []).find((i) => i.principal) ?? d.imagens?.[0])?.url ?? null, imageBase)
+    return { productCode: r.productCode, derivationCode: d.derivacaoCodigo || code, name: r.name, brand: r.brand, attributes: r.attributes, description, photo }
+  }
+
   private lastDetailShape = ''
 
   /**
