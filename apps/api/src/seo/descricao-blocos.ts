@@ -152,9 +152,12 @@ export function cleanPartNumber(v: string | null | undefined): string | null {
  * original. null quando não há.
  */
 export function partNumberOf(attributes: { name: string; value: string }[] | null | undefined, original: string | null | undefined, subtitle?: string | null): string | null {
-  const sub = plainText(subtitle ?? '')
-  if (/part\s*-?\s*number|p\/n/i.test(sub)) {
-    const v = cleanPartNumber(sub.replace(/^[\s\S]*?(part\s*-?\s*number|p\/n)/i, '$1'))
+  // Só a linha do Part Number: o Subtítulo pode ter mais HTML depois (ex.: o seletor "Escolha a opção" dos motores).
+  const subLine = plainText((subtitle ?? '').split(/<(?:div|ul|ol|table|section|nav)\b/i)[0] ?? '')
+    .split('\n')
+    .find((l) => /part\s*-?\s*number|p\/n/i.test(l))
+  if (subLine) {
+    const v = cleanPartNumber(subLine.replace(/^[\s\S]*?(part\s*-?\s*number|p\/n)/i, '$1'))
     if (v) return v
   }
   for (const a of attributes ?? []) {
@@ -226,4 +229,39 @@ export function originalFor(current: string | null | undefined, stored: string |
 /** Texto para comparar se a descrição mudou na loja (ignora espaços e quebras). */
 export function normalizeForHash(html: string | null | undefined): string {
   return (html ?? '').replace(/\s+/g, ' ').replace(/>\s+</g, '><').trim()
+}
+
+/** Resultado da conferência diária de um produto gravado em blocos. */
+export type Conferencia = 'ok' | 'alterada_com_blocos' | 'fora_do_padrao'
+
+/**
+ * Confere a descrição que está na loja contra a que o CRM gravou: igual (ok), ainda em blocos mas diferente (alguém
+ * mexeu dentro do layout) ou sem os blocos (alguém, como o ERP, trocou a descrição inteira: fora do padrão).
+ */
+export function classifyReread(current: string | null | undefined, written: string | null | undefined): Conferencia {
+  if (!isBlocos(current)) return 'fora_do_padrao'
+  return normalizeForHash(current) === normalizeForHash(written) ? 'ok' : 'alterada_com_blocos'
+}
+
+/** Hora da conferência diária (horário de São Paulo, de madrugada). */
+export const CONFERENCIA_HORA = 3
+
+/** Data (AAAA-MM-DD) e hora em São Paulo. */
+export function spDayHour(d: Date): { date: string; hour: number } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]))
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) }
+}
+
+/** Hora de conferir: a partir da hora marcada (São Paulo) e ainda não conferido hoje. */
+export function conferenciaDue(now: Date, lastDate: string | null | undefined, hour = CONFERENCIA_HORA): boolean {
+  const sp = spDayHour(now)
+  return sp.hour >= hour && lastDate !== sp.date
+}
+
+/**
+ * Original da nova prévia de um produto que saiu do padrão: a descrição nova da loja (o conteúdo mais recente) ou,
+ * se a loja ficou sem descrição, a original guardada (para não montar blocos vazios).
+ */
+export function originalForaDoPadrao(current: string | null | undefined, stored: string | null | undefined): string {
+  return cleanOriginal(current) ? (current ?? '') : (stored ?? '')
 }
