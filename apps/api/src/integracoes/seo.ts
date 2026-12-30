@@ -166,7 +166,23 @@ export function seoSystem(company: string, about: string) {
     .join('\n')
 }
 
-export function seoPrompt(p: ProductFacts, current: Partial<SeoFields>, instruction = '') {
+/** O que a IA deve escrever em cada campo (na ordem do pedido). */
+const FIELD_RULES: [SeoField, string][] = [
+  ['seoTitle', '- seoTitle: 50 a 60 caracteres; produto + máquina/modelo (se informado) + marca; primeira letra maiúscula, não tudo em maiúsculas.'],
+  ['metaDescription', '- metaDescription: 130 a 155 caracteres, com o benefício e um convite (ex.: "Peça seu orçamento").'],
+  ['pageTitle', '- pageTitle: título da página do produto, até 120 caracteres.'],
+  ['title', '- title: título da Descrição Geral (pode ser igual ao pageTitle).'],
+  ['summary', '- summary: até 300 caracteres.'],
+  ['description', '- description: HTML simples só com <p>, <h3>, <ul>, <li> e <strong>; 600 a 1500 caracteres; seções: o que é, características (das informadas), aplicação (só se informada) e por que comprar na loja (importação direta, estoque, suporte técnico, envio para todo o Brasil).'],
+  ['searchKeywords', '- searchKeywords: termos que o cliente digita (nome da peça, sinônimos, modelo, código), separados por vírgula.'],
+  ['url', '- url: só o final da URL, em minúsculas com hífens.'],
+]
+
+/**
+ * Pedido para a IA. `only` restringe a resposta a alguns campos (SEO automático: só meta-description e descrição
+ * resumida); sem ele, a IA escreve todos.
+ */
+export function seoPrompt(p: ProductFacts, current: Partial<SeoFields>, instruction = '', only?: readonly SeoField[]) {
   const facts = [
     `Produto: ${p.name}`,
     `Código (SKU): ${p.code}`,
@@ -181,23 +197,24 @@ export function seoPrompt(p: ProductFacts, current: Partial<SeoFields>, instruct
     `Título SEO atual: ${current.seoTitle || '(vazio)'}`,
     `Meta-description atual: ${current.metaDescription || '(vazia)'}`,
     `Título atual: ${current.title || '(vazio)'}`,
+    only?.includes('summary') ? `Descrição resumida atual: ${current.summary || '(vazia)'}` : '',
     `Descrição atual: ${plainText(current.description ?? '').slice(0, 2500) || '(vazia)'}`,
-  ].join('\n')
+  ]
+    .filter(Boolean)
+    .join('\n')
+  const rules = only ? FIELD_RULES.filter(([k]) => only.includes(k)) : FIELD_RULES
+  const keys = rules.map(([k]) => k)
+  const what = only
+    ? `Escreva só estes campos de SEO desse produto: ${keys.join(', ')}. Não escreva títulos, URL nem a descrição completa (eles ficam como estão na loja). Aproveite o que já existe de bom na descrição atual (principalmente aplicação e códigos), sem perder informação.`
+    : 'Escreva os textos de SEO desse produto. Aproveite o que já existe de bom na descrição atual (principalmente aplicação e códigos), sem perder informação.'
   return `${facts}
 
 Textos atuais:
 ${now}
 
-${instruction ? `Pedido de quem está revisando: ${instruction}\n\n` : ''}Escreva os textos de SEO desse produto. Aproveite o que já existe de bom na descrição atual (principalmente aplicação e códigos), sem perder informação.
-- seoTitle: 50 a 60 caracteres; produto + máquina/modelo (se informado) + marca; primeira letra maiúscula, não tudo em maiúsculas.
-- metaDescription: 130 a 155 caracteres, com o benefício e um convite (ex.: "Peça seu orçamento").
-- pageTitle: título da página do produto, até 120 caracteres.
-- title: título da Descrição Geral (pode ser igual ao pageTitle).
-- summary: até 300 caracteres.
-- description: HTML simples só com <p>, <h3>, <ul>, <li> e <strong>; 600 a 1500 caracteres; seções: o que é, características (das informadas), aplicação (só se informada) e por que comprar na loja (importação direta, estoque, suporte técnico, envio para todo o Brasil).
-- searchKeywords: termos que o cliente digita (nome da peça, sinônimos, modelo, código), separados por vírgula.
-- url: só o final da URL, em minúsculas com hífens.
-Formato: {"seoTitle":"","metaDescription":"","pageTitle":"","title":"","summary":"","description":"","searchKeywords":"","url":""}`
+${instruction ? `Pedido de quem está revisando: ${instruction}\n\n` : ''}${what}
+${rules.map(([, r]) => r).join('\n')}
+Formato: {${keys.map((k) => `"${k}":""`).join(',')}}`
 }
 
 export function parseSeoAnswer(text: string): Partial<SeoFields> | null {

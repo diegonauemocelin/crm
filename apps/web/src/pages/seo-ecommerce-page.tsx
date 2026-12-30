@@ -19,6 +19,7 @@ import { api, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { usePageTitle } from '@/lib/page-title'
 import { cn } from '@/lib/utils'
+import { SeoAutomaticoTab } from './seo-automatico-tab'
 import { DescricaoBlocosTab } from './seo-descricao-blocos'
 
 type FieldKey = 'pageTitle' | 'seoTitle' | 'metaDescription' | 'url' | 'title' | 'description' | 'summary' | 'searchKeywords'
@@ -196,6 +197,7 @@ export function SeoEcommercePage() {
           <TabsTrigger value="revisar">Para revisar{d?.stats.pending ? ` (${d.stats.pending})` : ''}</TabsTrigger>
           <TabsTrigger value="enviadas">Enviadas</TabsTrigger>
           <TabsTrigger value="blocos">Descrição em blocos</TabsTrigger>
+          <TabsTrigger value="automatico">Automático</TabsTrigger>
         </TabsList>
         <TabsContent value="produtos" className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -337,6 +339,9 @@ export function SeoEcommercePage() {
         </TabsContent>
         <TabsContent value="blocos">
           <DescricaoBlocosTab />
+        </TabsContent>
+        <TabsContent value="automatico">
+          <SeoAutomaticoTab onOpen={setOpen} />
         </TabsContent>
       </Tabs>
       {open && d && <ProductSheet id={open} fields={d.fields} onClose={() => setOpen(null)} />}

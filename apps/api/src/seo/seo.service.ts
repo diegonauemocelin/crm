@@ -8,6 +8,7 @@ import { Prisma } from '../generated/prisma/client'
 import { DEFAULT_MAGAZORD, MagazordService, type MagazordSettings } from '../integracoes/magazord.service'
 import { changedFields, cleanSeoFields, parseSeoAnswer, SEO_FIELDS, type SeoField, type SeoFields, seoPrompt, seoScore, seoSystem } from '../integracoes/seo'
 import { PrismaService } from '../prisma/prisma.service'
+import { AUTO_FIELDS } from './seo-automatico'
 import { SettingsService } from '../settings/settings.service'
 
 type Job = { kind: 'analise' | 'ia' | 'envio'; total: number; done: number; errors: number; startedAt: string; by: string | null; lastError: string | null }
@@ -86,8 +87,8 @@ export class SeoService implements OnApplicationBootstrap, OnModuleDestroy {
 
   // ---------- Leitura ----------
 
-  /** Lê (de novo) o produto na Magazord e grava os textos, a nota e os problemas. */
-  private async read(tenantId: string, derivationCode: string) {
+  /** Lê (de novo) o produto na Magazord e grava os textos, a nota e os problemas. Usado também pelo SEO automático. */
+  async read(tenantId: string, derivationCode: string) {
     const r = await this.magazord.seoRead(tenantId, derivationCode)
     const { score, issues } = seoScore(r.fields)
     const data = {
@@ -158,7 +159,7 @@ export class SeoService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Códigos do catálogo ativo, os mais vendidos e mais vistos (90 dias) primeiro, depois por nome. */
-  private async catalogByPopularity(tenantId: string): Promise<string[]> {
+  async catalogByPopularity(tenantId: string): Promise<string[]> {
     const since = new Date(Date.now() - POPULAR_DAYS * 86_400_000)
     const rows = await this.prisma.$queryRaw<{ code: string }[]>`
       WITH sold AS (
@@ -305,7 +306,7 @@ export class SeoService implements OnApplicationBootstrap, OnModuleDestroy {
 
   // ---------- Sugestões (IA e manual) ----------
 
-  private async aiSystem(tenantId: string) {
+  async aiSystem(tenantId: string) {
     if (!(await this.ai.available(tenantId))) throw new BadRequestException('Para usar a IA, cadastre a chave do Gemini em Configurações › E-mail marketing (é gratuita no Google AI Studio).')
     const b = await this.settings.branding(tenantId)
     return seoSystem(b.shortName || b.appName, await this.ai.about(tenantId))
@@ -419,6 +420,7 @@ export class SeoService implements OnApplicationBootstrap, OnModuleDestroy {
       throw err
     }
     await this.prisma.seoChange.update({ where: { id: c.id }, data: { status: 'ENVIADA', sendFields: fields, before: current as unknown as Prisma.InputJsonValue, sentAt: new Date(), sentByName: user.name.slice(0, 120), error: null } })
+    await this.guardSent(user.tenantId, c.product.id, payload)
     // Confere na loja o que ficou gravado (e atualiza a nota).
     await this.read(user.tenantId, c.product.derivationCode).catch(() => undefined)
     await this.audit.byUser(user, ctx, 'seo.enviado', 'seo_product', c.product.id, { produto: c.product.productCode, campos: fields })
@@ -472,8 +474,40 @@ export class SeoService implements OnApplicationBootstrap, OnModuleDestroy {
       throw new BadRequestException(`A Magazord não aceitou: ${(err as Error).message}`)
     }
     await this.prisma.seoChange.update({ where: { id: c.id }, data: { status: 'DESFEITA', undoneAt: new Date() } })
+    // Desfeito: a conferência diária para de proteger esses campos (não reenvia o texto que a pessoa tirou).
+    await this.guardDrop(user.tenantId, c.product.id, fields)
     await this.read(user.tenantId, c.product.derivationCode).catch(() => undefined)
     await this.audit.byUser(user, ctx, 'seo.desfeito', 'seo_product', c.product.id, { produto: c.product.productCode, campos: fields })
     return { ok: true, message: c.sendFields.includes('searchKeywords') ? 'Textos de volta ao que eram. As palavras de busca não voltam (a Magazord não informa as antigas).' : 'Textos de volta ao que eram.' }
+  }
+  // ---------- Conferência diária (SEO automático) ----------
+
+  /**
+   * Guarda o texto que o CRM acabou de enviar (meta-description e descrição resumida), para a conferência diária
+   * perceber quando alguém, ou o ERP, mudar fora do CRM.
+   */
+  async guardSent(tenantId: string, seoProductId: string, values: Partial<SeoFields>) {
+    const keep = Object.fromEntries(AUTO_FIELDS.filter((k) => typeof values[k] === 'string').map((k) => [k, values[k]!]))
+    if (!Object.keys(keep).length) return
+    const cur = await this.prisma.seoAutoItem.findUnique({ where: { seoProductId }, select: { sent: true, driftFields: true } })
+    const sent = { ...((cur?.sent as Record<string, string> | null) ?? {}), ...keep } as Prisma.InputJsonValue
+    const driftFields = (cur?.driftFields ?? []).filter((f) => !(f in keep))
+    await this.prisma.seoAutoItem.upsert({
+      where: { seoProductId },
+      create: { tenantId, seoProductId, sent, sentAt: new Date() },
+      update: { sent, sentAt: new Date(), driftFields, ...(driftFields.length ? {} : { driftValues: Prisma.DbNull, driftAt: null }) },
+    })
+  }
+
+  /** Para de proteger alguns campos (envio desfeito ou a pessoa aceitou o texto que está na loja). */
+  async guardDrop(tenantId: string, seoProductId: string, fields: readonly string[]) {
+    const cur = await this.prisma.seoAutoItem.findFirst({ where: { tenantId, seoProductId }, select: { id: true, sent: true, driftFields: true } })
+    if (!cur) return
+    const sent = Object.fromEntries(Object.entries((cur.sent as Record<string, string> | null) ?? {}).filter(([k]) => !fields.includes(k)))
+    const driftFields = cur.driftFields.filter((f) => !fields.includes(f))
+    await this.prisma.seoAutoItem.update({
+      where: { id: cur.id },
+      data: { sent, ...(Object.keys(sent).length ? {} : { sentAt: null }), driftFields, ...(driftFields.length ? {} : { driftValues: Prisma.DbNull, driftAt: null }) },
+    })
   }
 }
