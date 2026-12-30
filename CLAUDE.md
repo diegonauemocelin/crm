@@ -62,6 +62,9 @@ Coisas só da Usaparts (dados, scripts da VPS dela, importação do painel antig
 - Cupom do e-mail de carrinho abandonado é um código só, criado à mão na Magazord e digitado no e-mail. O CRM não cria cupons.
 - SEO do e-commerce nunca envia nem altera o Subtítulo (tituloComplemento) da Magazord. Única leitura (30/12/2026):
   a Descrição em blocos lê o Subtítulo só para preencher o cartão de Part Number.
+- SEO automático (30/12/2026): envia só Meta-Description e Descrição resumida (palavras de busca só se marcar);
+  nunca títulos, URL nem a descrição completa (essa é da Descrição em blocos). Conferências diárias reenviam o que o
+  Tcar sobrescrever (SEO: ligado por padrão; Descrição em blocos: regravar sozinho desligado por padrão).
 - Tempo de espera do WhatsApp: resposta de verdade para; frase de espera ("vou verificar e lhe retorno") e figurinha não param.
 - Envios automáticos pelo WhatsApp em lote (ex.: resumo semanal do vendedor) com intervalo aleatório entre mensagens (padrão 2–10 min), para não parecer spam.
 - Resumo semanal do vendedor fica em Marketing › Relatórios e alertas (ciclo sexta a quinta, envio na sexta).

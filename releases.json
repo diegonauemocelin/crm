@@ -2,6 +2,33 @@
   "$comment": "Fonte única de versão do sistema. A entrada de maior versão é a versão instalada. Toda entrega adiciona uma nova entrada no topo (ver docs/RELEASES.md).",
   "releases": [
     {
+      "version": "3.1.72",
+      "date": "2026-12-30",
+      "title": "SEO automático em todos os produtos, conferência diária das descrições e prévia em pop-up",
+      "changes": [
+        {
+          "type": "novo",
+          "text": "SEO dos produtos › Automático: \"Aplicar em todos\" gera com a IA e envia para a Magazord só a Meta-Description e a Descrição resumida (palavras de busca só se marcar). Títulos, URL e a descrição completa nunca mudam. Quando a cota diária da IA gratuita acaba, pausa e continua sozinho; cada envio fica em Enviadas com Desfazer."
+        },
+        {
+          "type": "novo",
+          "text": "SEO automático: conferência diária de madrugada. Se a Meta-Description ou a Descrição resumida foi trocada fora do CRM (ex.: pelo Tcar), reenvia o texto do CRM (pode desligar e só avisar); produtos novos entram na fila sozinhos."
+        },
+        {
+          "type": "novo",
+          "text": "Descrição em blocos: conferência diária dos produtos já gravados. Quem foi alterado fora do CRM vai para \"Fora do padrão\" com nova prévia pronta; regravar sozinho é opcional (vem desligado). Botão \"Conferir agora\"."
+        },
+        {
+          "type": "melhoria",
+          "text": "Descrição em blocos: a prévia do produto (antes e depois) abre num pop-up, com Aprovar e gravar e Desfazer dentro dele."
+        },
+        {
+          "type": "correcao",
+          "text": "Descrição em blocos: o Part Number lido do Subtítulo pega só a linha do número, mesmo quando o Subtítulo tem outro conteúdo depois."
+        }
+      ]
+    },
+    {
       "version": "3.1.71",
       "date": "2026-12-30",
       "title": "Mercado Livre marcado como entregue pelo rastreio, descrição em blocos dos produtos da loja e ajustes na situação da Magazord",
