@@ -2711,7 +2711,8 @@ model SeoProduct {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  changes SeoChange[]
+  changes  SeoChange[]
+  autoItem SeoAutoItem?
 
   @@unique([tenantId, productCode])
   @@index([tenantId, score])
@@ -2747,6 +2748,40 @@ model SeoChange {
   @@index([tenantId, status, createdAt])
   @@index([seoProductId])
   @@map("seo_changes")
+}
+
+/// SEO automático: fila do "Aplicar em todos" e o último texto que o CRM enviou de cada produto (conferência diária).
+/// Só meta-description, descrição resumida e (se ligado) palavras de busca; títulos, URL e descrição nunca.
+model SeoAutoItem {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  seoProductId String    @unique @db.Uuid
+  /// NENHUM (fora da fila), PENDENTE, ENVIADO, REVISAR, SEM_MUDANCA ou ERRO.
+  status       String    @default("NENHUM")
+  /// Ordem na fila (mais vendidos e mais vistos primeiro).
+  priority     Int       @default(0)
+  attempts     Int       @default(0)
+  error        String?
+  queuedAt     DateTime?
+  processedAt  DateTime?
+  /// Último texto que o CRM enviou para a loja, por campo.
+  sent         Json      @default("{}")
+  sentAt       DateTime?
+  /// Campos mudados fora do CRM (conferência diária) e ainda não reenviados.
+  driftFields  String[]  @default([])
+  /// Texto que estava na loja nesses campos.
+  driftValues  Json?
+  driftAt      DateTime?
+  resentAt     DateTime?
+  resendCount  Int       @default(0)
+  checkedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  product SeoProduct @relation(fields: [seoProductId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status, priority])
+  @@map("seo_auto_items")
 }
 
 /// Descrição em blocos: a Descrição Geral (produto x loja) de cada produto da Magazord reescrita no layout padrão
