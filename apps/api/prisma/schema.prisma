@@ -2767,9 +2767,13 @@ model DescricaoBloco {
   html           String
   /// Resumo (sha256) da descrição que estava na loja quando a prévia foi feita: se mudou, não grava.
   baseHash       String
-  /// PREVIA, GRAVADA, DESFEITA ou ERRO.
+  /// Original anterior, guardada quando a descrição da loja foi trocada fora do CRM (conferência diária).
+  originalAnterior String?
+  /// PREVIA, GRAVADA, FORA_DO_PADRAO (trocada fora do CRM, nova prévia pronta), DESFEITA ou ERRO.
   status         String    @default("PREVIA")
   message        String?
+  /// Última conferência diária na loja.
+  checkedAt      DateTime?
   generatedAt    DateTime  @default(now())
   approvedById   String?   @db.Uuid
   approvedByName String?

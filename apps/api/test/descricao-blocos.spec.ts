@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BLOCOS_FAQ, buildBlocos, cleanOriginal, extractOriginal, isBlocos, normalizeForHash, originalFor, partNumberOf, photoUrl, readableCase, stripBrandSuffix } from '../src/seo/descricao-blocos'
+import { BLOCOS_FAQ, buildBlocos, classifyReread, cleanOriginal, conferenciaDue, extractOriginal, isBlocos, normalizeForHash, originalFor, originalForaDoPadrao, partNumberOf, photoUrl, readableCase, spDayHour, stripBrandSuffix } from '../src/seo/descricao-blocos'
 
 const original = '<p>APLICAÇÃO:</p><p>CUMMINS QSB6.7</p><p>****</p><p></p><p>&nbsp;</p><p><br></p><p>Motor básico novo.</p>'
 
@@ -77,5 +77,32 @@ describe('descrição em blocos', () => {
 
   it('comparação ignora espaços', () => {
     expect(normalizeForHash('<p>a</p>\n  <p>b</p>')).toBe(normalizeForHash('<p>a</p><p>b</p>'))
+  })
+
+  it('conferência diária: igual (ok), em blocos mas mexida, ou trocada fora do CRM (fora do padrão)', () => {
+    const written = buildBlocos({ name: 'FILTRO X', sku: '1', partNumber: null, brand: 'CAT', original, photo: null })
+    expect(classifyReread(written, written)).toBe('ok')
+    expect(classifyReread(`  ${written.replace(/></g, '>\n<')}  `, written)).toBe('ok')
+    expect(classifyReread(written.replace('Filtro X', 'Filtro Y'), written)).toBe('alterada_com_blocos')
+    expect(classifyReread('<p>Descrição nova do ERP</p>', written)).toBe('fora_do_padrao')
+    expect(classifyReread('', written)).toBe('fora_do_padrao')
+    expect(classifyReread(null, written)).toBe('fora_do_padrao')
+  })
+
+  it('fora do padrão: a nova descrição da loja vira a original; loja vazia mantém a guardada', () => {
+    expect(originalForaDoPadrao('<p>Nova</p>', '<p>Antiga</p>')).toBe('<p>Nova</p>')
+    expect(originalForaDoPadrao('<p>&nbsp;</p>', '<p>Antiga</p>')).toBe('<p>Antiga</p>')
+    expect(originalForaDoPadrao(null, '<p>Antiga</p>')).toBe('<p>Antiga</p>')
+  })
+
+  it('conferência uma vez por dia, a partir das 3h de São Paulo', () => {
+    // 05:30 UTC = 02:30 em São Paulo (UTC-3)
+    expect(spDayHour(new Date('2026-12-30T05:30:00Z'))).toEqual({ date: '2026-12-30', hour: 2 })
+    expect(conferenciaDue(new Date('2026-12-30T05:30:00Z'), null)).toBe(false)
+    expect(conferenciaDue(new Date('2026-12-30T06:10:00Z'), null)).toBe(true)
+    expect(conferenciaDue(new Date('2026-12-30T06:10:00Z'), '2026-12-29')).toBe(true)
+    expect(conferenciaDue(new Date('2026-12-30T20:00:00Z'), '2026-12-30')).toBe(false)
+    // 01:00 UTC do dia 31 ainda é dia 30 em São Paulo (22h): já conferido
+    expect(conferenciaDue(new Date('2026-12-31T01:00:00Z'), '2026-12-30')).toBe(false)
   })
 })

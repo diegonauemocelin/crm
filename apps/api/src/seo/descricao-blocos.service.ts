@@ -8,9 +8,11 @@ import type { Prisma } from '../generated/prisma/client'
 import { DEFAULT_MAGAZORD, MagazordService, type MagazordSettings } from '../integracoes/magazord.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { SettingsService } from '../settings/settings.service'
-import { buildBlocos, cleanOriginal, isBlocos, normalizeForHash, originalFor, partNumberOf } from './descricao-blocos'
+import { buildBlocos, type Conferencia, classifyReread, cleanOriginal, CONFERENCIA_HORA, conferenciaDue, isBlocos, normalizeForHash, originalFor, originalForaDoPadrao, partNumberOf, spDayHour } from './descricao-blocos'
 
-type JobKind = 'previa' | 'gravacao' | 'desfazer'
+type JobKind = 'previa' | 'gravacao' | 'desfazer' | 'conferencia'
+/** Quem grava: uma pessoa (com o contexto da requisição) ou a conferência diária (sem usuário). */
+type Actor = { tenantId: string; user: AuthUser | null; ctx: RequestCtx | null }
 type Job = { kind: JobKind; total: number; done: number; errors: number; startedAt: string; by: string | null; lastError: string | null; stop: boolean }
 
 /** Configuração da descrição em blocos (por empresa). */
@@ -19,9 +21,33 @@ export interface DescricaoBlocosSettings {
   autoNew: boolean
   /** Desde quando vale o "produtos novos" (os que já existiam antes de ligar não contam). */
   since: string | null
+  /** Na conferência diária, regrava sozinho os que saíram do padrão (descrição trocada fora do CRM). Desligado por padrão. */
+  regravarForaDoPadrao: boolean
 }
 const SETTINGS_KEY = 'seo_descricao_blocos'
-const DEFAULT_SETTINGS: DescricaoBlocosSettings = { autoNew: false, since: null }
+const DEFAULT_SETTINGS: DescricaoBlocosSettings = { autoNew: false, since: null, regravarForaDoPadrao: false }
+
+/** Resultado da última conferência dos produtos gravados (por empresa). */
+export interface ConferenciaState {
+  /** Dia (AAAA-MM-DD, São Paulo) da última conferência automática: uma por dia. */
+  lastDate: string | null
+  startedAt: string | null
+  finishedAt: string | null
+  /** Automática (de madrugada) ou pelo botão "Conferir agora". */
+  auto: boolean
+  checked: number
+  /** Saíram do padrão (descrição sem os blocos). */
+  found: number
+  /** Ainda em blocos, mas diferentes do que o CRM gravou. */
+  changed: number
+  rewritten: number
+  errors: number
+  stopped: boolean
+}
+const CHECK_KEY = 'seo_descricao_blocos_conferencia'
+const DEFAULT_CHECK: ConferenciaState = { lastDate: null, startedAt: null, finishedAt: null, auto: false, checked: 0, found: 0, changed: 0, rewritten: 0, errors: 0, stopped: false }
+/** Quem aparece como autor da gravação automática. */
+const AUTO_BY = 'automático (conferência diária)'
 
 const TICK_MS = 30 * 60_000
 /** Produtos novos com prévia automática por rodada. */
@@ -30,7 +56,9 @@ const AUTO_PER_RUN = 50
 const GAP_MS = 1_000
 const PAGE = 50
 const MAX_PREVIEW = 20_000
+const STATUSES = ['PREVIA', 'GRAVADA', 'FORA_DO_PADRAO', 'DESFEITA', 'ERRO']
 
+const fmtDay = (d: Date) => d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref())
 const hashOf = (html: string | null | undefined) => createHash('sha256').update(normalizeForHash(html)).digest('hex')
 
@@ -74,8 +102,37 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
     return this.settings.get<DescricaoBlocosSettings>(tenantId, SETTINGS_KEY, DEFAULT_SETTINGS)
   }
 
-  /** A cada 30 minutos: quem ligou "aplicar em produtos novos" ganha a prévia dos produtos novos (sem gravar). */
+  checkState(tenantId: string) {
+    return this.settings.get<ConferenciaState>(tenantId, CHECK_KEY, DEFAULT_CHECK)
+  }
+
+  /**
+   * A cada 30 minutos: quem ligou "aplicar em produtos novos" ganha a prévia dos produtos novos (sem gravar); e, uma vez
+   * por dia de madrugada, a conferência dos produtos gravados em blocos.
+   */
   async tick() {
+    await this.tickNew()
+    await this.tickCheck()
+  }
+
+  /** Uma vez por dia (a partir das 3h de São Paulo): confere na loja os produtos gravados em blocos de cada empresa. */
+  private async tickCheck() {
+    const now = new Date()
+    const tenants = await this.prisma.descricaoBloco.groupBy({ by: ['tenantId'], where: { status: 'GRAVADA' } })
+    for (const { tenantId } of tenants) {
+      if (this.jobs.get(tenantId)) continue
+      try {
+        const st = await this.checkState(tenantId)
+        if (!conferenciaDue(now, st.lastDate)) continue
+        if (!(await this.store(tenantId)).enabled) continue
+        await this.startCheck(tenantId, null, spDayHour(now).date)
+      } catch (err) {
+        this.logger.warn(`Descrição em blocos: conferência diária falhou: ${(err as Error).message}`)
+      }
+    }
+  }
+
+  private async tickNew() {
     const rows = await this.prisma.tenantSetting.findMany({ where: { key: SETTINGS_KEY }, select: { tenantId: true, value: true } })
     for (const r of rows) {
       const cfg = { ...DEFAULT_SETTINGS, ...(r.value as Partial<DescricaoBlocosSettings>) }
@@ -95,6 +152,13 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
 
   // ---------- Prévia ----------
 
+  /** Monta a descrição em blocos do produto lido na Magazord com a original dada. */
+  private async buildFor(tenantId: string, r: Awaited<ReturnType<MagazordService['descricaoRead']>>, original: string, derivations: string[]) {
+    // Sem foto no detalhe: a do catálogo da loja (mesmo produto).
+    const photo = r.photo ?? (await this.prisma.storeProduct.findFirst({ where: { tenantId, code: { in: derivations }, image: { not: null } }, select: { image: true } }))?.image ?? null
+    return buildBlocos({ name: r.name || r.derivationCode, sku: r.derivationCode, partNumber: partNumberOf(r.attributes, original, r.subtitle), brand: r.brand, original, photo })
+  }
+
   /** Lê o produto na Magazord, monta a descrição em blocos e guarda como prévia (não grava na loja). */
   private async previewOne(tenantId: string, derivationCode: string, redoWritten: boolean) {
     const r = await this.magazord.descricaoRead(tenantId, derivationCode)
@@ -106,9 +170,7 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
       return existing
     }
     const original = originalFor(current, existing?.original)
-    // Sem foto no detalhe: a do catálogo da loja (mesmo produto).
-    const photo = r.photo ?? (await this.prisma.storeProduct.findFirst({ where: { tenantId, code: { in: derivations }, image: { not: null } }, select: { image: true } }))?.image ?? null
-    const html = buildBlocos({ name: r.name || r.derivationCode, sku: r.derivationCode, partNumber: partNumberOf(r.attributes, original, r.subtitle), brand: r.brand, original, photo })
+    const html = await this.buildFor(tenantId, r, original, derivations)
     const already = isBlocos(current) && normalizeForHash(current) === normalizeForHash(html)
     const message = already ? 'Já está em blocos na loja.' : !cleanOriginal(original) ? 'Produto sem descrição na loja: os blocos saem só com código, part number e marca.' : null
     const data = {
@@ -180,28 +242,148 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
     return { job, message: `Gerando a prévia de ${codes.length} produto(s), um por vez. Nada é gravado na loja até você aprovar.` }
   }
 
+  // ---------- Conferência diária (descrição trocada fora do CRM, ex.: pelo ERP) ----------
+
+  /**
+   * Relê na Magazord um produto gravado em blocos e compara com o que o CRM gravou. Se a descrição saiu do padrão (sem
+   * os blocos), a nova da loja vira a original (a anterior fica guardada), a prévia é refeita e a situação vira
+   * FORA_DO_PADRAO. Não grava nada na loja.
+   */
+  private async checkOne(tenantId: string, id: string): Promise<Conferencia | null> {
+    const row = await this.prisma.descricaoBloco.findFirst({ where: { id, tenantId, status: 'GRAVADA' } })
+    if (!row) return null
+    const r = await this.magazord.descricaoRead(tenantId, row.derivationCode)
+    const result = classifyReread(r.description, row.html)
+    const now = new Date()
+    if (result === 'ok') {
+      await this.prisma.descricaoBloco.update({ where: { id: row.id }, data: { checkedAt: now } })
+      return result
+    }
+    if (result === 'alterada_com_blocos') {
+      await this.prisma.descricaoBloco.update({ where: { id: row.id }, data: { checkedAt: now, message: `A descrição em blocos foi alterada na loja fora do CRM (conferida em ${fmtDay(now)}).` } })
+      return result
+    }
+    const empty = !cleanOriginal(r.description)
+    const original = originalForaDoPadrao(r.description, row.original)
+    const html = await this.buildFor(tenantId, r, original, row.derivations)
+    await this.prisma.descricaoBloco.update({
+      where: { id: row.id },
+      data: {
+        status: 'FORA_DO_PADRAO',
+        original,
+        originalAnterior: empty ? row.originalAnterior : row.original,
+        html,
+        baseHash: hashOf(r.description),
+        name: (r.name || row.name).slice(0, 300),
+        brand: r.brand ?? row.brand,
+        message: `Descrição alterada fora do CRM em ${fmtDay(now)}; nova prévia pronta.${empty ? ' A loja ficou sem descrição: a prévia usa a descrição guardada.' : ''}`,
+        generatedAt: now,
+        checkedAt: now,
+        approvedById: null,
+        approvedByName: null,
+        approvedAt: null,
+      },
+    })
+    await this.audit.log({ tenantId, action: 'seo.descricao_blocos.fora_do_padrao', entity: 'descricao_bloco', entityId: row.id, data: { produto: row.productCode } })
+    return result
+  }
+
+  /** Confere todos os produtos gravados em blocos, um por vez. autoDate: dia da conferência automática (null = botão). */
+  private async startCheck(tenantId: string, by: string | null, autoDate: string | null) {
+    const job: Job = { kind: 'conferencia', total: 0, done: 0, errors: 0, startedAt: new Date().toISOString(), by, lastError: null, stop: false }
+    this.jobs.set(tenantId, job)
+    let ids: string[]
+    let cfg: DescricaoBlocosSettings
+    let st: ConferenciaState
+    try {
+      cfg = { ...DEFAULT_SETTINGS, ...(await this.config(tenantId)) }
+      ids = (await this.prisma.descricaoBloco.findMany({ where: { tenantId, status: 'GRAVADA' }, orderBy: [{ checkedAt: { sort: 'asc', nulls: 'first' } }, { name: 'asc' }], select: { id: true } })).map((r) => r.id)
+      const prev = await this.checkState(tenantId)
+      st = { ...DEFAULT_CHECK, lastDate: autoDate ?? prev.lastDate, startedAt: job.startedAt, auto: !!autoDate }
+      // Marca o dia antes de começar: se o servidor reiniciar no meio, não confere duas vezes no mesmo dia.
+      await this.settings.set(tenantId, CHECK_KEY, st)
+    } catch (err) {
+      this.jobs.delete(tenantId)
+      throw err
+    }
+    job.total = ids.length
+    const fail = (err: unknown) => {
+      st.errors++
+      job.errors++
+      job.lastError = (err as Error).message.slice(0, 300)
+    }
+    void (async () => {
+      try {
+        for (const [i, id] of ids.entries()) {
+          if (job.stop) {
+            st.stopped = true
+            break
+          }
+          if (i) await sleep(GAP_MS)
+          try {
+            const result = await this.checkOne(tenantId, id)
+            if (result) st.checked++
+            if (result === 'alterada_com_blocos') st.changed++
+            if (result === 'fora_do_padrao') {
+              st.found++
+              if (cfg.regravarForaDoPadrao) {
+                await sleep(GAP_MS)
+                try {
+                  if ((await this.writeOne({ tenantId, user: null, ctx: null }, id)) === 'GRAVADA') st.rewritten++
+                } catch (err) {
+                  fail(err)
+                }
+              }
+            }
+          } catch (err) {
+            fail(err)
+          }
+          job.done++
+        }
+      } finally {
+        st.finishedAt = new Date().toISOString()
+        await this.settings.set(tenantId, CHECK_KEY, st).catch((err: Error) => this.logger.warn(`Descrição em blocos: não salvou a conferência: ${err.message}`))
+        this.jobs.delete(tenantId)
+      }
+    })()
+    return job
+  }
+
+  /** "Conferir agora": a mesma conferência diária, na hora, em segundo plano. */
+  async checkNow(user: AuthUser) {
+    this.assertCan(user, 'edit')
+    const T = user.tenantId
+    if (!(await this.store(T)).enabled) throw new BadRequestException('Ligue a integração com a Magazord em Configurações › Loja virtual (Magazord).')
+    if (this.jobs.get(T)) throw new BadRequestException('Já há uma tarefa da descrição em blocos rodando. Aguarde terminar ou pare.')
+    const n = await this.prisma.descricaoBloco.count({ where: { tenantId: T, status: 'GRAVADA' } })
+    if (!n) return { job: null, message: 'Nenhum produto gravado em blocos para conferir.' }
+    const job = await this.startCheck(T, user.name, null)
+    return { job, message: `Conferindo na loja ${n} produto(s) gravado(s) em blocos, um por vez. Nada é gravado sem a sua aprovação${(await this.config(T)).regravarForaDoPadrao ? ', exceto os que saírem do padrão (regravar sozinho está ligado)' : ''}.` }
+  }
+
   // ---------- Telas ----------
 
   async list(user: AuthUser, q: { status?: string; search?: string; page?: number }) {
     this.assertCan(user, 'view')
     const T = user.tenantId
     const where: Prisma.DescricaoBlocoWhereInput = { tenantId: T }
-    if (q.status && ['PREVIA', 'GRAVADA', 'DESFEITA', 'ERRO'].includes(q.status)) where.status = q.status
+    if (q.status && STATUSES.includes(q.status)) where.status = q.status
     const s = q.search?.trim()
     if (s) where.OR = [{ name: { contains: s, mode: 'insensitive' } }, { productCode: { contains: s, mode: 'insensitive' } }, { derivations: { has: s } }, { brand: { contains: s, mode: 'insensitive' } }]
     const page = Math.max(1, q.page ?? 1)
-    const [total, rows, groups, catalog, cfg] = await Promise.all([
+    const [total, rows, groups, catalog, cfg, check] = await Promise.all([
       this.prisma.descricaoBloco.count({ where }),
       this.prisma.descricaoBloco.findMany({
         where,
         orderBy: [{ updatedAt: 'desc' }, { name: 'asc' }],
         skip: (page - 1) * PAGE,
         take: PAGE,
-        select: { id: true, productCode: true, derivationCode: true, name: true, brand: true, status: true, message: true, generatedAt: true, approvedByName: true, writtenAt: true, undoneAt: true, updatedAt: true },
+        select: { id: true, productCode: true, derivationCode: true, name: true, brand: true, status: true, message: true, generatedAt: true, approvedByName: true, writtenAt: true, undoneAt: true, checkedAt: true, updatedAt: true },
       }),
       this.prisma.descricaoBloco.groupBy({ by: ['status'], where: { tenantId: T }, _count: true }),
       this.prisma.storeProduct.findMany({ where: { tenantId: T, active: true, code: { not: '' } }, distinct: ['code'], select: { code: true } }).then((r) => r.length),
       this.config(T),
+      this.checkState(T),
     ])
     const n = (st: string) => groups.find((g) => g.status === st)?._count ?? 0
     const job = this.jobs.get(T) ?? null
@@ -209,9 +391,10 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
       total,
       page,
       pageSize: PAGE,
-      stats: { catalog, previa: n('PREVIA'), gravadas: n('GRAVADA'), desfeitas: n('DESFEITA'), erros: n('ERRO') },
+      stats: { catalog, previa: n('PREVIA'), gravadas: n('GRAVADA'), foraDoPadrao: n('FORA_DO_PADRAO'), desfeitas: n('DESFEITA'), erros: n('ERRO') },
       job: job ? { kind: job.kind, total: job.total, done: job.done, errors: job.errors, lastError: job.lastError, by: job.by, stopping: job.stop } : null,
-      settings: { autoNew: cfg.autoNew },
+      settings: { autoNew: !!cfg.autoNew, regravarForaDoPadrao: !!cfg.regravarForaDoPadrao },
+      conferencia: { ...DEFAULT_CHECK, ...check, hora: CONFERENCIA_HORA },
       items: rows,
     }
   }
@@ -220,16 +403,26 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
     this.assertCan(user, 'view')
     const r = await this.prisma.descricaoBloco.findFirst({ where: { id, tenantId: user.tenantId } })
     if (!r) throw new NotFoundException('Produto não encontrado na descrição em blocos.')
-    return { ...r, original: r.original.slice(0, MAX_PREVIEW), html: r.html.slice(0, MAX_PREVIEW) }
+    return { ...r, original: r.original.slice(0, MAX_PREVIEW), html: r.html.slice(0, MAX_PREVIEW), originalAnterior: r.originalAnterior?.slice(0, MAX_PREVIEW) ?? null }
   }
 
-  async saveConfig(user: AuthUser, autoNew: boolean, ctx: RequestCtx) {
+  async saveConfig(user: AuthUser, d: { autoNew?: boolean; regravarForaDoPadrao?: boolean }, ctx: RequestCtx) {
     this.assertCan(user, 'edit')
-    const cur = await this.config(user.tenantId)
-    const next: DescricaoBlocosSettings = { autoNew, since: autoNew ? (cur.autoNew && cur.since ? cur.since : new Date().toISOString()) : null }
+    const cur = { ...DEFAULT_SETTINGS, ...(await this.config(user.tenantId)) }
+    const autoNew = d.autoNew ?? cur.autoNew
+    const regravarForaDoPadrao = d.regravarForaDoPadrao ?? cur.regravarForaDoPadrao
+    const next: DescricaoBlocosSettings = { autoNew, since: autoNew ? (cur.autoNew && cur.since ? cur.since : new Date().toISOString()) : null, regravarForaDoPadrao }
     await this.settings.set(user.tenantId, SETTINGS_KEY, next)
-    await this.audit.byUser(user, ctx, 'seo.descricao_blocos.config', 'tenant_setting', undefined, { aplicarEmNovos: autoNew })
-    return { settings: { autoNew }, message: autoNew ? 'Produtos novos da loja vão ganhar a prévia sozinhos. A gravação continua só com a sua aprovação.' : 'Prévia automática dos produtos novos desligada.' }
+    await this.audit.byUser(user, ctx, 'seo.descricao_blocos.config', 'tenant_setting', undefined, { aplicarEmNovos: autoNew, regravarForaDoPadrao })
+    const message =
+      d.regravarForaDoPadrao !== undefined
+        ? regravarForaDoPadrao
+          ? 'A conferência diária vai regravar sozinha, em blocos, os produtos que saírem do padrão.'
+          : 'Os produtos que saírem do padrão ficam esperando a sua aprovação para gravar.'
+        : autoNew
+          ? 'Produtos novos da loja vão ganhar a prévia sozinhos. A gravação continua só com a sua aprovação.'
+          : 'Prévia automática dos produtos novos desligada.'
+    return { settings: { autoNew, regravarForaDoPadrao }, message }
   }
 
   stop(user: AuthUser) {
@@ -242,38 +435,45 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
 
   // ---------- Gravar e desfazer na Magazord ----------
 
-  /** Grava a descrição em blocos aprovada. Antes confere se a descrição da loja ainda é a mesma da prévia. */
-  private async writeOne(user: AuthUser, id: string, ctx: RequestCtx) {
-    const row = await this.prisma.descricaoBloco.findFirst({ where: { id, tenantId: user.tenantId, status: { in: ['PREVIA', 'ERRO'] } } })
-    if (!row) return
+  /**
+   * Grava a descrição em blocos aprovada (por uma pessoa ou, sem usuário, pela conferência diária com "regravar
+   * sozinho" ligado). Antes confere se a descrição da loja ainda é a mesma da prévia. Devolve a situação final.
+   */
+  private async writeOne(actor: Actor, id: string): Promise<string | undefined> {
+    const { tenantId, user } = actor
+    const row = await this.prisma.descricaoBloco.findFirst({ where: { id, tenantId, status: { in: ['PREVIA', 'ERRO', 'FORA_DO_PADRAO'] } } })
+    if (!row) return undefined
     const fail = async (message: string) => {
       await this.prisma.descricaoBloco.update({ where: { id: row.id }, data: { status: 'ERRO', message: message.slice(0, 500) } })
       throw new Error(`${row.derivationCode}: ${message}`)
     }
     let now: Awaited<ReturnType<MagazordService['descricaoRead']>>
     try {
-      now = await this.magazord.descricaoRead(user.tenantId, row.derivationCode)
+      now = await this.magazord.descricaoRead(tenantId, row.derivationCode)
     } catch (err) {
       return fail(`não foi possível ler o produto na Magazord: ${(err as Error).message}`)
     }
     if (normalizeForHash(now.description) === normalizeForHash(row.html)) {
       await this.prisma.descricaoBloco.update({ where: { id: row.id }, data: { status: 'GRAVADA', message: 'Já estava em blocos na loja.', writtenAt: row.writtenAt ?? new Date() } })
-      return
+      return 'GRAVADA'
     }
     if (hashOf(now.description) !== row.baseHash) return fail('A descrição mudou na loja depois da prévia. Gere a prévia de novo para não perder a alteração.')
     try {
-      await this.magazord.seoWrite(user.tenantId, { productCode: now.productCode, pageId: null, fields: { description: row.html } })
+      await this.magazord.seoWrite(tenantId, { productCode: now.productCode, pageId: null, fields: { description: row.html } })
     } catch (err) {
       return fail(`a Magazord não aceitou: ${(err as Error).message}`)
     }
     // Confere o que ficou gravado (a loja pode limpar parte do HTML).
-    const after = await this.magazord.descricaoRead(user.tenantId, row.derivationCode).catch(() => null)
+    const after = await this.magazord.descricaoRead(tenantId, row.derivationCode).catch(() => null)
     const message = !after ? 'Gravada; não foi possível conferir na loja.' : !isBlocos(after.description) ? 'A Magazord gravou, mas tirou o layout em blocos. Confira o produto no painel ou desfaça.' : !/<style/i.test(after.description) ? 'A Magazord gravou, mas tirou o estilo (<style>). Confira a página do produto ou desfaça.' : null
+    const status = after && !isBlocos(after.description) ? 'ERRO' : 'GRAVADA'
     await this.prisma.descricaoBloco.update({
       where: { id: row.id },
-      data: { status: after && !isBlocos(after.description) ? 'ERRO' : 'GRAVADA', message, writtenAt: new Date(), undoneAt: null, approvedById: user.id, approvedByName: user.name.slice(0, 120), approvedAt: new Date() },
+      data: { status, message: message ?? (user ? null : `Regravada em blocos pela conferência diária em ${fmtDay(new Date())}.`), writtenAt: new Date(), undoneAt: null, approvedById: user?.id ?? null, approvedByName: (user?.name ?? AUTO_BY).slice(0, 120), approvedAt: new Date() },
     })
-    await this.audit.byUser(user, ctx, 'seo.descricao_blocos.gravada', 'descricao_bloco', row.id, { produto: row.productCode })
+    if (user && actor.ctx) await this.audit.byUser(user, actor.ctx, 'seo.descricao_blocos.gravada', 'descricao_bloco', row.id, { produto: row.productCode })
+    else await this.audit.log({ tenantId, action: 'seo.descricao_blocos.gravada', entity: 'descricao_bloco', entityId: row.id, data: { produto: row.productCode, por: AUTO_BY } })
+    return status
   }
 
   /** Volta a descrição original guardada. Só se a loja ainda estiver com a descrição em blocos (ninguém mexeu depois). */
@@ -310,7 +510,7 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
           if (job.stop) break
           if (i) await sleep(GAP_MS)
           try {
-            await (kind === 'gravacao' ? this.writeOne(user, id, ctx) : this.undoOne(user, id, ctx))
+            await (kind === 'gravacao' ? this.writeOne({ tenantId: user.tenantId, user, ctx }, id) : this.undoOne(user, id, ctx))
           } catch (err) {
             job.errors++
             job.lastError = (err as Error).message.slice(0, 300)
@@ -324,11 +524,11 @@ export class DescricaoBlocosService implements OnApplicationBootstrap, OnModuleD
     return job
   }
 
-  /** "Aprovar e gravar": os escolhidos (prévia ou erro) ou todas as prévias. Em segundo plano, um por vez. */
+  /** "Aprovar e gravar": os escolhidos (prévia, fora do padrão ou erro) ou todas as prévias e fora do padrão. Em segundo plano, um por vez. */
   async approve(user: AuthUser, d: { ids?: string[]; all?: boolean }, ctx: RequestCtx) {
     this.assertCan(user, 'edit')
     if (this.jobs.get(user.tenantId)) throw new BadRequestException('Já há uma tarefa da descrição em blocos rodando. Aguarde terminar ou pare.')
-    const where: Prisma.DescricaoBlocoWhereInput = d.all ? { tenantId: user.tenantId, status: 'PREVIA' } : { tenantId: user.tenantId, id: { in: [...new Set(d.ids ?? [])] }, status: { in: ['PREVIA', 'ERRO'] } }
+    const where: Prisma.DescricaoBlocoWhereInput = d.all ? { tenantId: user.tenantId, status: { in: ['PREVIA', 'FORA_DO_PADRAO'] } } : { tenantId: user.tenantId, id: { in: [...new Set(d.ids ?? [])] }, status: { in: ['PREVIA', 'ERRO', 'FORA_DO_PADRAO'] } }
     if (!d.all && !d.ids?.length) throw new BadRequestException('Escolha ao menos um produto.')
     const ids = (await this.prisma.descricaoBloco.findMany({ where, orderBy: { name: 'asc' }, select: { id: true } })).map((r) => r.id)
     if (!ids.length) throw new BadRequestException('Nenhuma prévia para gravar.')
