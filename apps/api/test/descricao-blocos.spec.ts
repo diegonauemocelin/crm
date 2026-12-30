@@ -68,6 +68,9 @@ describe('descrição em blocos', () => {
     expect(partNumberOf([{ name: 'Código original', value: 'AT491450' }], '')).toBe('AT491450')
     expect(partNumberOf([{ name: 'Código original', value: 'AT491450' }], '', '<strong>Part Number: </strong>3676654RXE')).toBe('3676654RXE')
     expect(partNumberOf([], '', 'Motor novo')).toBeNull()
+    // Subtítulo com o seletor de opção depois do Part Number: lê só o número.
+    const seletor = '<strong>Part Number: </strong>3676654RXE\n<div class="usa-motor-pdp"><span>Escolha a opção:</span><a><b>Com base de troca</b><small>3676840RXE</small></a></div>'
+    expect(partNumberOf([], '', seletor)).toBe('3676654RXE')
     expect(partNumberOf([], '<p>APLICAÇÃO</p><p><strong>PART NUMBER:</strong> 7T7358, RAC-0023</p>')).toBe('7T7358, RAC-0023')
     expect(partNumberOf([{ name: 'Cor', value: 'Preto' }], '<p>sem</p>')).toBeNull()
   })

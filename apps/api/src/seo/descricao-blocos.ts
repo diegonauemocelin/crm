@@ -152,9 +152,12 @@ export function cleanPartNumber(v: string | null | undefined): string | null {
  * original. null quando não há.
  */
 export function partNumberOf(attributes: { name: string; value: string }[] | null | undefined, original: string | null | undefined, subtitle?: string | null): string | null {
-  const sub = plainText(subtitle ?? '')
-  if (/part\s*-?\s*number|p\/n/i.test(sub)) {
-    const v = cleanPartNumber(sub.replace(/^[\s\S]*?(part\s*-?\s*number|p\/n)/i, '$1'))
+  // Só a linha do Part Number: o Subtítulo pode ter mais HTML depois (ex.: o seletor "Escolha a opção" dos motores).
+  const subLine = plainText((subtitle ?? '').split(/<(?:div|ul|ol|table|section|nav)\b/i)[0] ?? '')
+    .split('\n')
+    .find((l) => /part\s*-?\s*number|p\/n/i.test(l))
+  if (subLine) {
+    const v = cleanPartNumber(subLine.replace(/^[\s\S]*?(part\s*-?\s*number|p\/n)/i, '$1'))
     if (v) return v
   }
   for (const a of attributes ?? []) {
